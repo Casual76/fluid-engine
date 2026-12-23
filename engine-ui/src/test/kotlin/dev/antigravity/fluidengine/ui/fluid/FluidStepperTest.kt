@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -86,5 +88,39 @@ class FluidStepperTest {
   fun `la capsula ha le misure di UIStepper`() {
     assertEquals(94f, FluidStepperWidth.value, 0f)
     assertEquals(32f, FluidStepperHeight.value, 0f)
+  }
+
+  @Test
+  fun `una pressione vale solo se nasce accesa, e chiusa non si riapre`() {
+    val plus = FluidStepperSide.Increment
+    // Accesa: ripete e clicca; alzata: clicca soltanto.
+    val press = FluidStepperPress(plus, enabled = true)
+    assertTrue(press.held && press.counts)
+    press.lift()
+    assertTrue(!press.held && press.counts)
+    // Chiusa dopo il rilascio, o prima: non clicca, e il rilascio non la riapre.
+    press.end()
+    assertFalse(press.counts)
+    val ended = FluidStepperPress(plus, enabled = true).apply { end(); lift() }
+    assertTrue(!ended.held && !ended.counts)
+    // Nata da spenta: come chiusa.
+    val dark = FluidStepperPress(plus, enabled = false).apply { lift() }
+    assertTrue(!dark.held && !dark.counts)
+  }
+
+  @Test
+  fun `il dito e' del suo segno fino a sedici dp oltre, nei due versi di lettura`() {
+    val size = Size(94f, 32f)
+    fun on(x: Float, y: Float, side: FluidStepperSide, rtl: Boolean = false) = fluidStepperOnSide(Offset(x, y), size, side, rtl, 16f)
+    assertTrue(on(70f, 16f, FluidStepperSide.Increment))
+    assertTrue(on(110f, 47f, FluidStepperSide.Increment))
+    assertFalse(on(111f, 16f, FluidStepperSide.Increment))
+    assertFalse(on(70f, 49f, FluidStepperSide.Increment))
+    assertTrue(on(32f, 16f, FluidStepperSide.Increment))
+    assertFalse(on(30f, 16f, FluidStepperSide.Increment))
+    assertTrue(on(30f, 16f, FluidStepperSide.Decrement))
+    assertFalse(on(64f, 16f, FluidStepperSide.Decrement))
+    assertTrue(on(30f, 16f, FluidStepperSide.Increment, rtl = true))
+    assertFalse(on(70f, 16f, FluidStepperSide.Increment, rtl = true))
   }
 }

@@ -59,7 +59,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionGlyphContent
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionLook
@@ -70,7 +69,6 @@ import dev.antigravity.fluidengine.ui.fluid.action.acceptsTap
 import dev.antigravity.fluidengine.ui.fluid.action.fluidActionDescribe
 import dev.antigravity.fluidengine.ui.fluid.action.rememberFluidActionPresentation
 import dev.antigravity.fluidengine.ui.fluid.action.rememberFluidActionSpokenProgress
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
@@ -318,7 +316,7 @@ fun FluidFloatingCapsule(
           val capsuleGroupPress = remember(capsulePress) { FluidCapsuleGroupPress(capsulePress) }
           Row(
             modifier = Modifier
-              .then(if (plane != null && !fillWidth) Modifier.fluidCapsuleFootprint(plane, panelId) else Modifier)
+              .then(if (plane != null && !fillWidth) Modifier.fluidGlassFlightFootprint(plane, panelId) else Modifier)
               .then(if (fillWidth) Modifier.fillMaxWidth().widthIn(max = FluidFloatingCapsuleDefaults.MaxWidth) else Modifier)
               .heightIn(min = minHeight)
               .then(
@@ -363,18 +361,6 @@ fun FluidFloatingCapsule(
     }
   }
 }
-
-/**
- * La Row riceve subito i suoi vincoli finali. Il genitore che la centra o la allinea a destra vede invece
- * la larghezza del vetro in questo fotogramma, altrimenti sposterebbe tutta la capsula prima del primo passo.
- * Prima che il piano abbia misurato il cambio vale ancora il suo ultimo riposo.
- */
-private fun Modifier.fluidCapsuleFootprint(plane: FluidGlassContainerState, id: FluidGlassQualifiedId) =
-  layout { measurable, constraints ->
-    val row = measurable.measure(constraints)
-    val width = plane.flightOf(id)?.bounds?.width ?: plane.restFields.singleOrNull()?.node?.width
-    layout(constraints.constrainWidth(width?.roundToInt() ?: row.width), row.height) { row.place(0, 0) }
-  }
 
 /**
  * Un'azione dentro una [FluidFloatingCapsule]: un'icona, la sua descrizione e il bersaglio da 48 dp.

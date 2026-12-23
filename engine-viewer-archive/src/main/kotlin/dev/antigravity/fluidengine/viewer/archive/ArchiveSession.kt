@@ -124,6 +124,11 @@ internal class ArchiveSession(
   }
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var password: CharArray? = null
+  private val proofs = if (initialIndex.sevenZipFallback) SevenZipProofCache() else null
+  private var passwordProof = SevenZipPasswordProof()
+  private val retryPassword = mutableSetOf<Int>()
+  private var uncertainOrdinal by mutableStateOf<Int?>(null)
+  val problemText: String? get() = problem?.let { strings.problem(it, uncertainOrdinal) }
   private var sharedArchive: File? = null
   @Volatile private var closed = false
 
@@ -165,17 +170,19 @@ internal class ArchiveSession(
   val selectedItems: List<ArchiveItem> get() = choice.let { chosen -> index.tree.extractable.filter { it in chosen } }
   /** R6-C1 · Quante voci sono scelte, senza scorrere l'elenco (la scelta contiene solo voci di [ArchiveTree.extractable]). */
   val selectedCount: Int get() = choice.count
-  val canUnlockHeaders: Boolean get() = index.protection == ArchiveProtection.SevenZipHeaders && SevenZipAes.available
-  private val canRead: Boolean get() = !index.streamedZip && index.protection != ArchiveProtection.Rar &&
+  val canUnlockHeaders: Boolean get() = index.problem != ArchiveProblem.Unsupported &&
+    index.protection == ArchiveProtection.SevenZipHeaders && SevenZipAes.available
+  private val canRead: Boolean get() = index.problem != ArchiveProblem.Unsupported &&
+    !index.streamedZip && index.protection != ArchiveProtection.Rar &&
     (!index.sevenZipFallback || SevenZipAes.available)
 
   fun canOpen(item: ArchiveItem): Boolean =
-    innerFiles && canRead && item.kind == ArchiveKind.File && (item.bytes ?: 0) <= ArchiveEntryLimit
+    innerFiles && canRead && !index.unsupported(item) && item.kind == ArchiveKind.File && (item.bytes ?: 0) <= ArchiveEntryLimit
 
   suspend fun rowPreview(item: ArchiveItem, sizePx: Int, look: FluidThumbnailLook, readerCredit: FluidPageRead): ArchiveRowPreview? {
     val indexSnapshot = index
     val kind = FluidFileKind.from(null, item.name)
-    if (!innerFiles || !canRead || busy || closed || !canPreviewArchiveRow(indexSnapshot, item, kind)) return null
+    if (!innerFiles || !canRead || indexSnapshot.unsupported(item) || busy || closed || !canPreviewArchiveRow(indexSnapshot, item, kind)) return null
     val key = ArchiveRowKey(item.ordinal, sizePx, look)
     val generation = resources.trimGeneration
     synchronized(rowLock) {
@@ -221,17 +228,25 @@ internal class ArchiveSession(
   fun changeEncoding(value: ArchiveEncoding) {
     if (encoding == value) return
     run {
-      val updated = withContext(Dispatchers.IO) { operations.withLock { ArchiveGuard.sanitize(reader.index(value), listing) } }
+      val updated = withContext(Dispatchers.IO) {
+        operations.withLock { SevenZipAes.inspect(request.source, ArchiveGuard.sanitize(reader.index(value), listing)) }
+      }
       encoding = value
       index = updated
       // R6-C1 · La scelta resta sulle stesse voci (lo stesso ordinale), ma solo su quelle che il nuovo elenco offre.
-      choice = choice.within(updated.tree)
+      choice = choice.within(updated.tree).minus(updated.files.filter(updated::unsupported))
+      retryPassword.clear()
       rowPreviews.evictAll()
       replacePassword(null)
     }
   }
 
   fun requestOpen(item: ArchiveItem) {
+    if (busy || pending != null || closed) return
+    if (index.unsupported(item)) {
+      if (index.problem != ArchiveProblem.Unsupported) problem = ArchiveProblem.Unsupported
+      return
+    }
     if (!canOpen(item)) return
     requestAction(ArchiveAction.Open(item), item.encrypted || index.sevenZipFallback)
   }
@@ -265,7 +280,9 @@ internal class ArchiveSession(
    * tutto l'archivio. Le voci scelte in altre cartelle restano scelte, e la riga in cima dice quante sono in tutto. Il
    * perimetro sta in questa riga sola.
    */
-  private fun selectAllScope(): List<ArchiveItem> = index.tree.let { tree -> shownItems.filter(tree::isExtractable) }
+  private fun selectAllScope(): List<ArchiveItem> = index.let { snapshot ->
+    shownItems.filter { snapshot.tree.isExtractable(it) && !snapshot.unsupported(it) }
+  }
 
   /** «Seleziona tutto»: le voci di [selectAllScope], in un passo solo (R6-C1). */
   fun selectAll() { choice = choice.plus(selectAllScope()) }
@@ -277,7 +294,7 @@ internal class ArchiveSession(
   val allSelected: Boolean get() = choice.let { chosen -> selectAllScope().let { all -> all.isNotEmpty() && all.all { it in chosen } } }
 
   /** Una voce si sceglie solo se si può estrarre (non un collegamento, non un nome doppio). */
-  fun canChoose(item: ArchiveItem): Boolean = selecting && index.tree.isExtractable(item)
+  fun canChoose(item: ArchiveItem): Boolean = selecting && !index.unsupported(item) && index.tree.isExtractable(item)
 
   fun toggle(item: ArchiveItem) { if (canChoose(item)) choice = choice.with(item, item !in choice) }
 
@@ -300,6 +317,7 @@ internal class ArchiveSession(
     if (wasSelecting && canSelect) {
       selecting = true
       choice = (words?.let(ArchiveChoice::restore) ?: ArchiveChoice.None).within(index.tree)
+        .minus(index.files.filter(index::unsupported))
     }
     return true
   }
@@ -317,9 +335,25 @@ internal class ArchiveSession(
     }
   }
 
+  /** R39.2 · E-225 · La voce dubbia può essere ritoccata, scelta per l'estrazione o inclusa in «Estrai tutto». */
+  private fun needsRetry(action: ArchiveAction): Boolean {
+    if (retryPassword.isEmpty()) return false
+    return when (action) {
+      ArchiveAction.UnlockHeaders -> false
+      is ArchiveAction.Open -> action.item.ordinal in retryPassword
+      is ArchiveAction.Export -> {
+        val paths = action.paths?.toHashSet()
+        index.tree.extractable.any { it.ordinal in retryPassword && (paths == null || it.path in paths) }
+      }
+    }
+  }
+
   private fun requestAction(action: ArchiveAction, protected: Boolean) {
     if (busy || pending != null) return
-    if (protected && !unlocked) pending = action
+    if (needsRetry(action)) {
+      problem = null
+      pending = action
+    } else if (protected && !unlocked) pending = action
     else run {
       try {
         perform(action, password)
@@ -343,13 +377,18 @@ internal class ArchiveSession(
     }
     pending = null
     run {
+      // R39.2 · E-225 · La stessa password conserva la prova. Una diversa vale per questo tentativo soltanto.
+      val retry = needsRetry(action)
+      val previousProof = passwordProof
       try {
+        passwordProof = proofs?.forPassword(value, remember = !retry) ?: SevenZipPasswordProof()
         perform(action, value)
-        replacePassword(value.copyOf())
+        if (!retry && !closed) replacePassword(value.copyOf())
       } catch (failure: ArchiveReadFailure) {
         if (failure.problem == ArchiveProblem.WrongPassword || failure.problem == ArchiveProblem.Locked) pending = action
         throw failure
       } finally {
+        if (retry) passwordProof = previousProof
         value.fill('\u0000')
       }
     }
@@ -364,11 +403,16 @@ internal class ArchiveSession(
           }
         }
         index = unlockedIndex
-        choice = choice.within(unlockedIndex.tree)
+        passwordProof.headers = true
+        choice = choice.within(unlockedIndex.tree).minus(unlockedIndex.files.filter(unlockedIndex::unsupported))
         rowPreviews.evictAll()
       }
       is ArchiveAction.Export -> export(key, action.paths)
-      is ArchiveAction.Open -> open(action.item, key)
+      is ArchiveAction.Open -> {
+        open(action.item, key)
+        // La seconda password vale per una sola apertura. Al tocco dopo chiediamola subito.
+        if (key.contentEquals(password)) retryPassword.remove(action.item.ordinal)
+      }
     }
   }
 
@@ -391,7 +435,7 @@ internal class ArchiveSession(
           // al primo byte oltre il peso per voce o il rapporto, come una bomba senza peso dichiarato.
           val budget = ArchiveBudget(index.compressedSize, limits)
           locked {
-            unbound.copy(index, listOf(item), encoding, key) { _, write ->
+            unbound.copy(index, listOf(item), encoding, key, passwordProof) { _, write ->
               output.outputStream().use { write(GuardedOutput(it, item.bytes, budget)) }
             }
           }
@@ -495,15 +539,15 @@ internal class ArchiveSession(
     val items = snapshot.tree.extractable.filter { wanted == null || it.path in wanted }
     if (items.isEmpty()) return
     // F8.33 · Tutto ciò che si controlla senza un'uscita, prima di chiamare l'app (che sceglierebbe la destinazione per
-    // niente): un RAR protetto, i percorsi, la password che manca. La password si prova su una voce sola.
+    // niente): un RAR protetto, i percorsi, la password che manca.
     // R38 · E-129 (VIS-30/D-40): non più i limiti di peso, rapporto e numero, che decide l'app col suo motore.
     ArchiveGuard.preflight(snapshot, items, key, limits = null)
-    if (key != null && !unlocked) {
+    if (key != null && (!unlocked || key !== password)) {
       // R38 · revisione (minore 3): al più 32 MiB decompressi, sulla voce meno costosa da raggiungere.
       withContext(Dispatchers.IO) {
         locked {
           unbound.checkPassword(snapshot, items, encoding, key, probeLimit = ArchivePasswordProbeBytes,
-            sequential = format != ArchiveFormat.Zip)
+            sequential = format != ArchiveFormat.Zip, proof = passwordProof)
         }
       }
     }
@@ -513,13 +557,18 @@ internal class ArchiveSession(
     val transfer = FluidArchiveExtraction(files, whole, fingerprint, file = request.file, secret = key?.copyOf(),
       fitsWriteTo = ArchiveGuard.fits(snapshot, items, limits)) { target ->
       progress = FluidArchiveProgress(0, files.size, 0)
-      withContext(Dispatchers.IO) {
+      val result = withContext(Dispatchers.IO) {
         locked {
-          extractor.run(snapshot, items, encoding, key, target, passwordChecked = true) { step ->
+          extractor.run(snapshot, items, encoding, key, target, passwordChecked = true, proof = passwordProof) { step ->
             withContext(Dispatchers.Main.immediate) { progress = step }
           }
         }
       }
+      if (retryPassword.isNotEmpty() && key.contentEquals(password)) {
+        val completed = result.completed.mapTo(HashSet()) { it.path }
+        for (item in items) if (item.path in completed) retryPassword.remove(item.ordinal)
+      }
+      result
     }
     var taken = false
     try {
@@ -545,15 +594,14 @@ internal class ArchiveSession(
     if (busy || closed) return
     busy = true
     problem = null
+    uncertainOrdinal = null
     scope.launch {
       try {
         block()
       } catch (failure: ArchiveReadFailure) {
-        problem = failure.problem
-        if (pending == null && failure.problem == ArchiveProblem.WrongPassword) replacePassword(null)
+        report(failure.problem, failure.uncertainOrdinal)
       } catch (failure: FluidArchiveException) {
-        problem = failure.reason
-        if (pending == null && failure.reason == ArchiveProblem.WrongPassword) replacePassword(null)
+        report(failure.reason, (failure.cause as? ArchiveReadFailure)?.uncertainOrdinal)
       } catch (_: IOException) {
         problem = ArchiveProblem.Unreadable
       } catch (_: SecurityException) {
@@ -562,6 +610,14 @@ internal class ArchiveSession(
         busy = false
       }
     }
+  }
+
+  /** R39.2 · E-225 · Una voce dubbia si riprova solo se la persona la richiede di nuovo. */
+  private fun report(reason: ArchiveProblem, ordinal: Int?) {
+    problem = reason
+    uncertainOrdinal = ordinal
+    if (ordinal != null) retryPassword += ordinal
+    if (pending == null && reason == ArchiveProblem.WrongPassword) replacePassword(null)
   }
 
   private fun replacePassword(value: CharArray?) {
@@ -587,6 +643,7 @@ internal class ArchiveSession(
     dismissPreview()
     sharedArchive?.delete()
     sharedArchive = null
+    proofs?.close()
     replacePassword(null)
   }
 }

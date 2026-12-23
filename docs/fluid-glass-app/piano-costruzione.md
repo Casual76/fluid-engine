@@ -2,11 +2,12 @@
 
 Come costruire in parallelo l'app descritta in [design.md](design.md), con file che non si toccano fra loro.
 
-- **Stato (22/12/2026):** schermate e icona **approvate da Alessio**, si costruisce. **OP5, E1 ed E2 sono partiti.** OP1 parte quando E1 ed E2
-  (design 8.2) sono unite; gli altri dopo OP1. Dall'engine non serve altro.
+- **Stato (23/12/2026):** schermate e icona **approvate da Alessio**, si costruisce. **OP5 è chiuso** (la sabbia sta nei tempi sul Tab S9:
+  [sabbia-per-op1.md](sabbia-per-op1.md)), **E1 ed E2 sono unite** nella base. **OP1 è partito**; gli altri dopo OP1. Dall'engine non serve altro.
 - **Il riferimento** è la pagina `D:\fluid-engine-archivio\fluid-glass-4\sabbia\index.html`: colori, tempi, misure e frasi si
   prendono da lì. I sorgenti leggibili sono accanto, nella cartella `sorgenti`.
-- **Base:** `fg4/base`, oggi `54e7f5fb1`: è `r40/base` a `40ef2a80b` più questi documenti. I rami dei pacchetti partono da lì.
+- **Base:** `fg4/base`: la R40 con dentro la R39.2, B4b, E1 ed E2 (`r40/unione-e1`, `3f1c5e502`), la sabbia di OP5 e questi documenti. Manca
+  la clean room di pulsanti e pagine, in giudizio: la unisce chi coordina, e non cambia le API. I rami dei pacchetti partono da lì.
 - **Dispositivo di misura:** il **Galaxy Tab S9**. L'S25 non si usa finché non lo dice Alessio; intanto si stima dal tablet (OP5, sezione 5).
 - **Regola di fondo:** chi costruisce l'app **non modifica l'engine**. E1 ed E2 sono due pacchetti della R40, fatti prima e
   altrove. Chi trova un difetto lo scrive nel rapporto e va avanti col ripiego.
@@ -15,8 +16,8 @@ Come costruire in parallelo l'app descritta in [design.md](design.md), con file 
 
 | chi | provider sul PC | provider sulla VM | modello | pacchetti |
 |---|---|---|---|---|
-| **Opus 5.6** | `claudeAgent_claude_secondary` | `claude-2` | `claude-opus-5-6` | OP1 base e vetro-guida, OP5 la sabbia, OP2 passi 1, 4 e 5, OP3 Regia, OP4 passi 7 e 8 |
-| **Sonnet 5.6** | `claudeAgent_claude_secondary` | `claude-2` | `claude-sonnet-5-6` | SO1 passi 2 e 3, SO2 passo 6, SO3 la fine, SO4 prove |
+| **Opus 5.6** | `claudeAgent` | `claudeAgent` | `claude-opus-5-6` | OP1 base e vetro-guida, OP5 la sabbia, OP2 passi 1, 4 e 5, OP3 Regia, OP4 passi 7 e 8 |
+| **Sonnet 5.6** | `claudeAgent` | `claudeAgent` | `claude-sonnet-5-6` | SO1 passi 2 e 3, SO2 passo 6, SO3 la fine, SO4 prove |
 | **GPT-6.3 Astra** | `codex` | `codex` | `gpt-6.3-astra` | critico; pezzi piccoli |
 | **Gemini 4 Neon** | `antigravity` | `antigravity` | `gemini-4-neon` | critico; pezzi piccoli |
 
@@ -25,9 +26,8 @@ secondari: ricevono solo pezzi piccoli e circoscritti, con un file solo, un esit
 Esempi: controllare che le chiavi di `values/` e `values-it/` siano le stesse, preparare le icone, rifare una serie di foto.
 Quello che consegnano lo rilegge e lo unisce chi possiede il pacchetto.
 
-**Account Claude.** Opus e Sonnet usano **sempre il secondario**, finché Alessio non dice altro. Il primario
-(`claudeAgent`) non si usa, neanche come ripiego. I due account secondari, quello del PC e quello della VM, sono tutti e due
-disponibili.
+**Account Claude.** Dal 22/12 sera, per scelta di Alessio, gli agenti **nuovi** Opus e Sonnet vanno sul **primario** (`claudeAgent`, sul PC e
+sulla VM). Chi è già partito resta dov'è. Se un account arriva al limite si usa l'altro fra primario e secondario, mai il terzo.
 
 ## 2. L'ordine
 
@@ -584,7 +584,7 @@ Solo con l'ok esplicito di Alessio, dopo R40 e riprese.
 | Il vetro non si nota | in una foto da 124 px non si vede il bordo della goccia | si aumenta la differenza fra i due colori sotto, non il riflesso |
 | Un colore dà fastidio al sole o a luminosità minima | sul dispositivo si perde un solco o una scritta | si cambia la tavolozza in `K/world/`, non le scene |
 | La R40 cambia un pezzo usato qui | la compilazione cade allineando | si aggiorna chi possiede il file; nessuna copia dell'engine nell'app |
-| Limite dell'account secondario | Opus e Sonnet fermi | si usa l'altro secondario (PC o VM), poi si aspetta o si chiede ad Alessio; mai il primario da soli. Astra e Neon non prendono i pacchetti grandi al loro posto |
+| Limite di un account Claude | Opus e Sonnet fermi | si usa l'altro fra primario e secondario, poi si aspetta o si chiede ad Alessio. Astra e Neon non prendono i pacchetti grandi al loro posto |
 | **L'S25 non rispetta la stima** | il primo giro sul telefono vero dà più di 4 ms, o i tempi salgono col calore | stessi rimedi della sabbia, solo sul telefono; per questo l'S25 va provato appena c'è, non il giorno dell'uscita |
 | I critici non sono davvero ciechi | un rapporto cita un pacchetto, un ramo o un altro critico | quel rapporto si butta e si rifà con un critico nuovo |
 

@@ -419,6 +419,13 @@ internal class FluidGlassModalEntry(
   var outsideTouch by mutableStateOf(FluidOutsideTouch.Dismiss)
 
   /**
+   * R39.2 · P-141 · Se il tocco sullo scrim fuori dall'avviso chiama [onDismissRequest]. Vero di serie;
+   * con falso lo scrim resta modale (blocca la pagina sotto) ma non chiude l'avviso, mentre Indietro
+   * continua sempre a chiamare [onDismissRequest].
+   */
+  var dismissOnClickOutside by mutableStateOf(true)
+
+  /**
    * P-71 · Il raggio di un `Popover` chiesto dal portale; null, di serie, [FluidPopoverRadius]. Le voci che il portale non
    * scrive restano di serie.
    */
@@ -1622,7 +1629,10 @@ internal fun FluidPresentationScrim(
   plain: Boolean,
 ) {
   if (!plain) {
-    if (entry.blocksPage) FluidGlassModalScrim(backdrop, exports, intensity, entry.visible, entry.onDismissRequest)
+    if (entry.blocksPage) {
+      val dismissFromScrim = remember(entry) { { if (entry.dismissOnClickOutside) entry.onDismissRequest() } }
+      FluidGlassModalScrim(backdrop, exports, intensity, entry.visible, dismissFromScrim)
+    }
     return
   }
   if (entry.mode == FluidPresentationMode.Parallel || entry.inlineConfirmation) return
@@ -1632,7 +1642,7 @@ internal fun FluidPresentationScrim(
   Box(
     Modifier.fillMaxSize()
       .then(if (entry.visible && entry.blocksPage) Modifier.pointerInput(entry) {
-        detectTapGestures { entry.onDismissRequest() }
+        detectTapGestures { if (entry.dismissOnClickOutside) entry.onDismissRequest() }
       } else Modifier)
       .then(exports.layerBackdrop?.let { Modifier.scrimBackdrop(it) } ?: Modifier)
       .drawBehind {

@@ -83,31 +83,49 @@ e il ritaglio del suo contenuto in volo con lui; prima restava largo com'era, sp
 all'inizio ne usciva da un lato (in Robolectric la lente del campo 40 px fuori dalla capsula). **Il viaggio esce dal contenitore**: il superamento di chi nasce e la spinta di chi
 accoglie arrivano fino al bordo della **finestra**, non del contenitore, quindi un contenitore che fascia la sua riga (il
 caso tipo, e le barre) ha la coreografia intera senza un riquadro inventato; un genitore che ritaglia (`clip`, una lista
-che ritaglia il suo riquadro) la taglia col resto. **L'inizio del contenitore sta fermo** (CV-20; sotto, «Una riga
-ancorata alla fine»): i posti dei pezzi si misurano dentro il contenitore. Un vetro che sta **dentro** un pannello dello
+che ritaglia il suo riquadro) la taglia col resto. **Una riga può essere ancorata dove vuole** (CV-20;
+sotto, «Una riga ancorata alla fine»): il viaggio è fermo sulla pagina, non sull'angolo del contenitore. Un vetro che sta **dentro** un pannello dello
 stesso contenitore non è un pezzo: va in un `FluidGlassNested` (sotto, «I pannelli»), altrimenti è un fratello del pannello e ci si fonde.
 **No** per le superfici che hanno già il loro motore (menu che si trasforma, foglio, pop-up): sono clienti del piano nelle
 fasi che li portano.
 
-### Una riga ancorata alla fine, o centrata
+### Una riga ancorata alla fine, centrata o in basso
 
-I posti dei pezzi si misurano dentro il contenitore. Se il contenitore fascia una riga **ancorata alla fine o centrata**, un
-pezzo che entra o esce gli cambia misura e quindi posto: i vicini, che sullo schermo non si muovono, scattano di lato e
-tornano viaggiando (due tasti tondi a destra: 56 dp in un fotogramma). Dai al contenitore un **inizio fermo**: prende tutto
-lo spazio della riga, e ad allineare i pezzi è la riga dentro.
+Il contenitore può fasciare la sua riga, dovunque sia ancorata. Quando un pezzo entra o esce il contenitore cambia misura e
+quindi posto, ma i vetri che sullo schermo non si muovono restano fermi, e la riga cresce verso il lato libero (R40, CV-20;
+fino alla R39 scattavano di lato e tornavano viaggiando: due tasti tondi a destra, 56 dp in un fotogramma).
 
 ```kotlin
 val ns = rememberFluidGlassNamespace()
-FluidGlassContainer(Modifier.fillMaxWidth()) {                // `Modifier.weight(1f)` in una riga con altro accanto
-  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FluidMetrics.GlassSpacing, Alignment.End)) {
-    if (editing) FluidGlassIconButton(onClick = undo, modifier = Modifier.fluidGlassId("undo", ns)) { FluidIcon(FluidIcons.Undo, "Annulla") }
-    FluidGlassIconButton(onClick = edit, modifier = Modifier.fluidGlassId("edit", ns)) { FluidIcon(FluidIcons.Edit, "Modifica") }
+Box(Modifier.fillMaxWidth()) {
+  FluidGlassContainer(Modifier.align(Alignment.CenterEnd)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(FluidMetrics.GlassSpacing)) {
+      if (editing) FluidGlassIconButton(onClick = undo, modifier = Modifier.fluidGlassId("undo", ns)) { FluidIcon(FluidIcons.Undo, "Annulla") }
+      FluidGlassIconButton(onClick = edit, modifier = Modifier.fluidGlassId("edit", ns)) { FluidIcon(FluidIcons.Edit, "Modifica") }
+    }
   }
 }
 ```
 
-«Modifica» resta al suo posto, col solo rinculo di chi fa nascere un vicino (meno di 5 dp). Una riga ancorata **all'inizio**
-non ha il problema: lì il contenitore può fasciarla.
+«Modifica» resta al suo posto, col solo rinculo di chi fa nascere un vicino (meno di 5 dp).
+
+**Come lo sa.** Il riferimento fermo è il primo antenato che in quel layout non ha cambiato misura: ciò che la pagina fa per
+conto suo (scorre, entra con una transizione, è in scala) non conta. Conta solo un contenitore che si sposta **nello stesso
+layout** in cui cambiano i suoi pezzi; se si sposta con i pezzi fermi dentro (uno scorrimento, una misura animata
+dall'app), il vetro va col suo contenuto.
+
+- Con `Modifier.animateContentSize` sul contenitore passa lo stesso allineamento della riga (`alignment =
+  Alignment.CenterEnd`): con quello di serie è Compose che sposta il contenuto di lato e poi lo riporta.
+- Un componente dell'engine che prende la larghezza **dal volo** del suo vetro (la ricerca espandibile, la capsula
+  flottante) lo dice con `fluidGlassFlightFootprint` (interno): lì il contenitore si muove perché il vetro viaggia.
+- Prove: `R40B4bGlassContainerAnchorTest` (`sample`).
+
+### Un controllo spento dentro il contenitore
+
+Un tasto, un chip, un gruppo o uno stepper con `enabled = false` ha il vetro spento anche qui, da fermo e in viaggio (FW-27),
+senza superfici o catture in più, e accanto a uno acceso ognuno tiene il suo aspetto. Dentro un'unione (`fluidGlassUnion`)
+il vetro è uno solo: si spegne quando sono spenti **tutti** i suoi pezzi; finché uno è acceso resta acceso, e di quelli
+spenti si sbiadisce solo il contenuto. Prove: `R40B4bDimmedGlassTest` (`sample`).
 
 ## Le firme
 

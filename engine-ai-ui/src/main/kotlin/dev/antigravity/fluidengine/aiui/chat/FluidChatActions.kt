@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -66,6 +65,9 @@ fun FluidSmallAction(
  * Un'azione con la parola accanto all'icona ("Riprova", "Dettagli"): sotto una risposta fallita
  * l'icona da sola non basta a dire cosa fare. La pillola e' bassa, il bersaglio del tocco resta di
  * quarantotto dp.
+ *
+ * R39.2 · P-140: altezza minima `32 dp` con margine verticale, cosi' a testo normale resta identica
+ * al pixel e al 130–200% (anche su piu' righe con etichette lunghe) cresce senza tagliare le lettere.
  */
 @Composable
 fun FluidPillAction(
@@ -83,10 +85,10 @@ fun FluidPillAction(
   ) {
     Row(
       Modifier
-        .height(32.dp)
+        .heightIn(min = 32.dp)
         .fluidAiDimmed(enabled, DisabledAlpha)
         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), FluidCapsuleShape)
-        .padding(start = 10.dp, end = 12.dp),
+        .padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))

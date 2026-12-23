@@ -273,10 +273,16 @@ internal const val FluidSettingRowDisabledAlpha = 0.5f
  * fuori schermo, e cambia solo il valore (1 da attiva, [FluidSettingRowDisabledAlpha] da disattivata). Costa meno di
  * prima (da attiva niente, da disattivata niente livello) e la riga si vede come prima; cambia, appena, il pomello
  * dell'interruttore, che da disattivato lascia intravedere la pista sotto di sé.
+ *
+ * Fra i due valori passa la dissolvenza di tutti i controlli ([FluidDim], R40), letta nel layer: il modo non cambia mai.
  */
-internal fun Modifier.fluidDimmedRow(enabled: Boolean): Modifier = graphicsLayer {
-  alpha = if (enabled) 1f else FluidSettingRowDisabledAlpha
-  compositingStrategy = CompositingStrategy.ModulateAlpha
+@Composable
+internal fun Modifier.fluidDimmedRow(enabled: Boolean): Modifier {
+  val dim = rememberFluidDim(enabled, FluidSettingRowDisabledAlpha)
+  return fluidDimDriver(dim, enabled).graphicsLayer {
+    alpha = dim.alpha
+    compositingStrategy = CompositingStrategy.ModulateAlpha
+  }
 }
 
 /** Lo spazio riservato alla spunta, e il segno dentro: il bersaglio di un'icona piccola, non di piu'. */

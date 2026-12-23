@@ -459,7 +459,7 @@ private fun PauseCapsule(
 @Composable
 private fun SkipBy(label: String, back: Boolean, enabled: Boolean, onClick: () -> Unit) {
   val scheme = MaterialTheme.colorScheme
-  val ink = if (enabled) scheme.onSurface else scheme.onSurface.copy(alpha = 0.38f)
+  val ink = scheme.onSurface.copy(alpha = scheme.onSurface.alpha * (0.38f + (1f - 0.38f) * fluidEnabledAmount(enabled)))
   Box(
     Modifier
       .size(48.dp)

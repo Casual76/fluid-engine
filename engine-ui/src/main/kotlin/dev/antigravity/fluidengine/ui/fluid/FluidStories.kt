@@ -843,8 +843,8 @@ private fun StoryPages(
     }
   }
   val direction = if (rtl) -1f else 1f
-  for (i in range) {
-    if (i !in stories.indices) continue
+  // M-211: solo gli indici buoni, senza `continue` davanti a `key`: la pagina che resta a schermo non si rifà.
+  for (i in maxOf(range.first, 0)..minOf(range.last, stories.lastIndex)) {
     key(stories[i].key) {
       StoryPage(
         story = stories[i],

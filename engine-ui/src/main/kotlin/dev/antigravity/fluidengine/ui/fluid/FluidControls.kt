@@ -1239,6 +1239,9 @@ internal fun fluidChipTrailingGlyphSize(): Dp =
 /** Il bersaglio minimo di un [FluidChip]: 48 dp, la regola di Android per il tocco. */
 internal val FluidChipMinTarget = 48.dp
 
+/** L'opacità di un chip spento. */
+private const val FluidChipDisabledAlpha: Float = 0.4f
+
 /** Lo stile dell'etichetta di un [FluidChip]. */
 @Composable
 internal fun fluidChipLabelStyle(): TextStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
@@ -1348,8 +1351,9 @@ internal fun FluidChipCore(
     Box(
       modifier = modifier
         .then(menuGate)
-        .fluidDimmed(enabled, 0.4f)
+        // ST-05: nella sagoma, come i tasti: un rettangolo tagliava l'ombra del vetro in un alone dritto.
         .defaultMinSize(minHeight = FluidChipMinTarget)
+        .fluidDimmedInShape(enabled, FluidChipDisabledAlpha, FluidCapsuleShape)
         .then(selection)
         .glassControlSurfaceInked(
           backdrop = glass,
@@ -1411,7 +1415,7 @@ internal fun FluidChipCore(
   Box(
     modifier = modifier
       .then(menuGate)
-      .fluidDimmed(enabled, 0.4f)
+      .fluidDimmed(enabled, FluidChipDisabledAlpha)
       .defaultMinSize(minHeight = FluidChipMinTarget)
       .then(selection)
       // Outside the clip and the fill, so the pill is what grows (2.11.0): inside them only the

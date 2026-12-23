@@ -15,8 +15,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val frame: Rect` — Il rettangolo che la silhouette occupa dentro la superficie.
   - `data class Slab(override val frame: Rect, val cornerRadii: FluidCornerRadii = FluidCornerRadii.Zero, val smoothing: Float = ContinuousCornerShape.IosSmoothing) : FluidForm` — Famiglia A: tutto quello che un campo di distanza a raggi d'angolo sa dire — rettangolo, quadrato, cerchio, capsula, angolo continuo.
   - `data class Poly(override val frame: Rect, val vertices: List<Offset>, val rounding: Float = 0f) : FluidForm` — Famiglia B: una sagoma chiusa qualsiasi — un trapezio, una stella, uno scarabocchio disegnato col dito.
-  - `data class Group(val pieces: List<FluidForm>, val blendRadius: Float = 48f) : FluidForm` — Fino a [MaxPieces] silhouette rese come **una** superficie liquida: pezzi vicini si versano l'uno nell'altro con un ponte di materiale, ed è l'effetto-firma di due tasti che si fondono in un pannello.
-    - `companion object`
+  - `data class Group(val pieces: List<FluidForm>, val blendRadius: Float = 48f, val restFused: Boolean = false) : FluidForm` — Fino a [MaxPieces] silhouette rese come **una** superficie liquida: pezzi vicini si versano l'uno nell'altro con un ponte di materiale, ed è l'effetto-firma di due tasti che si fondono in un pannello.
+    - `fun copy(pieces: List<FluidForm> = this.pieces, blendRadius: Float = this.blendRadius): Group` — **DEPRECATO: Compatibilita' binaria**
+    - `companion object` — [fromDp] crea il gruppo con il raggio del ponte in dp e le lastre in pixel.
   - `companion object`
     - `fun circle(center: Offset, radius: Float): Slab` — Un cerchio perfetto: la forma di riposo del Playground.
     - `fun slabOf(shape: CornerBasedShape, frame: Rect, density: Density, layoutDirection: LayoutDirection): Slab` — Legge una [CornerBasedShape] — comprese le forme di [dev.antigravity.fluidengine.ui.fluid .FluidRadius] — in uno [Slab] posato su [frame], così un componente entra nel motore con la silhouette che aveva già.
@@ -52,6 +53,13 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 - `fun Modifier.fluidPhysicsClip(state: FluidPhysicsState, active: () -> Boolean = { true }): Modifier` — Ritaglia il contenuto sulla silhouette VIVA di [state].
 
+## `engine-ui/ui/fluidphysics/FluidPhysicsInk.kt`
+
+- `class FluidPhysicsInk internal constructor(internal val glass: GlassInk)` — R40 · E1 · L'inchiostro automatico di un vetro che viaggia: il patto fra un [fluidPhysicsSurface] e le scritte che gli stanno sopra. Il vetro legge lo sfondo sotto la sua sagoma, decide se stare sul lato chiaro o su quello scuro, e le scritte passano dall'altra parte insieme a lui.
+  - `val isOnDark: Boolean get()` — Vero se adesso il vetro sta sul lato scuro, cioè se le scritte sono chiare. Finché lo sfondo non è letto, e dove il vetro non lo legge, è il lato del tema. Cambia una volta per giro: serve a cambiare un'icona o una parola insieme all'inchiostro.
+- `@Composable fun rememberFluidPhysicsInk(): FluidPhysicsInk` — Un [FluidPhysicsInk] che vive quanto il componente. Da dare a [fluidPhysicsSurface] e a [FluidPhysicsInkContent].
+- `@Composable fun FluidPhysicsInkContent(ink: FluidPhysicsInk, modifier: Modifier = Modifier, contentAlignment: Alignment = Alignment.TopStart, content: @Composable BoxScope.() -> Unit)` — R40 · E1 · Il contenuto che segue [ink]: `LocalContentColor` e il tema sono quelli del lato del vetro, e il passaggio da scuro a chiaro è una dissolvenza che fa lui (l'app non moltiplica nessuna trasparenza). Un colore scritto dall'app resta quello dell'app.
+
 ## `engine-ui/ui/fluidphysics/FluidPhysicsJourney.kt`
 
 - `object FluidPhysicsJourney` — I viaggi di serie di [FluidPhysicsState.morphTo].
@@ -78,7 +86,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ui/ui/fluidphysics/FluidPhysicsSurface.kt`
 
-- `@Composable fun Modifier.fluidPhysicsSurface(state: FluidPhysicsState, backdrop: GlassBackdropState, tint: GlassTint, role: GlassRole = GlassRole.Floating, optics: GlassOptics = GlassDefaults.optics(role), tier: FluidPhysicsTier? = null, intensity: () -> Float = { 1f }, tintFrom: GlassTint? = null, tintBlend: () -> Float = { 1f }, opticsFrom: GlassOptics? = null, opticsBlend: () -> Float = { 1f }, sampleOnce: Boolean = false, exports: GlassBackdropState? = null, pressState: FluidPressState? = null): Modifier` — Un pannello di vetro la cui silhouette è quella di [state]: ferma quando lo stato riposa, viva mentre viaggia — con la rifrazione che segue la forma, non un'istantanea di dov'era.
+- `@Composable fun Modifier.fluidPhysicsSurface(state: FluidPhysicsState, backdrop: GlassBackdropState, tint: GlassTint, role: GlassRole = GlassRole.Floating, optics: GlassOptics = GlassDefaults.optics(role), tier: FluidPhysicsTier? = null, intensity: () -> Float = { 1f }, tintFrom: GlassTint? = null, tintBlend: () -> Float = { 1f }, opticsFrom: GlassOptics? = null, opticsBlend: () -> Float = { 1f }, sampleOnce: Boolean = false, exports: GlassBackdropState? = null, pressState: FluidPressState? = null, glass: FluidGlass = FluidGlass.Regular, ink: FluidPhysicsInk? = null): Modifier` — Un pannello di vetro la cui silhouette è quella di [state]: ferma quando lo stato riposa, viva mentre viaggia — con la rifrazione che segue la forma, non un'istantanea di dov'era.
+- `@Composable fun Modifier.fluidPhysicsSurface(state: FluidPhysicsState, backdrop: GlassBackdropState, tint: GlassTint, role: GlassRole = GlassRole.Floating, optics: GlassOptics = GlassDefaults.optics(role), tier: FluidPhysicsTier? = null, intensity: () -> Float = { 1f }, tintFrom: GlassTint? = null, tintBlend: () -> Float = { 1f }, opticsFrom: GlassOptics? = null, opticsBlend: () -> Float = { 1f }, sampleOnce: Boolean = false, exports: GlassBackdropState? = null, pressState: FluidPressState? = null): Modifier` — **DEPRECATO: Firma mantenuta per la compatibilita' binaria.** — La firma di prima della R40 (E1), senza `glass` e `ink`: mantenuta per la compatibilita' binaria.
 - `enum class FluidPhysicsContentRole` — Da che lato del viaggio sta un contenuto.
 - `fun Modifier.fluidPhysicsContent(state: FluidPhysicsState, contentRole: FluidPhysicsContentRole = FluidPhysicsContentRole.Incoming): Modifier` — Il contratto del contenuto durante un morph, impacchettato: il contenuto è misurato alla taglia del proprio estremo e non viene mai stirato — solo dissolvenza e uno zoom uniforme di qualche punto percentuale. È la lezione pagata dal design rigettato del 1.8.x ("una tendina tirata su un cartello già scritto"): la sagoma si trasforma, la scritta mai.
 

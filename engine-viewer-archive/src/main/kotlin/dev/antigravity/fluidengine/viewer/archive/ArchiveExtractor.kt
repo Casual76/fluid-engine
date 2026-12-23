@@ -17,6 +17,7 @@ import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Locale
 
@@ -67,6 +68,7 @@ internal object ArchiveGuard {
    */
   fun readable(index: ArchiveIndex) {
     when {
+      index.problem == ArchiveProblem.Unsupported -> throw ArchiveProblem.Unsupported.error()
       // Un RAR protetto: libarchive non decifra i RAR, e nessun altro decodificatore qui è verificato per farlo. Si dice
       // subito, senza aprire un'uscita: mai un'estrazione a metà o file rotti.
       index.protection == ArchiveProtection.Rar -> throw ArchiveProblem.RarProtected.error()
@@ -107,6 +109,7 @@ internal object ArchiveGuard {
       val budget = ArchiveBudget(index.compressedSize, limits)
       for (item in items) item.bytes?.let(budget::addEntry)
     }
+    if (items.isNotEmpty() && items.all(index::unsupported)) throw ArchiveProblem.Unsupported.error()
     if (password == null && (index.sevenZipFallback || items.any { it.encrypted })) throw ArchiveProblem.Locked.error()
   }
 
@@ -126,9 +129,68 @@ internal object ArchiveGuard {
   }
 }
 
+/** R39.2 · E-226b · La stessa soglia vale per scegliere il campione e per ricordare il suo CRC. */
+internal const val ArchivePasswordSampleBytes = 16L
+private const val PreferredSampleMaxBytes = 8L * 1024 * 1024
+
 /**
- * La copia di alcune voci in una destinazione: i controlli prima ([ArchiveGuard.preflight]), la password provata su una
- * voce sola, poi ogni voce in un'uscita sorvegliata ([GuardedOutput]) che si toglie se si ferma a metà.
+ * R39.2 · E-225 · L'elenco cifrato aperto oppure i blocchi di cui una voce cifrata ha passato il CRC.
+ * Una prova interrotta al limite della pagina non basta.
+ */
+internal class SevenZipPasswordProof {
+  var headers = false
+  private val blocks = mutableSetOf<Int>()
+  val verified: Boolean get() = headers || blocks.isNotEmpty()
+  fun record(block: Int) { if (block >= 0) blocks += block }
+  fun certain(block: Int): Boolean = headers || block in blocks
+}
+
+/**
+ * R39.2 · E-225 · Una sola prova per archivio aperto, legata alla password da un'impronta con sale casuale.
+ * Il lucchetto dell'archivio serializza le letture. [close] può arrivare da un altro filo anche durante una lettura.
+ */
+internal class SevenZipProofCache {
+  private val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+  private var fingerprint: ByteArray? = null
+  private var proof = SevenZipPasswordProof()
+  private var closed = false
+
+  /** R39.2 · E-225 · In pagina un tentativo su un'altra voce può usare la prova già fatta senza sostituirla. */
+  @Synchronized fun forPassword(password: CharArray, remember: Boolean = true): SevenZipPasswordProof {
+    if (closed) throw ArchiveProblem.Unreadable.error()
+    val digest = MessageDigest.getInstance("SHA-256")
+    digest.update(salt)
+    for (char in password) {
+      digest.update(char.code.toByte())
+      digest.update((char.code ushr 8).toByte())
+    }
+    val current = digest.digest()
+    if (fingerprint != null && MessageDigest.isEqual(current, fingerprint)) {
+      current.fill(0)
+      return proof
+    }
+    if (!remember) {
+      current.fill(0)
+      return SevenZipPasswordProof()
+    }
+    fingerprint?.fill(0)
+    fingerprint = current
+    proof = SevenZipPasswordProof()
+    return proof
+  }
+
+  @Synchronized fun close() {
+    closed = true
+    salt.fill(0)
+    fingerprint?.fill(0)
+    fingerprint = null
+    proof = SevenZipPasswordProof()
+  }
+}
+
+/**
+ * La copia di alcune voci in una destinazione: i controlli prima ([ArchiveGuard.preflight]), la prova della password,
+ * poi ogni voce in un'uscita sorvegliata ([GuardedOutput]) che si toglie se si ferma a metà.
  */
 internal class ArchiveExtractor(
   private val source: FluidViewerSource,
@@ -142,16 +204,17 @@ internal class ArchiveExtractor(
     password: CharArray?,
     target: FluidArchiveTarget,
     passwordChecked: Boolean = false,
+    proof: SevenZipPasswordProof = SevenZipPasswordProof(),
     onProgress: suspend (FluidArchiveProgress) -> Unit = {},
   ): FluidArchiveResult {
     ArchiveGuard.preflight(index, items, password, limits)
-    if (password != null && !passwordChecked) checkPassword(index, items, encoding, password)
+    if (password != null && !passwordChecked) checkPassword(index, items, encoding, password, proof = proof)
     val completed = mutableListOf<FluidArchiveEntry>()
     val skipped = mutableListOf<FluidArchiveEntry>()
     val budget = ArchiveBudget(index.compressedSize, limits)
     var bytes = 0L
     onProgress(FluidArchiveProgress(0, items.size, 0L))
-    copy(index, items.sortedBy { it.ordinal }, encoding, password) { item, write ->
+    copy(index, items.sortedBy { it.ordinal }, encoding, password, proof) { item, write ->
       val entry = item.entry()
       val output = target.open(entry)
       if (output == null) {
@@ -176,39 +239,75 @@ internal class ArchiveExtractor(
   }
 
   /**
-   * La password su una voce cifrata sola ([passwordSample]), senza scrivere niente: sbagliata, nessuna uscita si apre.
-   * R38 · revisione (minore 3) · Con [probeLimit] la prova si ferma dopo quei byte decompressi senza errori: la password
-   * vale buona (chi estrae la verifica comunque fino in fondo). [sequential]: il formato legge le voci una dopo l'altra.
+   * R39.2 · E-225 · Su un 7z con elenco in chiaro proviamo al massimo due voci leggibili, se possibile in blocchi
+   * diversi. Se entrambe falliscono, due guasti restano indistinguibili da una password sbagliata.
+   * In pagina [probeLimit] ferma la prova dopo quei byte decompressi. [sequential] tiene conto del costo di arrivarci.
    */
   suspend fun checkPassword(index: ArchiveIndex, items: List<ArchiveItem>, encoding: ArchiveEncoding, password: CharArray,
-    probeLimit: Long? = null, sequential: Boolean = false) {
-    val sample = passwordSample(index, items, sequential) ?: return
-    val budget = ArchiveBudget(index.compressedSize, limits)
-    try {
-      copy(index, listOf(sample), encoding, password) { item, write ->
-        val discard = GuardedOutput(ProbeOutput(probeLimit ?: Long.MAX_VALUE), item.bytes, budget)
-        discard.use { write(it) }
+    probeLimit: Long? = null, sequential: Boolean = false, proof: SevenZipPasswordProof = SevenZipPasswordProof()) {
+    if (index.encryptedHeaders) {
+      if (!proof.headers) {
+        SevenZipAes.verifyHeaders(source, password)
+        proof.headers = true
       }
-    } catch (_: ArchiveProbeEnough) {
-      // Abbastanza: la password ha aperto la voce senza errori.
+      return
+    }
+    val blocks = index.blocks
+    val readable = if (blocks == null) items else items.filterNot(index::unsupported)
+    if (items.isNotEmpty() && readable.isEmpty()) throw ArchiveProblem.Unsupported.error()
+    if (blocks != null && readable.any { proof.certain(blocks.block(it)) }) return
+    val sample = passwordSample(index, readable, sequential) ?: return
+    suspend fun probe(candidate: ArchiveItem) {
+      val budget = ArchiveBudget(index.compressedSize, limits)
+      try {
+        copy(index, listOf(candidate), encoding, password, proof) { item, write ->
+          val discard = GuardedOutput(ProbeOutput(probeLimit ?: Long.MAX_VALUE), item.bytes, budget)
+          discard.use { write(it) }
+        }
+      } catch (_: ArchiveProbeEnough) {
+        // La pagina può procedere. Solo la lettura completa col CRC conferma la password.
+      }
+    }
+    try {
+      probe(sample)
+    } catch (failure: ArchiveReadFailure) {
+      if (blocks == null || (failure.problem != ArchiveProblem.WrongPassword && failure.uncertainOrdinal == null)) throw failure
+      // Anche dopo un guasto incerto proviamo una seconda voce. Una voce troppo corta non può confermare la password.
+      val others = readable.filter {
+        it.ordinal != sample.ordinal && it.encrypted && (it.bytes ?: 0L) >= ArchivePasswordSampleBytes
+      }
+      val anotherBlock = others.filter { blocks.block(it) != blocks.block(sample) }
+      val second = passwordSample(index, anotherBlock.ifEmpty { others }, sequential) ?: throw failure
+      probe(second)
     }
   }
 
   companion object {
     /**
-     * La voce su cui provare la password. Di serie la più piccola fra quelle cifrate. R38 · revisione (minore 3): in un
+     * R39.2 · E-226b · Solo nei 7z protetti preferiamo una voce fra 16 byte e 8 MiB: una voce di un byte è poco
+     * indicativa e una molto grande costa troppo. Di serie la più piccola. R38 · revisione (minore 3): in un
      * formato che legge le voci in fila ([sequential]: un 7z solid, un TAR) conta anche quello che sta prima, che si
      * decomprime per arrivarci; si sceglie la voce **meno costosa da raggiungere** (il peso prima più quello che la prova
      * legge, al più [ArchivePasswordProbeBytes]), a parità la prima.
      */
     fun passwordSample(index: ArchiveIndex, items: List<ArchiveItem>, sequential: Boolean): ArchiveItem? {
-      val candidates = items.filter { it.encrypted && (it.bytes ?: 0L) > 0L }
+      val nonEmpty = items.filter { it.encrypted && (it.bytes ?: 0L) > 0L }
         .ifEmpty { items.filter { it.encrypted || index.sevenZipFallback } }
+      val candidates = if (index.sevenZipFallback) nonEmpty.filter {
+        (it.bytes ?: 0L) in ArchivePasswordSampleBytes..PreferredSampleMaxBytes
+      }.ifEmpty { nonEmpty } else nonEmpty
       if (candidates.isEmpty()) return null
       if (!sequential) return candidates.minByOrNull { it.bytes ?: Long.MAX_VALUE }
       val before = HashMap<Int, Long>()
       var sum = 0L
+      var previousBlock: Int? = null
       for (file in index.items.filter { it.kind == ArchiveKind.File }.sortedBy { it.ordinal }) {
+        // Nei 7z possiamo saltare direttamente al blocco della voce. Contano solo i file precedenti nello stesso blocco.
+        val block = index.blocks?.block(file)
+        if (block != null && block >= 0 && block != previousBlock) {
+          sum = 0
+          previousBlock = block
+        }
         before[file.ordinal] = sum
         val bytes = file.bytes ?: ArchivePasswordProbeBytes
         sum = if (bytes > Long.MAX_VALUE - sum) Long.MAX_VALUE else sum + bytes
@@ -228,11 +327,12 @@ internal class ArchiveExtractor(
     items: List<ArchiveItem>,
     encoding: ArchiveEncoding,
     password: CharArray?,
+    proof: SevenZipPasswordProof = SevenZipPasswordProof(),
     write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
   ) {
     currentCoroutineContext().ensureActive()
     if (index.sevenZipFallback) {
-      SevenZipAes.extract(source, items, password ?: throw ArchiveProblem.Locked.error(), limits, write)
+      SevenZipAes.extract(source, items, password ?: throw ArchiveProblem.Locked.error(), limits, proof, write)
     } else decoder.extract(items, encoding, password, limits, write)
   }
 }

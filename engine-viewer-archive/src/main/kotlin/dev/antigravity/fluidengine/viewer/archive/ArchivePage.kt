@@ -296,7 +296,9 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
           if (folder.isNotEmpty()) ArchiveBreadcrumbs(folder, strings.root, { folder = it })
         }
       }
-      if (!searching) item("archive-status") { ArchiveStatus(session) }
+      if (!searching || index.problem == ArchiveProblem.Unsupported || (index.sevenZipFallback && session.problem != null)) {
+        item("archive-status") { ArchiveStatus(session) }
+      }
       if (!searching) items(folders.chunked(columns), key = { "folder:${it.first().path}" }) { tiles ->
         Row(Modifier.fillMaxWidth().padding(bottom = if (tiles.last() == folders.last()) 18.dp else 10.dp),
           horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -315,7 +317,7 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
           session.busy -> null
           // F8.33 · In selezione il tocco sceglie, e solo le voci che si estraggono.
           session.selecting -> if (session.canChoose(item)) ({ session.toggle(item) }) else null
-          session.canOpen(item) -> ({ session.requestOpen(item) })
+          index.unsupported(item) || session.canOpen(item) -> ({ session.requestOpen(item) })
           else -> null
         }
         // The segments share one silhouette while the list composes only the visible rows.
@@ -436,7 +438,9 @@ private fun ArchiveFileRow(session: ArchiveSession, item: ArchiveItem, locale: L
       if (active && visible) value = session.rowPreview(item, edge, look, reader)
     }
   }
-  val subtitle = listOfNotNull(archiveRowSubtitle(item, preview, locale, today, session.strings), path).joinToString(" · ")
+  val unsupported = index.unsupported(item)
+  val subtitle = if (unsupported) session.strings.unsupported
+    else listOfNotNull(archiveRowSubtitle(item, preview, locale, today, session.strings), path).joinToString(" · ")
   val choosing = session.selecting
   val chosen = choosing && session.isChosen(item)
   val action = if (open == null) Modifier else Modifier.fluidPressable(onClick = open,
@@ -461,7 +465,7 @@ private fun ArchiveFileRow(session: ArchiveSession, item: ArchiveItem, locale: L
       // Le misure delle righe di lista dell'engine (`FluidListRow`): 17 sp il nome, 15 sp la riga sotto.
       Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
       if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium,
-        color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        color = scheme.onSurfaceVariant, maxLines = if (unsupported) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
     }
     item.bytes?.let { size ->
       Text(fluidFormatFileSize(size, locale), style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
@@ -524,7 +528,7 @@ private fun ArchiveStatus(session: ArchiveSession) {
         val label = if (rar) strings.rarProtected else if (locked) strings.protectedArchive
         else incomplete?.let { strings.problem(it) } ?: strings.ignoredPaths
         val note = when {
-          locked -> strings.protectedArchiveDetail
+          locked || incomplete == ArchiveProblem.Unsupported -> strings.protectedArchiveDetail
           // R38 · E-129: con l'estrazione dell'app i limiti del visore non fermano l'elenco; un `Limit` è il tetto della
           // memoria, cioè un elenco letto in parte.
           incomplete == ArchiveProblem.Limit && !session.appExtracts -> strings.limitDetail
@@ -535,9 +539,10 @@ private fun ArchiveStatus(session: ArchiveSession) {
       }
     }
     // R38 · E-140 (revisione C4): niente «Apri con…» che copierebbe l'archivio intero quando le voci non escono.
-    if ((locked || incomplete == ArchiveProblem.Limit) && session.canOpenOriginal) FluidButton(strings.openWith, session::requestOpenOriginal,
-
-      modifier = Modifier.padding(bottom = 8.dp), style = FluidButtonStyle.Tinted, enabled = !session.busy)
+    if ((locked || incomplete == ArchiveProblem.Limit || incomplete == ArchiveProblem.Unsupported) && session.canOpenOriginal) {
+      FluidButton(strings.openWith, session::requestOpenOriginal, modifier = Modifier.padding(bottom = 8.dp),
+        style = FluidButtonStyle.Tinted, enabled = !session.busy)
+    }
     if (session.canUnlockHeaders) FluidButton(strings.enterPassword, session::requestUnlock, enabled = !session.busy)
     if (session.selecting) {
       val chosen = session.selectedItems
@@ -559,8 +564,8 @@ private fun ArchiveStatus(session: ArchiveSession) {
         Text(strings.reading, style = MaterialTheme.typography.bodyMedium)
       }
     }
-    if (session.pending == null && session.preview == null) session.problem?.let {
-      Text(strings.problem(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+    if (session.pending == null && session.preview == null) session.problemText?.let {
+      Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
     }
   }
 }
@@ -576,7 +581,7 @@ private fun ArchivePassword(session: ArchiveSession) {
   }
   val strings = session.strings
   FluidAlert(title = strings.passwordTitle, onDismissRequest = session::dismissPassword,
-    message = session.problem?.let { strings.problem(it) }, actions = listOf(
+    message = session.problemText, actions = listOf(
       FluidAlertAction(label = strings.cancel, onClick = session::dismissPassword),
       FluidAlertAction(label = strings.open, enabled = value.isNotEmpty(), onClick = submit),
     ), initialFocus = FluidAlertInitialFocus.FirstControl) {

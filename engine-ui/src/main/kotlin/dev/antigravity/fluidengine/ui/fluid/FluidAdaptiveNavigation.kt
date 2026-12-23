@@ -216,7 +216,7 @@ private class AdaptiveStage(
   fun current(): Rect {
     val host = plane ?: return target
     if (!host.renders) return target
-    val px = host.flightOf(id)?.bounds ?: host.restFields.firstOrNull()?.node ?: return target
+    val px = host.flightOf(id)?.bounds ?: host.restFields.firstOrNull()?.node?.let(host::toBox) ?: return target
     val leading = if (rtl) poses.width - px.right / density else px.left / density
     return Rect(leading, px.top / density, leading + px.width / density, px.bottom / density)
   }

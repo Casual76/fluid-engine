@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
@@ -39,6 +40,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.onLongClick as semanticsOnLongClick
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalEntry
 import dev.antigravity.fluidengine.ui.fluid.FluidPressFeedback
 import dev.antigravity.fluidengine.ui.fluid.FluidPressFollow
 import dev.antigravity.fluidengine.ui.fluid.FluidPressGrip
@@ -59,7 +61,11 @@ import dev.antigravity.fluidengine.ui.fluid.fluidUndoFill
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidUndoDescription
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidUndoFill
 import dev.antigravity.fluidengine.ui.fluid.GlassContentRole
+import dev.antigravity.fluidengine.ui.fluid.FluidDim
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainerState
+import dev.antigravity.fluidengine.ui.fluid.fluidDimDriver
+import dev.antigravity.fluidengine.ui.fluid.fluidDimmed
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidDim
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionBlur
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionBlurEffects
 import dev.antigravity.fluidengine.ui.glass.field.GlassEdgeBlurKernel
@@ -1351,6 +1357,25 @@ internal class FluidToolbarMemory {
   // Un solo motivo per barra, anche quando il tasto cambia gruppo.
   var lastReason: FluidDisabledReasonState? = null
 
+  /** Quanto è acceso ogni tasto: una luce per tasto, la stessa nel suo posto e mentre viaggia fra due gruppi (R40, N. 5). */
+  private val dims = HashMap<Any, FluidDim>()
+
+  /**
+   * La luce del tasto [id]: quella che ha già, o una nuova ferma su [enabled] se in barra non c'era. Un tasto che torna
+   * mentre sta ancora uscendo ritrova la sua; quando è uscito davvero la barra la dimentica ([forgetGoneLights]).
+   */
+  fun dimOf(id: Any, enabled: Boolean): FluidDim =
+    dims.getOrPut(id) { FluidDim(enabled, FluidToolbarDefaults.DisabledAlpha) }
+
+  /** Tiene le luci dei soli tasti in barra e di quelli che ne stanno uscendo: gli id di una barra possono non finire mai. */
+  private fun forgetGoneLights() {
+    if (dims.isEmpty()) return
+    val here = HashSet<Any>()
+    resolved?.elements?.forEach { if (!it.inOverflow) here += it.item.id }
+    ghosts.forEach { here += it.element.item.id }
+    dims.keys.retainAll(here)
+  }
+
   var resolved: FluidToolbarResolved? = null
     private set
   var glassIds: Map<FluidToolbarGroupId, FluidToolbarGlassId> = emptyMap()
@@ -1516,6 +1541,7 @@ internal class FluidToolbarMemory {
     }
     composeOrder = fluidToolbarComposeOrder(composeOrder, next.groups.mapNotNull { glassIds[it.id] })
     resolved = next
+    forgetGoneLights()
   }
 
   fun finishTransfers(done: Map<Any, FluidToolbarTransfer>) {
@@ -1532,6 +1558,7 @@ internal class FluidToolbarMemory {
 
   fun forget(ghost: FluidToolbarGhost) {
     ghosts = ghosts.filter { it.serial != ghost.serial }
+    forgetGoneLights()
   }
 }
 
@@ -1876,17 +1903,30 @@ internal fun FluidToolbarBar(
     }
     val groups: @Composable () -> Unit = {
       if (reducedMotion) {
+        // M-211: la dissolvenza ricompone la barra intera, e con lei chiuderebbe il menu aperto da un suo tasto e
+        // rifarebbe lo stato dei suoi elementi. Finché quel menu è aperto (o sta uscendo) la barra si aggiorna sul posto.
+        val openedMenu = remember { mutableStateOf<FluidGlassModalEntry?>(null) }
+        // La chiave è il contenuto, come sempre: andando e tornando in fretta (A, B, A) la dissolvenza ritrova la barra che
+        // stava uscendo invece di farne nascere un'altra da trasparente. Solo un menu aperto tiene la chiave di prima.
+        val held = remember { arrayOf<Any>(resolved) }
+        val key = remember(resolved) {
+          val open = Snapshot.withoutReadObservation { openedMenu.value?.let { it.visible || it.lifted } == true }
+          if (!open) held[0] = resolved
+          held[0]
+        }
         AnimatedContent(
-          targetState = resolved,
+          targetState = key to resolved,
+          contentKey = { it.first },
           transitionSpec = {
             (fadeIn(FluidMotion.crossFade()) togetherWith fadeOut(FluidMotion.crossFade())).using(null)
           },
           label = "fluid toolbar crossfade",
-        ) { shown ->
+        ) { (_, shown) ->
           val saved = remember(shown) { arrayOf(declaration) }
           val interactive = shown == resolved
           if (interactive) saved[0] = declaration
-          FluidToolbarGroups(saved[0], shown, reducedMotion = true, interactive = interactive, bar = bar)
+          FluidToolbarGroups(saved[0], shown, reducedMotion = true, interactive = interactive, bar = bar,
+            openedMenu = openedMenu)
         }
       } else {
         FluidToolbarGroups(declaration, resolved, reducedMotion = false, interactive = true, bar = bar)
@@ -1908,6 +1948,8 @@ internal fun FluidToolbarGroups(
   searchActive: Boolean? = null,
   /** La sede: in basso il tasto che resta al suo posto va col bordo del suo vetro ([FluidToolbarEdgeRide]). */
   bar: FluidToolbarBar = FluidToolbarBar.Top,
+  /** M-211: dove segnare l'ultimo menu aperto da un tasto, per chi compone i gruppi (col movimento ridotto). */
+  openedMenu: MutableState<FluidGlassModalEntry?>? = null,
   searchField: (@Composable (FluidGlassNamespace) -> Unit)? = null,
 ) {
     val memory = remember { FluidToolbarMemory() }
@@ -1916,8 +1958,9 @@ internal fun FluidToolbarGroups(
     val searchInk = if (searchActive != null && !reducedMotion) rememberToolbarSearchInk(searchActive) else null
     val selection = HashMap<Any, State<Float>>()
     val duration = (GlassContentDefaults.DurationMs * LocalFluidMotionPolicy.current.specScale).toInt()
-    for (element in resolved.elements) {
-      if (element.inOverflow) continue
+    // M-211: nei cicli con `key` la lista si filtra prima. Con un `continue` davanti, quando un elemento se ne va quelli
+    // dopo di lui si confrontano per posizione e si rifanno da zero.
+    for (element in resolved.elements.filterNot { it.inOverflow }) {
       key(element.item.id) {
         selection[element.item.id] = animateFloatAsState(
           targetValue = if (element.item.selected) 1f else 0f,
@@ -1928,7 +1971,7 @@ internal fun FluidToolbarGroups(
     }
     if (interactive) FluidToolbarSyncDetails(declaration, memory)
     val namespace = rememberFluidGlassNamespace()
-    val menuSource = remember { FluidToolbarMenuSource() }
+    val menuSource = remember { FluidToolbarMenuSource(openedMenu) }
     val animation = if (searchField == null) FluidGlassAnimation.Default else ToolbarSearchAnimation
     val menuLease = menuSource.menuLease
     val heldGroup = menuLease?.let { lease -> resolved.groups.firstOrNull { memory.glassIds[it.id] == lease.first } }
@@ -1978,8 +2021,7 @@ internal fun FluidToolbarGroups(
       Box(Modifier.fillMaxSize()) {
         // Nell'ordine in cui i vetri sono nati, non in quello dei gruppi (F6B.15, [FluidToolbarMemory.composeOrder]).
         val byGlass = resolved.groups.mapNotNull { group -> memory.glassIds[group.id]?.let { it to group } }.toMap()
-        for (glass in memory.composeOrder) {
-          val group = byGlass[glass] ?: continue
+        for ((glass, group) in memory.composeOrder.mapNotNull { glass -> byGlass[glass]?.let { glass to it } }) {
           key(glass) {
             FluidToolbarGroupPiece(
               group = group,
@@ -2027,13 +2069,12 @@ internal fun FluidToolbarGroups(
             group = resolved.groups.first { it.id == element.groupId },
             seam = memory.arrivalSeams[element.item.id]) { memory.finishArrival(element) }
         }
-        for ((id, trip) in trips) {
-          val entry = declaration.buttons[id] ?: continue
-          val icon = entry.icon ?: continue
-          val element = resolved.element(id) ?: continue
+        val flying = trips.filterKeys { declaration.buttons[it]?.icon != null && resolved.element(it) != null }
+        for ((id, trip) in flying) {
           key(id) {
-            FluidToolbarTravellingButton(trip, element, entry, icon, resolved, selection, interactive, memory,
-              namespace, plane, effects, Modifier.align(Alignment.CenterStart))
+            val entry = declaration.buttons.getValue(id)
+            FluidToolbarTravellingButton(trip, requireNotNull(resolved.element(id)), entry, requireNotNull(entry.icon),
+              resolved, selection, interactive, memory, namespace, plane, effects, Modifier.align(Alignment.CenterStart))
           }
         }
       }
@@ -2098,7 +2139,9 @@ private fun FluidToolbarTravellingButton(
         flight?.bounds?.width?.div(scale), u)
     }
   }
-  Box(modifier.requiredSize(FluidMetrics.TouchTarget).graphicsLayer {
+  // N. 5: la stessa luce del suo posto, perché un tasto che si accende mentre viaggia non salti.
+  val dim = remember(memory, id) { memory.dimOf(id, entry.enabled) }
+  Box(modifier.requiredSize(FluidMetrics.TouchTarget).fluidDimDriver(dim, entry.enabled).graphicsLayer {
     val flight = plane?.flightOf(qualified)
     val u = flight?.phase ?: if (plane?.measurePending == true) 0f else 1f
     val x = centerPx(flight, u, this.density)
@@ -2107,8 +2150,8 @@ private fun FluidToolbarTravellingButton(
       else this.size.width / 2f
     val base = (if (rtl) widthPx - this.size.width else 0f) + localCenter
     translationX = x - base
-    alpha = fluidToolbarTransientFaceAlpha(source, if (entry.enabled) 1f else FluidToolbarDefaults.DisabledAlpha, "travel")
-  }.then(if (touchable) Modifier.fluidToolbarTarget(
+    alpha = fluidToolbarTransientFaceAlpha(source, 1f, "travel")
+  }.fluidDimmed(dim).then(if (touchable) Modifier.fluidToolbarTarget(
     // M2: anche in viaggio fra due barre il tasto tiene il dito; il suo vetro è del piano, e qui la pressione non si vede.
     group = null, memory = memory, reason = entry.disabledReason,
     enabled = entry.enabled && entry.type?.acceptsTap != false, onClick = {
@@ -2503,7 +2546,10 @@ private fun FluidToolbarSyncDetails(declaration: FluidToolbarDeclaration, memory
   }
 }
 
-internal class FluidToolbarMenuSource {
+internal class FluidToolbarMenuSource(
+  /** M-211: l'ultimo menu aperto da un tasto della barra, per chi deve saperlo fuori dai gruppi. */
+  val opened: MutableState<FluidGlassModalEntry?>? = null,
+) {
   var menuLease by mutableStateOf<Pair<FluidToolbarGlassId, FluidMenuAnchor>?>(null)
     private set
   private var modalLeases by mutableStateOf(emptyMap<FluidToolbarGlassId, FluidMenuAnchor>())
@@ -2652,6 +2698,8 @@ private fun FluidToolbarSlot(
     else -> null
   }
   val enabled = entry?.enabled ?: true
+  // N. 5: il tasto risponde e si annuncia subito; la sua faccia si spegne e si accende con una dissolvenza breve.
+  val dimming = remember(memory, item.id) { memory.dimOf(item.id, enabled) }
   // Un tasto con esito che lavora non risponde, ma non si vela: l'anello è il suo riscontro (FluidActionState.Working).
   val accepts = entry?.type?.acceptsTap != false
   val textStyle = FluidToolbarDefaults.textStyle()
@@ -2675,6 +2723,13 @@ private fun FluidToolbarSlot(
     null
   }
   val declaredMenu = if (entry?.menu != null && interactive) rememberFluidToolbarMenu() else null
+  // M-211: un tasto che se ne va col suo menu aperto lo lascia andare, o la barra aspetterebbe un'entrata che nessuno chiude.
+  val openedMenu = menuSource.opened
+  if (openedMenu != null && declaredMenu != null) {
+    DisposableEffect(openedMenu, declaredMenu) {
+      onDispose { if (openedMenu.value === declaredMenu.entry) openedMenu.value = null }
+    }
+  }
   val source = rememberFluidToolbarTransitionSource(item.id)
   val sourceCanTravel = declaredMenu != null && groupShared && fluidMenuUsesField()
   val active = menuSource.anchor(glass)
@@ -2717,7 +2772,10 @@ private fun FluidToolbarSlot(
           if (groupCount == 1 || anchor.groupBounds != null) {
             menuSource.transfer(glass, anchor, consumed)
           }
-        }) haptics.play(FluidHapticEvent.Open)
+        }) {
+        menuSource.opened?.value = declaredMenu.entry
+        haptics.play(FluidHapticEvent.Open)
+      }
     }
   }
   // Al primo stato la faccia c'è già; un tasto nuovo dentro un vetro che resta parte dal vuoto e arriva sfocato.
@@ -2728,6 +2786,7 @@ private fun FluidToolbarSlot(
     Modifier
       .width(width)
       .height(resolved.metrics.heightDp.dp)
+      .fluidDimDriver(dimming, enabled)
       .then(if (interactive) Modifier.fluidToolbarTransitionSource(
         item.id, pane, modalHandoff,
       ) else Modifier)
@@ -2772,7 +2831,7 @@ private fun FluidToolbarSlot(
           }
         })
         .graphicsLayer {
-          val dim = if (enabled) 1f else FluidToolbarDefaults.DisabledAlpha
+          val dim = dimming.alpha
           // Lo stato vivo, letto qui e non quello della composizione (S4b, NO 4): alla consegna del gruppo (la capsula torna
           // al piano nello stesso fotogramma in cui il menu smette di disegnarla) le icone devono essere piene subito, non
           // alla ricomposizione dopo, che le lasciava spente per 2-3 fotogrammi sopra la capsula vuota.
@@ -3002,7 +3061,9 @@ private fun FluidToolbarFadingFace(
     }, null, fluidToolbarIconSize(item.role))
   val width = element.widthDp.dp
   val blurAvailable = android.os.Build.VERSION.SDK_INT >= 31
+  val dim = rememberFluidDim(item.enabled, FluidToolbarDefaults.DisabledAlpha)
   Box(modifier.size(width, height).clearAndSetSemantics { }
+    .fluidDimDriver(dim, item.enabled)
     .drawWithContent {
       val bounds = if (clipToGlass) plane?.flightOf(qualified)?.bounds else null
       val barWidth = plane?.coordinates?.size?.width ?: 0
@@ -3028,14 +3089,14 @@ private fun FluidToolbarFadingFace(
       val inkPhase = searchInk?.value
       val opacity = if (inkPhase == null) GlassContentCurves.alpha(role, u, blurAvailable)
         else toolbarSearchInkAlpha(inkPhase, overflow)
-      alpha = fluidToolbarTransientFaceAlpha(source, opacity * if (item.enabled) 1f else FluidToolbarDefaults.DisabledAlpha,
+      alpha = fluidToolbarTransientFaceAlpha(source, opacity,
         if (entering) "arrival" else "exit")
       scaleX = if (inkPhase == null) GlassContentCurves.scale(role, u) else 1f
       scaleY = scaleX
       val blur = (if (inkPhase == null) GlassContentCurves.blur(role, u)
         else toolbarSearchInkBlur(inkPhase, overflow)) * GlassContentDefaults.PeakBlur
       renderEffect = if (blurAvailable) effects.at(glassContentBlurRadiusPx(glassContentSigmaPx(blur, face.size.toPx()))) else null
-    }, contentAlignment = Alignment.Center) {
+    }.fluidDimmed(dim), contentAlignment = Alignment.Center) {
     FluidToolbarFaceContent(face, FluidToolbarDefaults.textStyle())
   }
 }

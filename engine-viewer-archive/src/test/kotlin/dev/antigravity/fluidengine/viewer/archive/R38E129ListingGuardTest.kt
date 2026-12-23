@@ -115,7 +115,8 @@ class R38E129ListingGuardTest {
 
   @Test fun `il campione della password e' il meno costoso da raggiungere`() {
     val big = ArchiveItem(0, "film.enc", ArchiveKind.File, 1L shl 30, null, encrypted = true)
-    val tiny = ArchiveItem(1, "nota.enc", ArchiveKind.File, 10, null, encrypted = true)
+    // R39.2 · E-226b · Entrambe le voci sono abbastanza grandi per la prova della password.
+    val tiny = ArchiveItem(1, "nota.enc", ArchiveKind.File, 16, null, encrypted = true)
     val index = ArchiveIndex("7z", null, 1L shl 30, listOf(big, tiny), ArchiveProtection.Entries, null)
     // Un 7z solid (o un TAR): per arrivare a nota.enc si decomprime tutto film.enc; per film.enc basta la prova (32 MiB).
     assertSame(big, ArchiveExtractor.passwordSample(index, index.items, sequential = true))

@@ -203,9 +203,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-ui/ui/fluid/FluidScrollPhysics.kt`
 
 - `class FluidEdgeOverscrollState(private val reducedMotion: Boolean, private val canScroll: () -> Boolean = { true }) : NestedScrollConnection` — One elastic edge for both ends of a scrolling body, and the gesture that refreshes it.
-  - `var offsetPx by mutableFloatStateOf(0f)` — Positive pushes content down (top edge), negative pushes it up (bottom edge).
-  - `var refreshTriggerPx: Float` — Zero disables the gesture entirely, for screens that have nothing to refresh.
-  - `var refreshHoldPx: Float`
+  - `val offsetPx: Float get()` — Positive pushes content down (top edge), negative pushes it up (bottom edge).
+  - `var refreshTriggerPx: Float` — Zero disables the gesture entirely, for screens that have nothing to refresh. Valori non finiti: zero.
+  - `var refreshHoldPx: Float` — Quanto resta aperto durante il lavoro. Valori non finiti: zero.
   - `var onRefresh: (() -> Unit)?`
   - `val refreshPull: Float` — How close the pull is to arming a refresh, from 0 to 1. Drives the indicator's own reveal.
   - `fun updateViewport(heightPx: Float)`

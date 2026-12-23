@@ -29,7 +29,7 @@ Tutte le firme: [../api/fluid-physics.md](../api/fluid-physics.md).
 | un tasto che si apre nel proprio menu | `FluidMorphMenuButton` + un `FluidMorphMenuHost` alla radice (sezione «Il tasto che si apre nel proprio menu») |
 | una forma mia (cerchio, stella, scarabocchio) che diventa un'altra | `rememberFluidPhysicsState` + `Modifier.fluidPhysicsSurface` + `state.morphTo(forma)` |
 | una forma già impaginata che deve solo *essere* vetro, ferma | **non** questo: `glassSurface` ([vetro.md](vetro.md)). A riposo le due cose sono la stessa lastra, ma la superficie fisica porta lo stato e il costo del viaggio |
-| due tasti che si fondono in un pannello | `FluidForm.Group` (fino a 6 lastre, ponte di materiale fra pezzi vicini) |
+| due tasti che si fondono in un pannello | `FluidForm.Group` (fino a 8 lastre, ponte di materiale fra pezzi vicini) |
 | una forma disegnata col dito | `FluidFormPresets.fromFreehand(punti)` |
 | un viaggio guidato dal **mio** orologio (un `Animatable`, un drag) | `state.driveExternally(from, to, progress)`: la fisica diventa la finestra, il progresso resta tuo |
 | un testo/icone dentro la superficie che si trasforma | `Modifier.fluidPhysicsContent(state, ruolo)` |
@@ -88,7 +88,8 @@ liquida (sei fino alla 3.x).
 FluidForm.Slab(frame: Rect, cornerRadii: FluidCornerRadii = FluidCornerRadii.Zero,
                smoothing: Float = ContinuousCornerShape.IosSmoothing)
 FluidForm.Poly(frame: Rect, vertices: List<Offset>, rounding: Float = 0f)   // vertici 0..1 nel frame, in senso orario di schermo
-FluidForm.Group(pieces: List<FluidForm>, blendRadius: Float = 48f)           // pezzi: solo Slab, da 1 a FluidForm.Group.MaxPieces (8)
+FluidForm.Group(pieces: List<FluidForm>, blendRadius: Float = 48f, restFused: Boolean = false)
+FluidForm.Group.fromDp(pieces, 22.dp, density, restFused = true)           // solo il raggio è in dp
 FluidForm.circle(center, radius)                                            // la forma di riposo del Playground
 FluidForm.slabOf(shape: CornerBasedShape, frame, density, layoutDirection)  // un componente entra col suo FluidRadius
 ```
@@ -118,11 +119,17 @@ FluidFormPresets.fromFreehand(points, rounding = 6f)      // tratto a mano liber
   gruppi dentro gruppi (è una disposizione, non un albero). Il costo dello shader di gruppo è `pezzi × pixel`: otto
   rettangoli coprono ogni barra e ogni gruppo di tasti che l'engine disegna. Il `frame` di un gruppo è l'unione dei pezzi. `blendRadius` è il raggio di fusione in
   pixel; il ponte esiste **solo al tier `Full`** (sotto, i pezzi restano geometria separata che si sovrappone: più
-  povero, mai rotto). Col materiale nuovo (`Liquid`: «Comportamento» di `fluidPhysicsSurface`, sotto) il ponte esiste **solo in viaggio**:
+  povero, mai rotto). Col materiale nuovo (`Liquid`: «Comportamento» di `fluidPhysicsSurface`, sotto) il ponte di serie esiste **solo in viaggio**:
   a riposo i pezzi di un gruppo sono staccati del tutto, anche quando si toccano, e il collo nasce e si scioglie dentro
   il viaggio (`GlassLiquidTravel.neck`). Il collo vive nel **tempo** del viaggio, non nel suo progresso: sale nel primo 9%, resta pieno, si strozza coi lobi tondi e si rompe una volta sola al 38% del tempo fino alla posa della molla (`GlassLiquidNeck`, circa 250 ms con la molla di serie), senza cuspidi a V e senza rigonfiamenti. Sul Tab S9 il collo di un tasto che diventa due dura 115–121 ms e quello di un gruppo che diventa menu 91–114 ms (erano 8–29); quando due pezzi si riuniscono dura 16–33 ms, perché i pezzi si toccano dopo circa 30 ms. Un viaggio interrotto riparte dal collo che c'era. Le guide esterne (la barra fra le pagine) tengono il collo nel progresso. La banda d'ombra più scura sopra e sotto la vita, che c'era per 5–9 fotogrammi, è chiusa (il termine del collo in `GlassShadowMask8`). Aperto: il collo breve delle riunioni. Col vetro di prima a `Full`
   due pezzi vicini restano saldati anche fermi. Il raggio effettivo si spegne man mano che i pezzi si compenetrano, perché `smin(a, a, k) = a − k/4`
   gonfierebbe l'unione di un quarto del raggio e alla posa l'alone sparirebbe di colpo.
+- **Per tenere unite le gocce ferme** con `Liquid` a livello `Full`, passa `restFused = true` anche al gruppo
+  di destinazione. Il ponte dipende dal varco. Entro un raggio è pieno, a un raggio e mezzo si spezza,
+  a due spariscono anche le punte. Gocce piccole possono separarsi prima, per la curvatura dei loro bordi.
+  Dopo lo strappo il dito deve rientrare di un centesimo del raggio per riattaccarle. Bordo e ombra seguono
+  la stessa sagoma. La posa non richiede altri fotogrammi. La scelta vale per il gruppo, senza cambiare
+  i contenitori, il vetro `Classic` o il ripiego senza shader. Con `Group.fromDp` i pezzi restano in pixel.
 - `blob` ha 12 vertici, `irregularity` 0..0,6; `star` ha `points` fra 3 e 32; `trapezoid` tiene l'inset fra 0 e 0,45.
 - `fromFreehand`: semplifica (Ramer–Douglas–Peucker, tolleranza 1,5% della diagonale), toglie il punto doppio se il dito
   è tornato entro il 5% della diagonale dalla partenza, chiude, ricampiona a `FluidFormPresets.FreehandVertices` (48)
@@ -130,8 +137,7 @@ FluidFormPresets.fromFreehand(points, rounding = 6f)      // tratto a mano liber
   cerchio** di raggio almeno 48: un tocco non diventa una forma vuota.
 
 **Trappole.**
-- Il KDoc di `FluidForm.Group` dice «pezzi `Slab` o `Poly`»; il codice richiede **solo `Slab`** (e il messaggio lo dice).
-  Una sagoma libera viaggia da sola; per i viaggi gruppo↔sagoma c'è lo scalo automatico (vedi `morphTo`).
+- `FluidForm.Group` accetta **solo `Slab`**. Una sagoma libera viaggia da sola, per i viaggi gruppo↔sagoma c'è lo scalo automatico (vedi `morphTo`).
 - `FluidFormPresets.fromFreehand` ha come `frame` il riquadro del tratto, non quello del palco: se la forma deve stare
   in un punto preciso, costruirla dopo aver scelto il frame o traslarla.
 
@@ -259,6 +265,8 @@ fun Modifier.fluidPhysicsSurface(
   opticsFrom: GlassOptics? = null, opticsBlend: () -> Float = { 1f }, // 3.0: il materiale viaggia (blur, lente, cupola, frangia, bordo, ombra)
   sampleOnce: Boolean = false, exports: GlassBackdropState? = null,
   pressState: FluidPressState? = null,                                // 3.0: lente più profonda e bagliore sotto il dito
+  glass: FluidGlass = FluidGlass.Regular,                             // R40: di serie, limpido o nessuno
+  ink: FluidPhysicsInk? = null,                                       // R40: le scritte che girano da sole
 ): Modifier
 ```
 
@@ -273,6 +281,36 @@ Box(
   ),
 )
 ```
+
+**Il vetro limpido e l'inchiostro automatico** (R40, E1). Una goccia che ingrandisce, e una scritta che passa da scura a
+chiara quando la goccia entra nell'ombra:
+
+```kotlin
+val ink = rememberFluidPhysicsInk()
+Box(
+  Modifier.fillMaxSize().fluidPhysicsSurface(
+    state = state, backdrop = backdrop, tint = GlassDefaults.controlTint(),
+    optics = GlassDefaults.optics(GlassRole.Floating).copy(vibrancy = 1f),   // i colori sotto restano i loro
+    glass = FluidGlass.clear(dimming = 0f, magnification = 0.19f, refraction = 0.62f),
+    ink = ink,
+  ),
+) {
+  FluidPhysicsInkContent(ink, Modifier.fluidPhysicsContent(state)) { Text("All'ombra") }
+}
+```
+
+- `glass` è lo stesso `FluidGlass` di `Modifier.fluidGlass` (vedi [vetro.md](vetro.md)): `Regular`, `Clear`, `clear(…)`,
+  `Identity`. Una sua tinta prende il posto di `tint`; `interactive()` qui non basta, la risposta al dito la dà `pressState`.
+- **Con `FluidGlass.clear(…)` la lente è la stessa in viaggio e da ferma**: la ricetta non dipende dal moto. `Clear` senza
+  scelte prende la lente del viaggio, come nel contenitore. I valori di `clear` si possono cambiare a superficie viva, ma
+  ogni cambio ricompone chi la chiama; fra `Regular` e `Clear` il passaggio è netto, non una dissolvenza.
+- `rememberFluidPhysicsInk()` e `FluidPhysicsInkContent(ink) { … }` vanno insieme: la superficie legge lo sfondo sotto la
+  **sagoma**, il contenuto prende `LocalContentColor` e il tema di quel lato, e la dissolvenza la fa lui. `ink.isOnDark` dice
+  il lato, per cambiare icona o parola insieme al colore. Un inchiostro per superficie. La superficie si compone prima del contenuto.
+- Non gira con una pellicola fissa, dentro un altro vetro che ha già il suo inchiostro, con `Classic` e sotto Android 13:
+  lì le scritte restano del tema.
+- **A cavallo fra una zona chiara e una scura nessun colore si legge su tutte e due.** Il lato si decide sulla media e aspetta
+  circa 200 ms. Con `dimming = 0f` niente protegge la scritta in quel tratto: se deve leggersi mentre passa, usa `Regular`.
 
 **Comportamento.**
 - **Due materiali, come `glassSurface`** (4.0). Al tier `Full`, da Android 13, dove `LocalFluidGlassModel` non chiede
@@ -343,7 +381,7 @@ Box(
 **Non usarla quando.** Il pannello sta fermo e nessuno lo trasforma: `glassSurface`.
 
 **Versione.** 1.9.0; `exports` 2.9.0; `opticsFrom`/`opticsBlend`/`pressState`, «a riposo una lastra», bordo e ombra del vetro: 3.0.0;
-il materiale `Liquid` fermo e in viaggio, gruppi a otto pezzi, collo solo in viaggio, ombra nel corpo: 4.0.0.
+il materiale `Liquid` fermo e in viaggio, gruppi a otto pezzi, collo a riposo su richiesta, ombra nel corpo, `glass` e `ink`: 4.0.0.
 
 ## Contenuto: fluidPhysicsContent e fluidPhysicsClip
 
@@ -576,7 +614,7 @@ identica sui tre livelli**; cambia solo quanta ottica la veste:
 
 | tier | quando | cosa disegna |
 |---|---|---|
-| `Full` | SDK 33+ (`RuntimeShader`) e shader accettati dal driver | col materiale nuovo (di serie, dove le sue sorgenti compilano e nessuno chiede `Classic`): il corpo di `glassSurface` con luce e ombra nel corpo, fermo e in viaggio, collo solo in viaggio. Col vetro di prima: rifrazione SDF per ogni famiglia, ponte liquido fra i pezzi (anche a riposo), goccia con lente in moto, frangia dove l'ottica la chiede. In tutti e due la silhouette la ritaglia lo shader |
+| `Full` | SDK 33+ (`RuntimeShader`) e shader accettati dal driver | col materiale nuovo (di serie, dove le sue sorgenti compilano e nessuno chiede `Classic`): il corpo di `glassSurface` con luce e ombra nel corpo, fermo e in viaggio, collo solo in viaggio salvo `restFused`. Col vetro di prima: rifrazione SDF per ogni famiglia, ponte liquido fra i pezzi (anche a riposo), goccia con lente in moto, frangia dove l'ottica la chiede. In tutti e due la silhouette la ritaglia lo shader |
 | `Balanced` | SDK 31–32, o uno shader che il driver ha rifiutato | sfocatura, vividezza, tinta (path) e bordo; **senza** lente, ponte, frangia. Il clip del layer torna la sagoma esatta (più caro, su un morph transiente) |
 | `Lite` | sotto SDK 31 | niente fondale: la tinta solida di ripiego (`tint.fallback`), ritagliata sul path che si trasforma |
 
@@ -677,7 +715,7 @@ sono provati via gli specchi Kotlin del campo di distanza, sul banco e, sul disp
   è la superficie ferma, anche nel velo dei grandi sul tema scuro (`PhysicsLargeVeil`); sotto Android 13,
   con `Classic` o con un livello chiesto sotto `Full` la superficie non prende il materiale nuovo.
 - `PhysicsLiquidTest`, `F1b2GeometryTest`: il livello e il materiale come tabella di verità; il piano porta otto pezzi; a
-  riposo i pezzi sono separati e il collo vive solo in viaggio; la ricetta di un viaggio coincide ai capi con quella
+  riposo di serie i pezzi sono separati e il collo vive solo in viaggio; la ricetta di un viaggio coincide ai capi con quella
   della lastra ferma; il margine della cattura non si muove; la luce è sempre nel corpo; il ritaglio emulato segue quello
   di una `glassSurface`; la posa della goccia e le cuciture della fusione.
 - `MorphRobustnessTest`, `MorphRobustnessDiagnosticsTest`: la trasformazione universale su una serie fissa di 43 coppie di
@@ -685,9 +723,14 @@ sono provati via gli specchi Kotlin del campo di distanza, sul banco e, sul disp
   ridiretta, a 60 e 120 Hz: nessuna eccezione, nessun valore non finito, contorno senza incroci, area e baricentro senza
   salti, materiale continuo, arrivo esatto. Dieci prove note e dichiarate (la goccia nel 24 ↔ 600 e verso un lato zero).
 
+- `R40E2RestFusedTest` copre posa, interruzione, strappo e riaggancio, cinque gocce, ombra e assenza di fotogrammi a riposo.
 - `RestStateDisciplineTest`, `FluidPhysicsCancelTest`: a riposo piano e `Shape` sono la **stessa istanza** a ogni fotogramma, in viaggio
   ogni progresso è un'istantanea nuova; gli estremi di un transito sono le forme; ogni viaggio, anche i duri via scalo, atterra senza eccezioni;
   un viaggio cancellato si ferma dove si trova.
+- `R40E1ClearGlassTest`: il limpido di serie tiene i suoi numeri; la goccia senza scurimento non scurisce il bianco, ha la
+  stessa ricetta da ferma e a ogni velocità, e con le impostazioni di accessibilità è il limpido di serie.
+  `R40E1InkCrossingTest` (in `ui/fluid/`): una targa che passa dal bianco al nero gira una volta sola a tre velocità.
+  `R40E1PhysicsInkUiTest` (nel `sample`): la superficie pubblica col suo inchiostro, e il ripiego su Android 12.
 - `FluidPhysicsJourneyTest`, `MorphOvershootTest`: la molla di serie parte subito, oltrepassa e si posa; `House` parte piano e atterra esatta;
   la velocità ereditata è la proiezione sul viaggio nuovo e sta nei suoi tetti; l'oltrepasso è gonfiore uniforme, con tetti in frazione e in pixel,
   e una fusione oltre l'1 è un contorno solo.
@@ -711,6 +754,7 @@ finestra, il `FluidMorphMenuButton` col dito (lo coprono `FluidMenuHandOffTest` 
 | `FluidForm.kt`, `FluidFormPresets.kt` | `FluidForm` (`Slab`/`Poly`/`Group`), `FluidCornerRadii`, i preset e `fromFreehand` |
 | `FluidPhysicsState.kt` | lo stato, `morphTo`/`snapTo`/`driveExternally`, i transiti, il piano di resa (`PhysicsRenderPlan`) |
 | `FluidPhysicsSurface.kt` | `fluidPhysicsSurface`, `fluidPhysicsContent`, il ripiego `Lite`, il bagliore del dito |
+| `FluidPhysicsInk.kt` | `rememberFluidPhysicsInk`, `FluidPhysicsInkContent` |
 | `FluidPhysicsJourney.kt` | `Spring`, `House`, velocità ereditata, gonfiore dell'oltrepasso |
 | `FluidPhysicsLiquid.kt` | la goccia (`LiquidDrop`), il perimetro, l'anello disegnato, la lente in moto |
 | `FluidPhysicsTier.kt` | `FluidPhysicsTier`, la tabella di verità, la sonda degli shader |

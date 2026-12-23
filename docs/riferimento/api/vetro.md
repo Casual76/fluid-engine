@@ -7,7 +7,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ui/ui/fluid/FluidGlass.kt`
 
-- `class FluidGlass private constructor(internal val variant: Variant, val tint: Color, val isInteractive: Boolean)` — Quale vetro: la configurazione del materiale nuovo, come `Glass` in SwiftUI.
+- `class FluidGlass private constructor(internal val variant: Variant, val tint: Color, val isInteractive: Boolean, internal val clearVariant: GlassLiquidVariant = GlassLiquidVariant.Clear)` — Quale vetro: la configurazione del materiale nuovo, come `Glass` in SwiftUI.
   - `val isClear: Boolean get()` — Vero per [Clear].
   - `val isIdentity: Boolean get()` — Vero per [Identity]: il vetro non c'è.
   - `fun tint(color: Color?): FluidGlass` — Lo stesso vetro tinto di [color]; `null` o [Color.Unspecified] toglie la tinta. Su [Identity] non cambia niente.
@@ -15,6 +15,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `val Regular: FluidGlass` — Il vetro di serie: smerigliato e adattivo.
     - `val Clear: FluidGlass` — Il vetro limpido: nessuna smerigliatura né adattività, scurimento del 35% sotto. Vedi [FluidGlass].
+    - `fun clear(dimming: Float = 0.35f, magnification: Float = 0f, refraction: Float = 1f): FluidGlass` — R40 · E1 · Il vetro limpido con lo scurimento e la lente **scelti dall'app**. Senza argomenti è [Clear], al bit.
     - `val Identity: FluidGlass` — Nessun vetro: il contenuto com'è, nella stessa struttura.
 - `@Composable fun Modifier.fluidGlass(glass: FluidGlass = FluidGlass.Regular, shape: Shape = FluidCapsuleShape, backdrop: GlassBackdropState = currentGlassBackdrop()): Modifier` — Posa un vetro dietro a questo elemento: `glassEffect(_:in:)` di SwiftUI.
 - `@Composable fun Modifier.fluidGlassPanel(backdrop: GlassBackdropState, tint: GlassTint, shape: Shape, role: GlassRole = GlassRole.Floating, optics: GlassOptics = GlassDefaults.optics(role), large: Boolean? = null, exports: GlassBackdropState? = null, resampleIntervalMillis: Long = 0L): Modifier` — Un **pannello** di vetro che può essere un pezzo del piano (F3.2e): lo stesso vetro di [glassSurface], con il suo ruolo, la sua tinta e la sua ottica, per un vetro che porta del contenuto (una card, un dock, una barra di scrittura, la capsula di un campo).

@@ -9,12 +9,39 @@ import org.apache.commons.compress.MemoryLimitException
 import org.apache.commons.compress.PasswordRequiredException
 import dev.antigravity.fluidengine.viewer.archive.sevenz.SevenZArchiveEntry
 import dev.antigravity.fluidengine.viewer.archive.sevenz.SevenZFile
+import dev.antigravity.fluidengine.viewer.archive.sevenz.SevenZMethod
+import dev.antigravity.fluidengine.viewer.archive.sevenz.blocks
+import dev.antigravity.fluidengine.viewer.archive.sevenz.hasSingleFileCrc
 import java.io.IOException
 import java.io.OutputStream
 
 internal object SevenZipAes {
   const val available = true
-  private const val MaxDecoderMemoryKiB = 64 * 1024
+  private const val WorkFactorLimit = "7z AES work factor exceeds supported limit"
+  // R39.2 · E-229 · XZ conta anche il decodificatore: con un dizionario da 64 MiB LZMA2 richiede
+  // 65.640 KiB. Riserviamo 1 MiB di margine oltre il dizionario. Quello da 96 MiB resta fuori.
+  private const val MaxDecoderMemoryKiB = (64 + 1) * 1024
+
+  /**
+   * R39.2 · E-224 · Sull'elenco in chiaro proviamo a riconoscere i blocchi prima di chiedere la password.
+   * Se Commons non legge l'intestazione resta l'elenco di libarchive. Il motivo preciso arriverà all'estrazione.
+   */
+  suspend fun inspect(source: FluidViewerSource, index: ArchiveIndex): ArchiveIndex {
+    if (!index.sevenZipFallback || index.protection != ArchiveProtection.Entries || index.problem != null) return index
+    return try {
+      read(source, null) { archive, _ -> index.withBlocks(archive.blocks()) }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Throwable) {
+      currentCoroutineContext().ensureActive()
+      if (index.blocks == null) index else index.copy(blocks = null)
+    }
+  }
+
+  /** R39.2 · E-225 · Una password diversa da quella dello sblocco deve riaprire l'elenco cifrato. */
+  suspend fun verifyHeaders(source: FluidViewerSource, password: CharArray) {
+    read(source, password) { _, _ -> Unit }
+  }
 
   suspend fun unlock(
     source: FluidViewerSource,
@@ -35,7 +62,8 @@ internal object SevenZipAes {
         if (item == null) hidden++ else items += item
       }
       index.copy(items = items, hiddenPaths = hidden, compressedSize = compressedSize,
-        protection = ArchiveProtection.Entries, problem = null, sevenZipFallback = true)
+        protection = ArchiveProtection.Entries, problem = null, sevenZipFallback = true,
+        encryptedHeaders = index.protection == ArchiveProtection.SevenZipHeaders).withBlocks(archive.blocks())
     }
 
   suspend fun extract(
@@ -43,51 +71,113 @@ internal object SevenZipAes {
     items: List<ArchiveItem>,
     password: CharArray,
     limits: FluidArchiveLimits = FluidArchiveLimits(),
+    proof: SevenZipPasswordProof = SevenZipPasswordProof(),
     write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
   ) {
     if (items.isEmpty()) return
-    read(source, password) { archive, compressedSize ->
+    read(source, password, proof) { archive, compressedSize ->
       val budget = ArchiveBudget(compressedSize, limits)
       val metadata = archive.entries.toList()
       // Validate the cumulative size before traversing solid blocks, including entries not being extracted.
       for (entry in metadata) {
         if (entry.kind == ArchiveKind.File) budget.addEntry(entry.size)
       }
-      val targets = items.associateBy { it.ordinal }
+      val blocks = archive.blocks()
+      val (unsupported, readable) = items.sortedBy { it.ordinal }.partition(blocks::unsupported)
+      if (readable.isEmpty()) throw ArchiveProblem.Unsupported.error()
       val buffer = ByteArray(ArchiveBufferSize)
-      for (ordinal in 0..items.maxOf { it.ordinal }) {
+      var next = 0
+      for (item in readable + unsupported) {
         currentCoroutineContext().ensureActive()
-        val entry = archive.nextEntry ?: throw ArchiveProblem.Changed.error()
-        val item = targets[ordinal] ?: continue
-        if (entry.kind != ArchiveKind.File || entry.item(ordinal)?.path != item.path || entry.size != item.bytes) {
+        val entry = metadata.getOrNull(item.ordinal) ?: throw ArchiveProblem.Changed.error()
+        if (entry.kind != ArchiveKind.File || entry.item(item.ordinal)?.path != item.path || entry.size != item.bytes) {
           throw ArchiveProblem.Changed.error()
         }
-        write(item) { output ->
+        // R39.2 · E-224 · La destinazione può saltare anche una voce illeggibile. Apriamo il flusso solo se la vuole.
+        deliver(item, write) { output ->
+          if (blocks.unsupported(item)) throw ArchiveProblem.Unsupported.error()
+          val block = blocks.block(item)
           var written = 0L
-          while (true) {
-            currentCoroutineContext().ensureActive()
-            val count = archive.read(buffer)
-            if (count < 0) break
-            written += count
-            if (written > entry.size) throw ArchiveProblem.Broken.error()
-            output.write(buffer, 0, count)
+          try {
+            // nextEntry costruirebbe il decodificatore anche per le voci saltate. Con getInputStream
+            // Commons prosegue in avanti nello stesso blocco solid e riparte solo quando cambia blocco.
+            if (item.ordinal == next) {
+              archive.nextEntry ?: throw ArchiveProblem.Changed.error()
+            } else archive.getInputStream(entry)
+            next = item.ordinal + 1
+            while (true) {
+              currentCoroutineContext().ensureActive()
+              val count = archive.read(buffer)
+              if (count < 0) break
+              written += count
+              if (written > entry.size) throw ArchiveProblem.Broken.error()
+              try {
+                output.write(buffer, 0, count)
+              } catch (e: ArchiveReadFailure) {
+                throw e
+              } catch (e: IOException) {
+                currentCoroutineContext().ensureActive()
+                throw ArchiveProblem.Unreadable.error(e)
+              }
+            }
+          } catch (e: IOException) {
+            if (e is ArchiveReadFailure || e is MemoryLimitException || e is PasswordRequiredException ||
+              e.message == WorkFactorLimit || !proof.verified || proof.certain(block)) throw e
+            throw ArchiveReadFailure(ArchiveProblem.Broken, e, uncertainOrdinal = item.ordinal)
           }
           if (written != entry.size) throw ArchiveProblem.Broken.error()
+          // R39.2 · E-225, E-226b · Una voce troppo corta non prova la password, neppure per il suo blocco.
+          if (written >= ArchivePasswordSampleBytes && (entry.hasCrc || archive.hasSingleFileCrc(block, written)) &&
+            entry.contentMethods?.any { it.method == SevenZMethod.AES256SHA256 } == true) {
+            proof.record(block)
+          }
         }
       }
     }
   }
 
+  /**
+   * R39.2 · E-225 · Il decodificatore legge dentro la chiamata alla destinazione. Solo una sua eccezione può
+   * indicare una password sbagliata o un guasto. Aprire, chiudere o pubblicare l'uscita può fallire anche a disco pieno.
+   */
+  private suspend fun deliver(
+    item: ArchiveItem,
+    write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
+    decode: suspend (OutputStream) -> Unit,
+  ) {
+    var decoderFailure: IOException? = null
+    try {
+      write(item) { output ->
+        try {
+          decode(output)
+        } catch (e: IOException) {
+          decoderFailure = e
+          throw e
+        }
+      }
+    } catch (e: IOException) {
+      currentCoroutineContext().ensureActive()
+      if (e === decoderFailure || e is ArchiveReadFailure) throw e
+      throw ArchiveProblem.Unreadable.error(e)
+    }
+  }
+
   private suspend fun <T> read(
     source: FluidViewerSource,
-    password: CharArray,
+    password: CharArray?,
+    proof: SevenZipPasswordProof = SevenZipPasswordProof(),
     use: suspend (SevenZFile, Long) -> T,
   ): T {
+    var opened = false
     return try {
       ParcelFileDescriptor.AutoCloseInputStream(source.seekable()).use { input ->
         val size = input.channel.size()
-        SevenZFile.builder().setSeekableByteChannel(input.channel).setMaxMemoryLimitKiB(MaxDecoderMemoryKiB)
-          .setPassword(password).get().use { use(it, size) }
+        val builder = SevenZFile.builder().setSeekableByteChannel(input.channel).setMaxMemoryLimitKiB(MaxDecoderMemoryKiB)
+        if (password != null) builder.setPassword(password)
+        builder.get().use {
+          opened = true
+          use(it, size)
+        }
       }
     } catch (e: ArchiveReadFailure) {
       throw e
@@ -97,22 +187,18 @@ internal object SevenZipAes {
       throw ArchiveProblem.Locked.error(e)
     } catch (e: IOException) {
       throw when {
-        e.message == "7z AES work factor exceeds supported limit" -> ArchiveProblem.Limit.error(e)
-        // R2 · Commons Compress non dice mai «password sbagliata»: con la password sbagliata dà «Compressed data is
-        // corrupt» o «no Header», con un file tronco «nextHeaderOffset is out of bounds». Se l'archivio non si legge
-        // nemmeno senza password è rotto, e lo si dice invece di richiedere la password all'infinito. Un errore dentro
-        // i dati cifrati resta «password sbagliata», come per 7-Zip («Wrong password?»): i due casi non si separano.
-        brokenWithoutPassword(source) -> ArchiveProblem.Broken.error(e)
+        e.message == WorkFactorLimit -> ArchiveProblem.Limit.error(e)
+        password == null || proof.verified || brokenWithoutPassword(source, opened) -> ArchiveProblem.Broken.error(e)
         else -> ArchiveProblem.WrongPassword.error(e)
       }
     }
   }
 
   /**
-   * R2 · Vero se l'archivio non si apre nemmeno senza password: firma, intestazione in coda o suo CRC rotti, file tronco.
-   * Un'intestazione cifrata che chiede la password vuol dire che fin lì l'archivio è sano.
+   * R39.2 · E-225 · Se l'elenco si è aperto con la password ([opened]) e senza la richiede, la password è giusta:
+   * sono i dati a essere rotti. Come in R2, se neanche senza password si legge la struttura, è rotto l'archivio.
    */
-  private suspend fun brokenWithoutPassword(source: FluidViewerSource): Boolean = try {
+  private suspend fun brokenWithoutPassword(source: FluidViewerSource, opened: Boolean): Boolean = try {
     ParcelFileDescriptor.AutoCloseInputStream(source.seekable()).use { input ->
       SevenZFile.builder().setSeekableByteChannel(input.channel).setMaxMemoryLimitKiB(MaxDecoderMemoryKiB).get().close()
     }
@@ -120,7 +206,7 @@ internal object SevenZipAes {
   } catch (e: CancellationException) {
     throw e
   } catch (_: PasswordRequiredException) {
-    false
+    opened
   } catch (_: MemoryLimitException) {
     false
   } catch (_: IOException) {

@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
@@ -122,6 +123,22 @@ class OmbraGestoTest {
     assertEquals(true, whollyOneSide(scena.stage, centre))
     compose.onNodeWithContentDescription(Targa).performKeyInput { pressKey(Key.DirectionUp) }; scena.arrived()
     assertEquals(false, whollyOneSide(scena.stage, centre))
+  }
+
+  @Test fun `lasciando la targa la scritta che svanisce non si taglia`() {
+    show()
+    fun width() = compose.onNodeWithTag(ShadeScene.WordsTag, useUnmergedTree = true).fetchSemanticsNode().size.width
+    val whole = width()
+    // Verso la goccia piu' stretta del passo 4, e indietro verso quella del sole: la scritta resta larga com'era.
+    for (to in listOf(Step.Split, Step.Sun)) {
+      scena.ui { scena.journey.go(to, null, seamless = false) }
+      val old = scena.journey.slots.first { it.step == Step.Shade }
+      var seen = 0
+      repeat(10) { scena.frame(); if (old.presence > .05f) { assertEquals("verso $to, fotogramma $it", whole, width()); seen++ } }
+      assertTrue("il passaggio non si e' visto", seen > 3)
+      scena.rest()
+      scena.ui { scena.journey.go(Step.Shade, null, seamless = false) }; scena.rest()
+    }
   }
 
   @Test fun `girando il tablet la targa resta dal suo lato`() {

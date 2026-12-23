@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
@@ -33,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -139,7 +141,9 @@ internal class ShadeScene : StepScene {
       min(1f, (stage.px(plate(stage).first) - stage.px(Padding)) / (widest + IconShare * px + stage.px(Gap)))
     }
     val icon = with(density) { (px * fit * IconShare).toDp() }
-    Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+    // Larga quanto le serve, non quanto il pezzo: il riquadro ha la misura del pezzo **d'arrivo**, che lasciando il passo e' una goccia stretta,
+    // e la scritta che sta svanendo si tagliava («Al sol»).
+    Row(Modifier.wrapContentWidth(unbounded = true).clearAndSetSemantics { testTag = WordsTag }, verticalAlignment = Alignment.CenterVertically) {
       FluidIcon(if (dark) StepIcons.Moon else StepIcons.Sun, null, size = icon)
       Spacer(Modifier.width(with(density) { stage.px(Gap).toDp() }))
       BasicText(if (dark) shady else sunny, style = style.copy(color = LocalContentColor.current, fontSize = base * fit), maxLines = 1, softWrap = false)
@@ -161,7 +165,8 @@ internal class ShadeScene : StepScene {
     try {
       while (true) {
         val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-        if (!c.pressed) { lifted = true; break }
+        // Un gesto che il sistema annulla arriva come un «su» gia' consumato: non e' un rilascio, e non lancia niente.
+        if (!c.pressed) { lifted = !c.isConsumed; break }
         if (!c.positionChanged()) continue
         tracker.addPosition(c.uptimeMillis, c.position)
         val to = within(scope.stage, c.position + grip, start)
@@ -227,6 +232,8 @@ internal class ShadeScene : StepScene {
   }.also { gesture = it }
 
   internal companion object {
+    /** Il segno con cui le prove trovano la scritta sulla targa: il lettore di schermo non lo sente. */
+    const val WordsTag = "fg4:targa-scritta"
     private const val SunnyTall = .255f
     private const val SunnyWide = .27f
     private const val ShadeTall = .64f

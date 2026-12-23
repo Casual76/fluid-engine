@@ -174,6 +174,7 @@ import dev.antigravity.fluidengine.ui.glass.field.glassTravelShadowReachDp
 import dev.antigravity.fluidengine.ui.page.FluidPageHostState.PageRole
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassSharedHost
 import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
+import dev.antigravity.fluidengine.ui.fluid.fluidLayerFromRest
 import dev.antigravity.fluidengine.ui.fluid.fluidScrollEdgeShadeOf
 import dev.antigravity.fluidengine.ui.glass.field.GlassProbeGroupReading
 import dev.antigravity.fluidengine.ui.glass.field.GlassProbeSamplePhase
@@ -1008,12 +1009,14 @@ private fun BoxScope.BarTitle(
         .onGloballyPositioned { box[0] = it }
         // F2.3c: il titolo svanisce e risale con l'inchiostro della barra quando la barra cambia lato.
         .graphicsLayer {
+          val progress = spec.collapseProgress.value
+          fluidLayerFromRest() // E-155: dopo lo stato derivato, o qui resta la trasformazione del titolo che sta dentro.
           alpha = shade.fade()
           // F4A.3: la sfocatura dello scambio, quanto il titolo è agganciato (è chrome solo lì).
           val sigmaPx = if (swap == null || byTravel() || !FluidBarTitleBlur) {
             0f
           } else {
-            swap.blur(page) * glyphPx * smoothStep(spec.collapseProgress.value.coerceIn(0f, 1f))
+            swap.blur(page) * glyphPx * smoothStep(progress.coerceIn(0f, 1f))
           }
           renderEffect = if (sigmaPx > 0.05f) {
             val radius = glassContentBlurRadiusPx(sigmaPx)
@@ -1027,7 +1030,7 @@ private fun BoxScope.BarTitle(
           // (`FluidLargeTitle.standsAlone`), che compare nello stesso fotogramma in cui questa si toglie, e al ritorno il
           // contrario. Le due copie stanno sullo stesso punto. Agganciata, lo scambio sfocato di F6B.1. Come la barra a sé
           // (`FluidToolbarTopRow`).
-          val largeCopy = fluidBarTitleLargeCopyAlpha(principal, spec.morphState != null, spec.collapseProgress.value)
+          val largeCopy = fluidBarTitleLargeCopyAlpha(principal, spec.morphState != null, progress)
           if (largeCopy != null) alpha *= largeCopy else fluidTitleHandoffLayer(handoff.value, glyphPx)
         }
         .drawWithContent {
@@ -1127,7 +1130,9 @@ private fun BoxScope.BarTitle(
                 layout(constraints.maxWidth, placeable.height) { placeable.place(inset, 0) }
               }
               .graphicsLayer {
-                alpha = smoothStep(spec.collapseProgress.value.coerceIn(0f, 1f)) * motion.chromeAlpha()
+                val progress = spec.collapseProgress.value
+                fluidLayerFromRest() // E-155: dopo lo stato derivato.
+                alpha = smoothStep(progress.coerceIn(0f, 1f)) * motion.chromeAlpha()
                 translationX = motion.chromeX()
               },
             contentAlignment = Alignment.Center,

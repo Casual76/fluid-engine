@@ -147,6 +147,6 @@ class StrisceTest {
   }
 
   @Config(sdk = [32]) @Test fun android12() { show(Step.Place); shot("android-12/7-scegli.png"); tap(home(0)); strip("android-12/entrata.png", 8, 5); settle(); shot("android-12/8-aperto.png"); compose.runOnUiThread { journey.next() }; settle(); shot("android-12/8-comando.png") }
-  @Config(sdk = [28]) @Test fun android9() { show(Step.Collect, "duna", 12f); shot("android-9/8-aperto.png"); compose.runOnUiThread { journey.next() }; settle(); shot("android-9/8-comando.png") }
+  @Config(sdk = [28]) @Test fun android9() { show(Step.Place); shot("android-9/7-scegli.png"); tap(home(0)); strip("android-9/entrata.png", 8, 5); settle(); shot("android-9/8-aperto.png"); compose.runOnUiThread { journey.next() }; settle(); shot("android-9/8-comando.png") }
   @Test fun contrastoAlto() { settings = EngineSettings(highContrast = true); show(Step.Collect, "costa", 12f); compose.runOnUiThread { journey.next() }; settle(); shot("telefono/8-contrasto-alto.png") }
 }

@@ -1,6 +1,5 @@
 package dev.antigravity.fluidglass.control
 
-import android.os.Build
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -54,6 +53,7 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidSurfaceSide
 import dev.antigravity.fluidengine.ui.fluid.fluidGlass
 import dev.antigravity.fluidglass.R
 import dev.antigravity.fluidglass.contract.Stage
+import dev.antigravity.fluidglass.guide.RealGlass
 import dev.antigravity.fluidglass.guide.smooth
 import java.util.Locale
 import kotlin.math.max
@@ -153,7 +153,7 @@ private val Glass = FluidGlass.clear(magnification = .04f)
  * Prima di Android 13 il limpido dell'engine e' una sfocatura e basta: gli manca lo scurimento che protegge le scritte, e sulla sabbia chiara l'ora
  * bianca stava a 2,5:1. Qui lo si rimette. Dove il vetro e' quello vero non c'e' niente.
  */
-private val Shade: Modifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Modifier else Modifier.drawBehind { drawRoundRect(Color.Black, cornerRadius = CornerRadius(size.height / 2f), alpha = .42f) }
+private val Shade: Modifier = if (RealGlass) Modifier else Modifier.drawBehind { drawRoundRect(Color.Black, cornerRadius = CornerRadius(size.height / 2f), alpha = .42f) }
 private val Whole = { 1f }
 /** Il colore dell'ora scritta: bianco. Lo toglie solo la prova del contrasto, per guardare che cosa c'e' sotto. */
 internal val LocalHourInk = staticCompositionLocalOf { Color.White }

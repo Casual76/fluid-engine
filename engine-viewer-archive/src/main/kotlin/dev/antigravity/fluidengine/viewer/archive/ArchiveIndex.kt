@@ -173,14 +173,20 @@ internal enum class ArchiveProblem {
   /** F8.33 · Un RAR protetto: il decodificatore non è verificato per la sua cifratura, quindi non si estrae niente. */
   RarProtected,
   /** F8.33 · Nella destinazione c'è già un elemento con quel nome e la regola dice di non sostituirlo. */
-  Conflict;
+  Conflict,
+  /** R39.2 · E-224 · Un metodo di compressione che il lettore dei 7z protetti non sa aprire. */
+  Unsupported;
 
   fun error(cause: Throwable? = null) = ArchiveReadFailure(this, cause)
 }
 
 /** Il messaggio dell'eccezione (per l'app che estrae e per i registri) è quello italiano di serie. */
-internal class ArchiveReadFailure(val problem: ArchiveProblem, cause: Throwable? = null) :
-  IOException(FluidArchiveStrings().problem(problem), cause)
+internal class ArchiveReadFailure(
+  val problem: ArchiveProblem,
+  cause: Throwable? = null,
+  /** R39.2 · E-225 · Il CRC è passato in un altro blocco. Questa voce potrebbe avere una password diversa. */
+  val uncertainOrdinal: Int? = null,
+) : IOException(FluidArchiveStrings().problem(problem, uncertainOrdinal), cause)
 
 internal enum class ArchiveKind { File, Folder, Link, Special }
 internal enum class ArchiveEncoding(val label: String, val charsetName: String) {
@@ -200,6 +206,15 @@ internal data class ArchiveItem(
   val parent: String get() = path.substringBeforeLast('/', "")
 }
 
+/** R39.2 · E-224 · Per ogni voce il suo blocco, per ogni blocco i metodi che il lettore sa aprire. */
+internal class SevenZipBlocks(
+  private val byOrdinal: IntArray,
+  private val unsupported: BooleanArray,
+) {
+  fun block(item: ArchiveItem): Int = byOrdinal.getOrNull(item.ordinal) ?: -1
+  fun unsupported(item: ArchiveItem): Boolean = unsupported.getOrNull(block(item)) == true
+}
+
 internal data class ArchiveIndex(
   val format: String,
   val compression: String?,
@@ -210,7 +225,16 @@ internal data class ArchiveIndex(
   val hiddenPaths: Int = 0,
   val streamedZip: Boolean = false,
   val sevenZipFallback: Boolean = false,
+  val blocks: SevenZipBlocks? = null,
+  val encryptedHeaders: Boolean = false,
 ) {
+  fun unsupported(item: ArchiveItem): Boolean = blocks?.unsupported(item) == true
+
+  fun withBlocks(methods: SevenZipBlocks): ArchiveIndex {
+    val noneReadable = tree.extractable.isNotEmpty() && tree.extractable.all(methods::unsupported)
+    return copy(blocks = methods, problem = if (noneReadable && problem == null) ArchiveProblem.Unsupported else problem)
+  }
+
   val files = items.filter { it.kind == ArchiveKind.File }
   val expandedSize: Long? = files.takeIf { it.all { file -> file.bytes != null } }?.fold(0L) { sum, file ->
     sum + minOf(file.bytes ?: 0, Long.MAX_VALUE - sum)

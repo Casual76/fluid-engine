@@ -249,7 +249,7 @@ class FluidArchiveFamily private constructor(
     val strings = stringsFor(request.context)
     val listing = ArchiveGuard.listing(limits, appManaged = onExtractAll != null || onExtract != null)
     val reader = decoder(listing)
-    val index = ArchiveGuard.sanitize(reader.index(ArchiveEncoding.Cp437), listing)
+    val index = SevenZipAes.inspect(request.source, ArchiveGuard.sanitize(reader.index(ArchiveEncoding.Cp437), listing))
     val fingerprint = archiveFingerprint(request.source, index, revision = null)
     val session = ArchiveSession(request, format, reader, index, readRowFile = readRowFile, onExtractAll = onExtractAll,
       strings = strings, onExtract = onExtract, fingerprint = fingerprint, limits = limits, listing = listing)

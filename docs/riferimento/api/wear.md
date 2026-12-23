@@ -104,7 +104,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-wear/wear/components/FluidWearToggleRow.kt`
 
-- `@Composable fun FluidWearToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, secondaryLabel: String? = null, icon: (@Composable () -> Unit)? = null, enabled: Boolean = true, labelMaxLines: Int = 2, secondaryLabelMaxLines: Int = 2)` — R39 · FY-70. Una riga con interruttore sull'orologio: l'etichetta, forse una seconda riga, forse un'icona, e a destra l'interruttore. Prende il posto di `SwitchButton` di Wear M3 nello stile Fluid.
+- `@Composable fun FluidWearToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, secondaryLabel: String? = null, icon: (@Composable () -> Unit)? = null, enabled: Boolean = true, labelMaxLines: Int = 2, secondaryLabelMaxLines: Int = 2, labelStyle: TextStyle = MaterialTheme.typography.titleMedium)` — R39 · FY-70. Una riga con interruttore sull'orologio: l'etichetta, forse una seconda riga, forse un'icona, e a destra l'interruttore. Prende il posto di `SwitchButton` di Wear M3 nello stile Fluid.
+- `@Composable fun FluidWearToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, secondaryLabel: String? = null, icon: (@Composable () -> Unit)? = null, enabled: Boolean = true, labelMaxLines: Int = 2, secondaryLabelMaxLines: Int = 2)` — **DEPRECATO: Firma precedente allo stile dell'etichetta**
 - `@Composable fun FluidWearToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, secondaryLabel: String? = null, icon: (@Composable () -> Unit)? = null, enabled: Boolean = true)` — **DEPRECATO: Firma precedente ai limiti delle etichette**
 
 ## `engine-wear/wear/glass/FluidGlassBadge.kt`

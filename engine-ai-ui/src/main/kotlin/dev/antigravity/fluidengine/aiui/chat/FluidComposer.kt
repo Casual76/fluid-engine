@@ -237,6 +237,25 @@ fun rememberFluidListeningGlow(
 }
 
 /**
+ * Che cosa fa il tasto Invio della tastiera sullo schermo dentro [FluidComposer] e [FluidComposerField]
+ * (R39.2 · P-142).
+ *
+ * Non e' un `enum` (regola 3.11): un valore aggiunto in futuro non rompe i `when` delle app gia' scritte.
+ */
+@Immutable
+class FluidComposerEnterAction private constructor(private val name: String) {
+  override fun toString(): String = "FluidComposerEnterAction.$name"
+
+  companion object {
+    /** Mostra il tasto Invio come azione di invio (`ImeAction.Send`) e chiama `onSend`. Comportamento di serie. */
+    val Send: FluidComposerEnterAction = FluidComposerEnterAction("Send")
+
+    /** Tasto Invio normale a piu' righe: va a capo nel campo e non chiama mai `onSend` dalla tastiera. */
+    val NewLine: FluidComposerEnterAction = FluidComposerEnterAction("NewLine")
+  }
+}
+
+/**
  * La barra in fondo, nella forma delle chat che si usano: il campo sopra, e sotto la riga con
  * [leading] (il "+", dove l'app mette gli allegati e le modalita'), [chips] (il chip del modello) e il
  * tasto a destra (microfono, invio, stop: [fluidComposerAction]). Sopra la barra, quando ci sono, le
@@ -271,6 +290,9 @@ fun rememberFluidListeningGlow(
  * @param glow l'alone mentre ascolta, da [rememberFluidListeningGlow]; null non ne ha.
  * @param onBoundsChange il rettangolo della capsula in coordinate di radice: l'ancora dei pop-up.
  * @param resampleIntervalMillis ogni quanto, al massimo, la capsula rifa' la propria cattura; zero e' "quando serve". Sopra un fondale animato lo alza chi anima il fondale.
+ * @param enterAction che cosa fa il tasto Invio della tastiera sullo schermo (R39.2 · P-142):
+ *   [FluidComposerEnterAction.Send] di serie (identico a prima), [FluidComposerEnterAction.NewLine] per
+ *   andare a capo senza chiamare [onSend] dalla tastiera.
  */
 @Composable
 fun FluidComposer(
@@ -298,6 +320,7 @@ fun FluidComposer(
   resampleIntervalMillis: Long = 0L,
   shape: Shape = ComposerShape,
   voiceActive: Boolean = action == FluidComposerAction.StopListening,
+  enterAction: FluidComposerEnterAction = FluidComposerEnterAction.Send,
 ) {
   val context = LocalContext.current
   // Il materiale della capsula, pubblicato per i tasti che ci stanno sopra: una lente appoggiata su
@@ -350,6 +373,7 @@ fun FluidComposer(
                 enabled = true,
                 onSend = onSend,
                 maxLines = maxLines,
+                enterAction = enterAction,
                 modifier = Modifier.fillMaxWidth().focusRequester(inputFocus),
               )
             }
@@ -383,6 +407,41 @@ fun FluidComposer(
     }
   }
 }
+
+/** Firma mantenuta per i binari gia' compilati fino alla R39.1. */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidComposer(
+  value: String,
+  onValueChange: (String) -> Unit,
+  backdrop: GlassBackdropState,
+  action: FluidComposerAction,
+  onSend: () -> Unit,
+  modifier: Modifier = Modifier,
+  placeholder: String = FluidChatStrings.of(fluidLanguage()).composerPlaceholder,
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
+  onStop: () -> Unit = {},
+  onVoice: () -> Unit = {},
+  onStopListening: () -> Unit = {},
+  onMute: () -> Unit = {},
+  pills: (@Composable () -> Unit)? = null,
+  leading: (@Composable RowScope.(controlBackdrop: GlassBackdropState) -> Unit)? = null,
+  chips: (@Composable RowScope.() -> Unit)? = null,
+  voiceLine: (@Composable () -> Unit)? = null,
+  glow: FluidListeningGlow? = null,
+  focusRequester: FocusRequester? = null,
+  maxLines: Int = 6,
+  requestMicPermission: Boolean = true,
+  onBoundsChange: ((Rect) -> Unit)? = null,
+  resampleIntervalMillis: Long = 0L,
+  shape: Shape = ComposerShape,
+  voiceActive: Boolean = action == FluidComposerAction.StopListening,
+) = FluidComposer(
+  value, onValueChange, backdrop, action, onSend, modifier, placeholder, strings, onStop, onVoice,
+  onStopListening, onMute, pills, leading, chips, voiceLine, glow, focusRequester, maxLines,
+  requestMicPermission, onBoundsChange, resampleIntervalMillis, shape, voiceActive,
+  enterAction = FluidComposerEnterAction.Send,
+)
 
 /** Il raggio della capsula. Preesistente e non un token `FluidRadius`: cambiarlo e' una scelta visiva. */
 val ComposerCorner: Dp = 26.dp
@@ -420,6 +479,9 @@ private fun composerTint(): GlassTint {
  * superficie, e il bordo della capsula e' l'unico contorno.
  *
  * @param maxLines quante righe il campo puo' crescere prima di scorrere.
+ * @param enterAction che cosa fa il tasto Invio della tastiera sullo schermo (R39.2 · P-142):
+ *   [FluidComposerEnterAction.Send] di serie, [FluidComposerEnterAction.NewLine] per andare a capo
+ *   senza chiamare [onSend] dalla tastiera.
  */
 @Composable
 fun FluidComposerField(
@@ -430,17 +492,20 @@ fun FluidComposerField(
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
   maxLines: Int = 6,
+  enterAction: FluidComposerEnterAction = FluidComposerEnterAction.Send,
 ) {
   val scheme = MaterialTheme.colorScheme
+  val sendOnEnter = enterAction == FluidComposerEnterAction.Send
   BasicTextField(
     value = value,
     onValueChange = onValueChange,
     enabled = enabled,
+    singleLine = false,
     maxLines = maxLines,
     textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
     cursorBrush = SolidColor(scheme.primary),
-    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-    keyboardActions = KeyboardActions(onSend = { onSend() }),
+    keyboardOptions = if (sendOnEnter) KeyboardOptions(imeAction = ImeAction.Send) else KeyboardOptions(imeAction = ImeAction.Default),
+    keyboardActions = if (sendOnEnter) KeyboardActions(onSend = { onSend() }) else KeyboardActions.Default,
     // F8.120 · Con il fuoco, l'avviso in basso non lo copre (fluidNotificationFocusedField).
     modifier = modifier.fluidNotificationFocusedField().padding(horizontal = 10.dp, vertical = 12.dp),
     decorationBox = { inner ->
@@ -453,6 +518,22 @@ fun FluidComposerField(
     },
   )
 }
+
+/** Firma mantenuta per i binari gia' compilati fino alla R39.1. */
+@Deprecated("Firma mantenuta per la compatibilità binaria.", level = DeprecationLevel.HIDDEN)
+@Composable
+fun FluidComposerField(
+  value: String,
+  onValueChange: (String) -> Unit,
+  placeholder: String,
+  onSend: () -> Unit,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+  maxLines: Int = 6,
+) = FluidComposerField(
+  value, onValueChange, placeholder, onSend, modifier, enabled, maxLines,
+  enterAction = FluidComposerEnterAction.Send,
+)
 
 /**
  * L'altezza disegnata di un chip e di una pillola del vassoio (F6B.8b): 40 dp, **scelta di Alessio del 23 novembre 2026**

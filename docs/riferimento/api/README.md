@@ -13,10 +13,10 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Barre di navigazione e di azione](barre.md) | 27 | 429 |
 | [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 66 | 624 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
-| [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 82 |
-| [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 188 |
-| [Controlli](controlli.md) | 32 | 419 |
-| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 22 | 236 |
+| [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 91 |
+| [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 189 |
+| [Controlli](controlli.md) | 32 | 445 |
+| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 22 | 243 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 73 |
 | [Pressione, gesto e movimento](movimento.md) | 13 | 366 |
 | [Luce della voce e testo dal vivo (FluidVoiceGlow, FluidLiveDictationText)](voice-glow.md) | 3 | 50 |
@@ -34,12 +34,12 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-config](config.md) | 2 | 11 |
 | [engine-update](update.md) | 2 | 14 |
 | [engine-widget](widget.md) | 8 | 107 |
-| [engine-wear](wear.md) | 24 | 145 |
+| [engine-wear](wear.md) | 24 | 146 |
 | [engine-wear-sync](wear-sync.md) | 8 | 92 |
 | [engine-richtext](richtext.md) | 9 | 104 |
 | [engine-vault](vault.md) | 11 | 135 |
-| [engine-security](security.md) | 7 | 83 |
-| [engine-viewer](viewer.md) | 65 | 523 |
+| [engine-security](security.md) | 7 | 86 |
+| [engine-viewer](viewer.md) | 65 | 524 |
 | [engine-sync](sync.md) | 13 | 179 |
 | [engine-revisions](revisions.md) | 2 | 18 |
 | [engine-auth](auth.md) | 9 | 52 |
@@ -53,7 +53,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-editor-select](editor-select.md) | 3 | 12 |
 | [engine-notify](notify.md) | 9 | 69 |
 | [engine-account](account.md) | 37 | 1198 |
-| [engine-account-host](account-host.md) | 25 | 318 |
+| [engine-account-host](account-host.md) | 25 | 319 |
 | [engine-account-ui](account-ui.md) | 3 | 27 |
 | [engine-account-sync](account-sync.md) | 4 | 81 |
 | [engine-people](people.md) | 40 | 883 |
@@ -73,12 +73,12 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ai: provider e modelli](ai-provider.md) | 19 | 215 |
 | [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 19 | 303 |
 | [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 17 | 203 |
-| [engine-ai-bridge](ai-bridge.md) | 47 | 1098 |
+| [engine-ai-bridge](ai-bridge.md) | 47 | 1101 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 159 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
 | [engine-ai-local](ai-local.md) | 12 | 121 |
 | [engine-ai-live](ai-live.md) | 5 | 120 |
-| [engine-ai-ui](ai-ui.md) | 50 | 505 |
+| [engine-ai-ui](ai-ui.md) | 50 | 509 |
 
 Le icone fanno eccezione: in [icone.md](icone.md) il set è una tabella con una riga per icona (il nome, quello di Material Symbols, la variante piena), non una riga per dichiarazione.
 

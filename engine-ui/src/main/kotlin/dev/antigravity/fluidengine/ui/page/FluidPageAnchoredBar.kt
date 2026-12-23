@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import dev.antigravity.fluidengine.ui.fluid.fluidTopChromeInset
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidTopChromeBand
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassBirthRegion
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMetrics
 import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicy
@@ -158,6 +159,7 @@ import dev.antigravity.fluidengine.ui.fluid.GlassRole
 import dev.antigravity.fluidengine.ui.fluid.GlassTint
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidCanvasBackdrop
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidChromeController
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassBirthRegion
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassQuality
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassBackdrop
@@ -276,9 +278,11 @@ internal fun BoxScope.FluidAnchoredBar(
     modelMode || lowerKey?.let { registry[it]?.spec?.toolbar } != null || activityShown && barSpec != null,
   )
   val registeredDeclaration = target.update(barPage, barSlot != null, barSpec, moving)
+  val awaited = fluidPageBarAwaited(barPage, barSlot)
   val withdrawn = barSpec?.minimize?.hidden == true
   val declaration = if (withdrawn) FluidPageBarEmpty else registeredDeclaration
   val swap = remember(state) { FluidBarTitleSwap() }
+  val birth = rememberBarBirthRegion(state)
   val finger = remember(state) { FluidBarFingerMorph(state) }
   val followFinger = FluidPageBarDiagnostics.gestureFollowsFinger
   val policy = LocalFluidMotionPolicy.current
@@ -698,6 +702,7 @@ internal fun BoxScope.FluidAnchoredBar(
             hostMinimize = hostMinimize,
             context = target.context ?: currentCompositionLocalContext,
             contextOwner = target.contextOwner ?: fallbackContextOwner,
+            birth = birth,
             controlBackdrop = controlBackdrop,
             shade = shade,
             insets = insets,
@@ -745,9 +750,13 @@ internal fun BoxScope.FluidAnchoredBar(
             legacyPage = barSpec?.toolbar == null,
             // L'anellino resta anche a barra ritirata del tutto, quando la barra è vuota (F6B.10).
             ringDeclaration = registeredDeclaration.takeIf { barSpec != null },
-            title = (barSpec ?: upperSpec)?.title,
+            // M-201: finché la pagina nuova non ha detto la sua barra i tasti sono quelli di prima, e il titolo con loro: col
+            // titolo di un'altra pagina (o nessuno) la barra si credeva cambiata, e col movimento ridotto le due dissolvenze
+            // di fila la lasciavano vuota.
+            title = if (awaited) target.title else (barSpec ?: upperSpec)?.title,
             context = target.context ?: currentCompositionLocalContext,
             contextOwner = target.contextOwner ?: fallbackContextOwner,
+            birth = birth,
             controlBackdrop = controlBackdrop,
             shade = shade,
             insets = insets,
@@ -787,9 +796,12 @@ internal fun BoxScope.FluidAnchoredBar(
     if (page == barPage || overlays.any { it.page == page }) continue
     val slot = registry[page] ?: continue
     val own = slot.spec?.takeIf { it.search?.let(::fluidBarKeepsSearch) == true }
-    val leaving = moving && own != null && state.roleOf(page) != PageRole.Gone
+    // M-201: col movimento ridotto lo scambio è in un colpo, e il campo se ne andava un fotogramma prima che i tasti nuovi ci
+    // fossero. Finché la pagina nuova non ha detto la sua barra resta quella di prima, campo compreso, com'era.
+    val held = policy.reducedMotion && awaited && own != null && page == target.described
+    val leaving = !held && moving && own != null && state.roleOf(page) != PageRole.Gone
     val spec = own ?: slot.kept?.takeIf { it.search?.let(::fluidBarKeepsSearch) == true } ?: continue
-    overlays += FluidBarSearchOverlay(page, spec, hidden = !leaving, leaving = leaving)
+    overlays += FluidBarSearchOverlay(page, spec, hidden = !leaving && !held, leaving = leaving)
   }
   if (barPage != null && searchSpec?.search != null) {
     overlays += FluidBarSearchOverlay(barPage, searchSpec, hidden = keptSpec != null, leaving = false)
@@ -811,14 +823,35 @@ internal fun BoxScope.FluidAnchoredBar(
               traversalIndex = searchTraversal
             },
         ) {
-          FluidToolbarSearchOverlay(
-            search, overlay.spec.toolbar, controlBackdrop, hostMinimize, hidden = overlay.hidden,
-            outgoing = if (overlay.leaving) remember(swap, overlay.page) { { swap.alpha(overlay.page) } } else null,
-          )
+          // M-201: con la chiave il contenitore rinasce a ogni cambio di zona, e nasce col vetro ([rememberBarBirthRegion]).
+          CompositionLocalProvider(LocalFluidGlassBirthRegion provides birth) {
+            FluidToolbarSearchOverlay(
+              search, overlay.spec.toolbar, controlBackdrop, hostMinimize, hidden = overlay.hidden,
+              outgoing = if (overlay.leaving) remember(swap, overlay.page) { { swap.alpha(overlay.page) } } else null,
+            )
+          }
         }
       }
     }
   }
+}
+
+/**
+ * R39.2 · M-201 · La barra dell'host è un posto **già mostrato** ([FluidGlassBirthRegion]) dal fotogramma dopo la nascita
+ * dell'host. A un cambio di zona nasce un contenitore del vetro in piena vista, senza una transizione che lo copra: quello
+ * del campo (uno per schermata, dalla chiave della R39.1), o quello dei tasti entrando in una zona senza ricerca. Un
+ * contenitore mostra vetro e contenuto dal suo primo passo d'orologio, cioè dal fotogramma dopo: la barra restava vuota per
+ * un fotogramma, avatar compreso. Col vetro di nascita di M-147 c'è tutto dal primo. La zona va data **sotto** il contesto
+ * della pagina, che ne porta una sua (di solito nessuna). Costa solo alla nascita di un contenitore; da ferma niente.
+ */
+@Composable
+private fun rememberBarBirthRegion(state: FluidPageHostState): FluidGlassBirthRegion {
+  val region = remember(state) { FluidGlassBirthRegion(parent = null) }
+  LaunchedEffect(region) {
+    withFrameNanos { }
+    region.shown = true
+  }
+  return region
 }
 
 /** F8.128 · Un campo in alto che la barra dell'host compone: di [page], con la barra [spec]. */
@@ -1264,12 +1297,14 @@ private fun LegacyPlaneRow(
   hostMinimize: FluidPageBarMinimize?,
   context: CompositionLocalContext,
   contextOwner: Any,
+  birth: FluidGlassBirthRegion,
   controlBackdrop: GlassBackdropState,
   shade: FluidScrollEdgeShade,
   insets: FluidBarInsets,
 ) {
   HostBarPageContext(context, contextOwner) {
     CompositionLocalProvider(
+      LocalFluidGlassBirthRegion provides birth,
       LocalGlassBackdrop provides controlBackdrop,
       // L'inchiostro della striscia della barra, dopo il contesto della pagina (come la barra del modello).
       LocalContentColor provides fluidScrollEdgeInk(LocalContentColor.current, shade),
@@ -2134,6 +2169,7 @@ private fun HostModelBar(
   title: String?,
   context: CompositionLocalContext,
   contextOwner: Any,
+  birth: FluidGlassBirthRegion,
   controlBackdrop: GlassBackdropState,
   shade: FluidScrollEdgeShade,
   insets: FluidBarInsets,
@@ -2145,6 +2181,7 @@ private fun HostModelBar(
   HostBarPageContext(context, contextOwner) {
     val policy = LocalFluidMotionPolicy.current
     CompositionLocalProvider(
+      LocalFluidGlassBirthRegion provides birth,
       LocalGlassBackdrop provides controlBackdrop,
       // L'inchiostro della striscia della barra, dopo il contesto della pagina (come il titolo).
       LocalContentColor provides fluidScrollEdgeInk(LocalContentColor.current, shade),

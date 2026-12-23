@@ -369,7 +369,7 @@ In una lista passa `Modifier.fillParentMaxHeight()`; `bottomInset` (96 dp) lasci
 - `FluidSmallAction(icon, description, onClick, enabled)`: **48 dp** di bersaglio (erano 32, poi 44: il minimo di Android per un dito),
   icona da 18 dp leggibile; spenta, alpha 0,38 e il tocco non passa. Senza aptica propria.
 - `FluidPillAction(icon, label, onClick, enabled)`: l'azione con la parola («Riprova», «Dettagli»): sotto una risposta fallita l'icona da sola non
-  basta. La pillola e' bassa (32 dp), il bersaglio resta 48.
+  basta. La pillola e' bassa (minimo 32 dp con margine verticale, identica a 32 dp al 100% e cresce senza tagliare le lettere al 130–200%; R39.2 · P-140), il bersaglio resta 48.
 - `fluidCopyToClipboard(context, text, label, confirmation)`: da Android 13 la conferma la mostra il sistema; **sotto il 33** un tocco
   sembrava non fare niente, quindi mostra un `Toast` con `confirmation` **solo se lo passi**. `label` di serie e' «Assistente»
   (non tradotto: passalo).
@@ -433,6 +433,7 @@ FluidComposer(
   e' lo stop dell'assistente e il campo tornava, mentre la riga ha la sua scritta «Trascrivo…». Passa `state.isVoiceActive()` (vero in `Listening` e
   `Transcribing`) per tenerla anche li'. Senza `voiceLine` il campo resta.
 - `resampleIntervalMillis`: ogni quanto, al massimo, la capsula rifa' la sua cattura; zero e' «quando serve». Sopra un fondale animato lo alza chi anima il fondale.
+- **Tasto Invio e composizione IME (R39.2 · P-142).** `enterAction: FluidComposerEnterAction = FluidComposerEnterAction.Send` sceglie cosa fa il tasto Invio della tastiera sullo schermo (`Send` di serie, `NewLine` per andare a capo senza chiamare `onSend` dalla tastiera, restando sempre a piu' righe).
 
 **Trappole.**
 
@@ -473,7 +474,7 @@ tiene accanto.
 
 ### I pezzi
 
-`FluidComposerField` (campo sul vetro, `ImeAction.Send`), `FluidComposerChip(label, onClick)` (30 dp, con freccia), `FluidComposerPill(icon, label, onClick, accent, removable,
+`FluidComposerField` (campo sul vetro, `FluidComposerEnterAction.Send` di serie o `NewLine`), `FluidComposerChip(label, onClick)` (30 dp, con freccia), `FluidComposerPill(icon, label, onClick, accent, removable,
 trailingLink)` (toccarla la toglie; `removable = false` e' un collegamento e al posto della X c'e' una freccia), `FluidGlassRoundButton(icon, description, backdrop, tint, onClick)`
 (40 dp, lo stesso disco per «+», microfono, invio, stop). Dalla 4.0 (F3.2b) `tint` di serie e' `FluidAssistantInk.Default`,
 «l'inchiostro del lato» (sul lato del tema `onSurface`, com'era); un colore dell'app resta il suo. Sulla capsula e' vetro

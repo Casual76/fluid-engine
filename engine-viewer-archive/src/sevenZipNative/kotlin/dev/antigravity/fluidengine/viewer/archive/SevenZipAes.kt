@@ -8,6 +8,10 @@ import java.io.OutputStream
 internal object SevenZipAes {
   const val available = false
 
+  suspend fun inspect(source: FluidViewerSource, index: ArchiveIndex): ArchiveIndex = index
+
+  suspend fun verifyHeaders(source: FluidViewerSource, password: CharArray): Unit = throw ArchiveProblem.Locked.error()
+
   suspend fun unlock(
     source: FluidViewerSource,
     index: ArchiveIndex,
@@ -20,6 +24,7 @@ internal object SevenZipAes {
     items: List<ArchiveItem>,
     password: CharArray,
     limits: FluidArchiveLimits = FluidArchiveLimits(),
+    proof: SevenZipPasswordProof = SevenZipPasswordProof(),
     write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
   ): Unit = throw ArchiveProblem.Locked.error()
 }

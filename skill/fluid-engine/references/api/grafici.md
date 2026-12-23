@@ -59,7 +59,16 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `data class FluidChartLegendItem(val label: String, val color: Color = Color.Unspecified, val detail: String? = null)` — Una riga della legenda: nome, colore e (opzionale) un testo di dettaglio, di solito il valore e la percentuale.
 - `data class FluidChartBand(val lower: List<Float>, val upper: List<Float>, val color: Color = Color.Unspecified, val alpha: Float = FluidChartDefaults.BandAlpha)` — R36 · FW-08 (FluidWeather) · Una fascia di un andamento ([FluidLineChart] con `bands`): fra un bordo basso e uno alto, casella per casella. La minima e la massima del giorno, l'intervallo P10–P90 di una previsione, una fascia di confidenza.
 - `val LocalFluidChartLocale` — La lingua con cui i grafici scrivono numeri e percentuali. `null` (di serie): quella della configurazione del telefono. Un'app che ha una sua lingua (diversa da quella del sistema) la mette qui, insieme a `LocalFluidLabels`, cosi' le frasi e le cifre sono della stessa lingua.
-- `data class FluidChartStrings(val nextValue: String = "Valore successivo", val previousValue: String = "Valore precedente", val lowest: String = "Il valore più basso: %1\$s, %2\$s.", val last: String = "Ultimo valore: %1\$s.", val smallest: String = "La più piccola: %1\$s, %2\$s.", val total: String = "Totale: %1\$s.")` — R39 · M-177 · Le parole che i grafici aggiungono per TalkBack: le due azioni con cui si esplorano i dati uno alla volta e le frasi del riassunto che le parole di [FluidLabels] non dicono (il più basso, l'ultimo valore, la più piccola fetta, il totale). Sono a parte da [FluidLabels] di proposito: cambiarne il costruttore sarebbe una rottura (lo ha insegnato E-114).
+- `class FluidChartStrings(val nextValue: String = "Valore successivo", val previousValue: String = "Valore precedente", val lowest: String = "Il valore più basso: %1\$s, %2\$s.", val last: String = "Ultimo valore: %1\$s.", val smallest: String = "La più piccola: %1\$s, %2\$s.", val total: String = "Totale: %1\$s.", val clearSelection: String = "Togli la scelta")` — R39 · M-177 / R40 · P-120 · Le parole che i grafici aggiungono per TalkBack: le azioni con cui si esplorano i dati uno alla volta («Valore successivo», «Valore precedente», «Togli la scelta») e le frasi del riassunto che le parole di [FluidLabels] non dicono (il più basso, l'ultimo valore, la più piccola fetta, il totale).
+  - `operator fun component1(): String`
+  - `operator fun component2(): String`
+  - `operator fun component3(): String`
+  - `operator fun component4(): String`
+  - `operator fun component5(): String`
+  - `operator fun component6(): String`
+  - `operator fun component7(): String`
+  - `fun copy(nextValue: String = this.nextValue, previousValue: String = this.previousValue, lowest: String = this.lowest, last: String = this.last, smallest: String = this.smallest, total: String = this.total, clearSelection: String = this.clearSelection): FluidChartStrings`
+  - `fun copy(nextValue: String = this.nextValue, previousValue: String = this.previousValue, lowest: String = this.lowest, last: String = this.last, smallest: String = this.smallest, total: String = this.total): FluidChartStrings` — **DEPRECATO: Firma mantenuta per la compatibilita' binaria.**
   - `companion object`
     - `fun of(language: FluidLanguage): FluidChartStrings` — Le parole di una lingua: `FluidChartStrings()` in italiano, [english] in inglese. Di serie i grafici usano quelle della loro lingua.
     - `fun english(): FluidChartStrings` — Le stesse parole in inglese.

@@ -1420,6 +1420,7 @@ internal data class FluidAlertSpec(
   val modifier: Modifier,
   val confirmationCancel: FluidAlertAction? = null,
   val icon: ImageVector? = null,
+  val dismissOnClickOutside: Boolean = true,
 )
 
 /**

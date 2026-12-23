@@ -208,6 +208,14 @@ internal fun fluidPageBarDeclaration(spec: FluidPageBarSpec): FluidToolbarDeclar
 internal fun fluidPageBarDeclarationOf(toolbar: FluidToolbarDeclaration?, onBack: (() -> Unit)?): FluidToolbarDeclaration =
   toolbar ?: buildFluidToolbar(onBack) { }
 
+/**
+ * R39.2 · M-201 · La pagina della barra non ha **ancora** detto la sua: il suo posto [slot] non c'è, o è alla prima
+ * composizione (una `FluidScreen` si registra nella misura dello stesso fotogramma). Dura un fotogramma. Una pagina che una
+ * barra non ce l'ha non è attesa: il suo posto è [FluidPageBarSlot.settled] e vuoto.
+ */
+internal fun fluidPageBarAwaited(page: Any?, slot: FluidPageBarSlot?): Boolean =
+  page != null && (slot == null || !slot.described && !slot.settled)
+
 /** Una barra senza tasti: una pagina che non ne ha. */
 internal val FluidPageBarEmpty: FluidToolbarDeclaration =
   FluidToolbarDeclaration(emptyList(), FluidToolbarTitleMode.Large, null, null, null)
@@ -258,6 +266,15 @@ internal class FluidPageBarTargetMemory {
     private set
 
   /**
+   * R39.2 · M-201 · L'ultima pagina che ha detto la sua barra, e il suo titolo: è lei che si vede nella barra nel fotogramma
+   * in cui la pagina nuova non l'ha ancora detta ([fluidPageBarAwaited]).
+   */
+  var described: Any? = null
+    private set
+  var title: String? = null
+    private set
+
+  /**
    * Se l'host disegna dal modello: da quando una delle pagine che mostra ha dichiarato la barra, **e da lì in poi**. Così
    * la barra del modello non si monta e smonta a ogni passaggio fra una pagina di sempre e una dichiarata (ogni volta un
    * fotogramma senza indietro): succede una volta sola per host. Un host che non ha mai visto una barra dichiarata resta
@@ -280,6 +297,8 @@ internal class FluidPageBarTargetMemory {
     if (spec != null) {
       context = spec.context
       contextOwner = spec.contextOwner
+      described = page
+      title = spec.title
     }
     return next
   }

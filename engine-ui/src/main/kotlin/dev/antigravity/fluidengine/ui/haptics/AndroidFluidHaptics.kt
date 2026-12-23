@@ -333,6 +333,10 @@ data class FluidHapticsInfo(
   val strengthControl: FluidHapticStrengthControl = FluidHapticStrengthControl.Fixed,
 )
 
+/** Gli [ids] che Android [sdk] conosce: `LOW_TICK` (8) arriva con Android 12, prima l'ultima primitiva e' `TICK` (7). MG-43. */
+internal fun hapticPrimitivesKnownTo(sdk: Int, ids: IntArray): IntArray =
+  if (sdk >= Build.VERSION_CODES.S) ids else ids.filter { it <= HapticPrimitive.TICK }.toIntArray()
+
 /**
  * Il vibratore vero, e le costanti di Compose per il ripiego.
  *
@@ -363,15 +367,24 @@ class AndroidHapticPort(
   override fun supportedPrimitives(ids: IntArray): Set<Int> {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptySet()
     val v = vibrator ?: return emptySet()
-    val flags = runCatching { v.arePrimitivesSupported(*ids) }.getOrNull() ?: return emptySet()
-    return ids.filterIndexed { index, _ -> flags.getOrNull(index) == true }.toSet()
+    // MG-43: la risposta del vibratore da sola non basta. Su Android 11 LOW_TICK non esiste ancora, qualche telefono la da'
+    // per buona e `addPrimitive` lancia: gli id che questa versione di Android non conosce non si chiedono nemmeno.
+    val known = hapticPrimitivesKnownTo(Build.VERSION.SDK_INT, ids)
+    if (known.isEmpty()) return emptySet()
+    val flags = runCatching { v.arePrimitivesSupported(*known) }.getOrNull() ?: return emptySet()
+    return known.filterIndexed { index, _ -> flags.getOrNull(index) == true }.toSet()
   }
 
   override fun vibrate(steps: List<HapticPrimitiveStep>, attention: Boolean): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
-    val composition = VibrationEffect.startComposition()
-    steps.forEach { composition.addPrimitive(it.id, it.scale.coerceIn(0f, 1f), it.delayMillis.coerceAtLeast(0)) }
-    return play(composition.compose(), attention)
+    // MG-43: anche costruire la composizione puo' lanciare (una primitiva che Android non conosce, nessun colpo). Falso, e
+    // suona la costante di piattaforma: una vibrazione non chiude mai l'app.
+    val effect = runCatching {
+      val composition = VibrationEffect.startComposition()
+      steps.forEach { composition.addPrimitive(it.id, it.scale.coerceIn(0f, 1f), it.delayMillis.coerceAtLeast(0)) }
+      composition.compose()
+    }.getOrNull() ?: return false
+    return play(effect, attention)
   }
 
   /**

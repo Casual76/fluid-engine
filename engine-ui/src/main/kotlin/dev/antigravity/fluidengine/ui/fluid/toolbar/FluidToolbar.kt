@@ -1358,10 +1358,20 @@ internal class FluidToolbarMemory {
   /** Quanto è acceso ogni tasto: una luce per tasto, la stessa nel suo posto e mentre viaggia fra due gruppi (R40, N. 5). */
   private val dims = HashMap<Any, FluidDim>()
 
-  /** La luce del tasto [id], nuova e già ferma su [enabled] se nello stato di prima il tasto non c'era. */
-  fun dimOf(id: Any, enabled: Boolean): FluidDim {
-    if (id !in previousIds) dims.remove(id)
-    return dims.getOrPut(id) { FluidDim(enabled, FluidToolbarDefaults.DisabledAlpha) }
+  /**
+   * La luce del tasto [id]: quella che ha già, o una nuova ferma su [enabled] se in barra non c'era. Un tasto che torna
+   * mentre sta ancora uscendo ritrova la sua; quando è uscito davvero la barra la dimentica ([forgetGoneLights]).
+   */
+  fun dimOf(id: Any, enabled: Boolean): FluidDim =
+    dims.getOrPut(id) { FluidDim(enabled, FluidToolbarDefaults.DisabledAlpha) }
+
+  /** Tiene le luci dei soli tasti in barra e di quelli che ne stanno uscendo: gli id di una barra possono non finire mai. */
+  private fun forgetGoneLights() {
+    if (dims.isEmpty()) return
+    val here = HashSet<Any>()
+    resolved?.elements?.forEach { if (!it.inOverflow) here += it.item.id }
+    ghosts.forEach { here += it.element.item.id }
+    dims.keys.retainAll(here)
   }
 
   var resolved: FluidToolbarResolved? = null
@@ -1529,6 +1539,7 @@ internal class FluidToolbarMemory {
     }
     composeOrder = fluidToolbarComposeOrder(composeOrder, next.groups.mapNotNull { glassIds[it.id] })
     resolved = next
+    forgetGoneLights()
   }
 
   fun finishTransfers(done: Map<Any, FluidToolbarTransfer>) {
@@ -1545,6 +1556,7 @@ internal class FluidToolbarMemory {
 
   fun forget(ghost: FluidToolbarGhost) {
     ghosts = ghosts.filter { it.serial != ghost.serial }
+    forgetGoneLights()
   }
 }
 

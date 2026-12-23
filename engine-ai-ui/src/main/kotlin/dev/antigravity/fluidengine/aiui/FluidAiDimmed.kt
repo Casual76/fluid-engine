@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Paint
@@ -16,6 +17,7 @@ import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.InspectorInfo
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -49,17 +51,40 @@ private class FluidAiDimmedNode(private var enabled: Boolean, private var disabl
   private val paint = Paint()
   private var job: Job? = null
 
+  /** Vero da quando il nodo passa a un'altra riga di una lista pigra fino a che quella è scritta: nasce già al suo posto. */
+  private var reused = false
+
+  private fun still() = !isAttached || currentValueOf(LocalFluidMotionPolicy).reducedMotion
+
   fun update(enabled: Boolean, disabledAlpha: Float) {
     this.disabledAlpha = disabledAlpha
     if (this.enabled == enabled) return
     this.enabled = enabled
     job?.cancel()
     val end = if (enabled) 1f else 0f
-    if (!isAttached || currentValueOf(LocalFluidMotionPolicy).reducedMotion) {
+    if (reused || still()) {
       on = end
     } else {
-      job = coroutineScope.launch { animate(on, end, animationSpec = FluidMotion.fadeOut(EnabledFadeMillis)) { value, _ -> on = value } }
+      job = coroutineScope.launch {
+        animate(on, end, animationSpec = FluidMotion.fadeOut(EnabledFadeMillis)) { value, _ ->
+          // Il movimento ridotto acceso a metà chiude anche la dissolvenza già partita.
+          if (still()) {
+            on = end
+            throw CancellationException("fluid ai dim cut")
+          }
+          on = value
+        }
+      }
     }
+  }
+
+  override fun onReset() {
+    reused = true
+  }
+
+  @OptIn(ExperimentalComposeUiApi::class)
+  override fun onAttach() {
+    if (reused) sideEffect { reused = false }
   }
 
   override fun onDetach() {

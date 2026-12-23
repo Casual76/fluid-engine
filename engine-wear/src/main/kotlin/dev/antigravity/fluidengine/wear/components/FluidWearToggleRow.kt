@@ -114,7 +114,8 @@ fun FluidWearToggleRow(
     modifier = modifier
       .fillMaxWidth()
       .heightIn(min = FluidWearDimens.MinTouchTarget)
-      .graphicsLayer { alpha = opacity.value }
+      // Il movimento ridotto acceso a metà chiude anche la dissolvenza già partita.
+      .graphicsLayer { alpha = if (!reducedMotion) opacity.value else if (enabled) 1f else DisabledAlpha }
       // Il suono è dell'interruttore (`ToggleOn`/`ToggleOff`) e non del `Tap` della riga: `haptic = null` spegne i colpi del
       // contatto e del rilascio, e `onClick` suona il suo.
       .fluidPressable(

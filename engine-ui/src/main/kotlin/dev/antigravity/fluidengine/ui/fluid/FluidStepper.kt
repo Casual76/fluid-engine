@@ -13,6 +13,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -30,6 +31,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -80,7 +82,8 @@ import kotlinx.coroutines.launch
  * @param onValueChange il valore nuovo, gia' dentro [range].
  * @param range i capi; di serie nessuno.
  * @param step di quanto si muove a ogni passo.
- * @param enabled spento: grigio, niente tocco, niente azioni per TalkBack.
+ * @param enabled spento: grigio, niente tocco (chi teneva premuto si ferma), niente azioni per TalkBack, che lo dice
+ *   disattivato.
  * @param label il nome per chi legge lo schermo («Copie»): lo stepper da solo non dice cosa conta.
  * @param valueText il valore detto a chi legge lo schermo; di serie il numero.
  * @param repeatOnHold falso per un passo per tocco anche tenendo premuto.
@@ -113,12 +116,18 @@ fun FluidStepper(
     if (next != current) onChange(next)
     next != current
   }
+  // Spento col dito ancora giù: la ripetizione smette con lui, e quel dito non conta più nemmeno se lo stepper si riaccende
+  // prima che si alzi. La metà toccata la scrive il prossimo contatto.
+  if (!enabled) SideEffect {
+    touch.repeat?.cancel()
+    touch.side = null
+  }
   val onClick: () -> Unit = { touch.side?.let { stepOnce(it == FluidStepperSide.Increment) } }
   val onLongClick: (() -> Unit)? = if (!repeatOnHold) {
     null
   } else {
-    {
-      val up = touch.side == FluidStepperSide.Increment
+    val hold: () -> Unit = hold@{
+      val up = (touch.side ?: return@hold) == FluidStepperSide.Increment
       touch.repeat?.cancel()
       touch.repeat = scope.launch {
         var shown = current
@@ -134,6 +143,7 @@ fun FluidStepper(
         }
       }
     }
+    hold
   }
 
   val description = label
@@ -141,6 +151,8 @@ fun FluidStepper(
   val semantics = Modifier.clearAndSetSemantics {
     if (description != null) contentDescription = description
     stateDescription = state
+    // I figli, con il loro «disattivato», qui non si sentono: lo dice il nodo.
+    if (!enabled) disabled()
     customActions = buildList {
       if (canIncrement) add(CustomAccessibilityAction(labels.dateTimeIncrease) { stepOnce(true) })
       if (canDecrement) add(CustomAccessibilityAction(labels.dateTimeDecrease) { stepOnce(false) })
@@ -243,7 +255,7 @@ private fun FluidStepperFaces(canDecrement: Boolean, canIncrement: Boolean) {
   val ink = LocalContentColor.current
   Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
     Box(modifier = Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-      FluidStepperGlyph(plus = false, color = ink, alpha = if (canDecrement) 1f else FluidStepperDisabledGlyphAlpha)
+      FluidStepperGlyph(plus = false, color = ink, can = canDecrement)
     }
     Box(
       modifier = Modifier
@@ -251,17 +263,19 @@ private fun FluidStepperFaces(canDecrement: Boolean, canIncrement: Boolean) {
         .background(ink.copy(alpha = FluidStepperDividerAlpha)),
     )
     Box(modifier = Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-      FluidStepperGlyph(plus = true, color = ink, alpha = if (canIncrement) 1f else FluidStepperDisabledGlyphAlpha)
+      FluidStepperGlyph(plus = true, color = ink, can = canIncrement)
     }
   }
 }
 
+/** Un segno: pieno se la sua metà [can] fare un passo. Si spegne con la dissolvenza della capsula, nello stesso tempo. */
 @Composable
-private fun FluidStepperGlyph(plus: Boolean, color: Color, alpha: Float) {
-  Canvas(modifier = Modifier.size(FluidStepperGlyphSize)) {
+private fun FluidStepperGlyph(plus: Boolean, color: Color, can: Boolean) {
+  val dim = rememberFluidDim(can, FluidStepperDisabledGlyphAlpha)
+  Canvas(modifier = Modifier.size(FluidStepperGlyphSize).fluidDimDriver(dim, can)) {
     val stroke = FluidStepperGlyphStroke.toPx()
     val half = size.minDimension / 2f - stroke / 2f
-    val tint = color.copy(alpha = color.alpha * alpha)
+    val tint = color.copy(alpha = color.alpha * dim.alpha)
     drawLine(tint, Offset(center.x - half, center.y), Offset(center.x + half, center.y), stroke, StrokeCap.Round)
     if (plus) drawLine(tint, Offset(center.x, center.y - half), Offset(center.x, center.y + half), stroke, StrokeCap.Round)
   }

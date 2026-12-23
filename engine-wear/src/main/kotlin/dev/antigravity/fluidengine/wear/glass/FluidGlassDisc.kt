@@ -150,11 +150,14 @@ fun FluidGlassDisc(
       contentAlignment = Alignment.Center,
     ) {
       // A disc that cannot be pressed says so with its glyph; the glass itself stays the same pane.
-      val lit by animateFloatAsState(
+      val still = LocalFluidMotionPolicy.current.reducedMotion
+      val fading by animateFloatAsState(
         targetValue = if (enabled) 1f else 0f,
-        animationSpec = if (LocalFluidMotionPolicy.current.reducedMotion) snap() else FluidMotion.fadeOut(EnabledFadeMillis),
+        animationSpec = if (still) snap() else FluidMotion.fadeOut(EnabledFadeMillis),
         label = "fluid disc enabled",
       )
+      // Il movimento ridotto acceso a metà chiude anche la dissolvenza già partita.
+      val lit = if (!still) fading else if (enabled) 1f else 0f
       val quiet = contentColor.copy(alpha = DisabledContentAlpha)
       CompositionLocalProvider(LocalContentColor provides if (lit >= 1f) contentColor else lerp(quiet, contentColor, lit)) {
         content()

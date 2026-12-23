@@ -180,11 +180,15 @@ private const val ArrowDisabledAlpha = 0.38f
 @Composable
 private fun ArrowButton(icon: ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
   // La dissolvenza breve di tutti i controlli che si spengono o si accendono (R40).
-  val opacity by animateFloatAsState(
-    targetValue = if (enabled) 0.8f else ArrowDisabledAlpha,
-    animationSpec = if (LocalFluidMotionPolicy.current.reducedMotion) snap() else FluidMotion.fadeOut(150),
+  val still = LocalFluidMotionPolicy.current.reducedMotion
+  val lit = if (enabled) 0.8f else ArrowDisabledAlpha
+  val fading by animateFloatAsState(
+    targetValue = lit,
+    animationSpec = if (still) snap() else FluidMotion.fadeOut(150),
     label = "fluid provider arrow",
   )
+  // Il movimento ridotto acceso a metà chiude anche la dissolvenza già partita.
+  val opacity = if (still) lit else fading
   Box(
     modifier = Modifier
       .size(36.dp)

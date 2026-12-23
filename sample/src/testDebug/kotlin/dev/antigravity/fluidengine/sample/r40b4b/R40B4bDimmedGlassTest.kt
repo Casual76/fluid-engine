@@ -550,6 +550,11 @@ class R40B4bDimmedGlassTest {
     assertTrue("sparisce: ${seen.min()} contro ${seen.first()}", seen.min() >= seen.first() * 0.8f)
   }
 
+  /**
+   * Un controllo, non una controprova: passava anche prima della correzione (`08b75cc4d`), perche' al primo disegno in
+   * viaggio il tasto e' ancora acceso e il livello non ha opacita'. Le altre due li' cadevano (87 -> 10). Resta perche' la
+   * correzione non rompa questo verso.
+   */
   @Test fun `N5 il tasto che si spegne mentre va in viaggio non sparisce mai`() {
     on = true
     val seen = travelling("si spegne") { on = false; born = true }

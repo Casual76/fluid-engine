@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -33,6 +34,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -80,16 +82,24 @@ internal class FluidDim(enabled: Boolean, val disabledAlpha: Float) {
     on = if (target) 1f else 0f
   }
 
-  /** A [target] in [millis] da dove si trova. */
-  suspend fun fade(millis: Int) {
+  /** A [target] in [millis] da dove si trova; se a metà [still] diventa vero (il movimento ridotto), arriva subito. */
+  suspend fun fade(millis: Int, still: () -> Boolean) {
     fades++
     try {
-      animate(on, if (target) 1f else 0f, animationSpec = tween(millis, easing = LinearEasing)) { value, _ -> on = value }
+      animate(on, if (target) 1f else 0f, animationSpec = tween(millis, easing = LinearEasing)) { value, _ ->
+        if (still()) throw FluidDimCut()
+        on = value
+      }
+    } catch (_: FluidDimCut) {
+      land()
     } finally {
       fades--
     }
   }
 }
+
+/** Ferma una dissolvenza in corso, che non chiede più fotogrammi. */
+private class FluidDimCut : CancellationException("fluid dim cut")
 
 /**
  * Il motore di un [FluidDim]: un nodo che vede cambiare «acceso» e fa partire la dissolvenza. Al primo disegno e col
@@ -112,14 +122,26 @@ internal abstract class FluidDimMover : Modifier.Node(), CompositionLocalConsume
     job = null
   }
 
+  /** La luce di prima non è più di questo nodo: arriva dov'era diretta e non si muove più da qui. */
+  protected fun leave() {
+    if (job?.isActive == true) dim.land()
+    job?.cancel()
+    job = null
+  }
+
+  private fun millis(): Int = (FluidDimMillis * currentValueOf(LocalFluidMotionPolicy).specScale).roundToInt()
+
   protected fun go(enabled: Boolean) {
     if (!isAttached || enabled == dim.target) return
     val moving = dim
     moving.target = enabled
     job?.cancel()
-    val millis = (FluidDimMillis * currentValueOf(LocalFluidMotionPolicy).specScale).roundToInt()
+    val millis = millis()
     // Partita subito, non al prossimo giro: un secondo nodo che si attacca in questo stesso fotogramma la trova già in moto.
-    if (millis <= 0) moving.land() else job = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) { moving.fade(millis) }
+    if (millis <= 0) moving.land() else job = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+      // Il movimento ridotto acceso a metà vale anche per la dissolvenza già partita.
+      moving.fade(millis) { isAttached && millis() <= 0 }
+    }
   }
 }
 
@@ -130,7 +152,7 @@ private data class FluidDimDriverElement(val dim: FluidDim, val enabled: Boolean
   override fun create() = FluidDimDriverNode(dim, enabled)
 
   override fun update(node: FluidDimDriverNode) {
-    node.dim = dim
+    node.follow(dim)
     node.move(enabled)
   }
 
@@ -145,6 +167,12 @@ private class FluidDimDriverNode(override var dim: FluidDim, private var enabled
     super.onAttach()
     // Una luce che c'era già (il tasto della barra che passa a un altro posto) riparte da dov'è.
     go(enabled)
+  }
+
+  fun follow(dim: FluidDim) {
+    if (this.dim === dim) return
+    leave()
+    this.dim = dim
   }
 
   fun move(enabled: Boolean) {
@@ -230,6 +258,19 @@ internal class FluidDimmedNode(
   private var clipDirection: LayoutDirection? = null
   private var clipDensity = 0f
 
+  /** Vero da quando il nodo passa a un altro contenuto (una riga nuova di una lista pigra) fino a che quello è scritto. */
+  private var reused = false
+
+  override fun onReset() {
+    reused = true
+  }
+
+  @OptIn(ExperimentalComposeUiApi::class)
+  override fun onAttach() {
+    super.onAttach()
+    if (reused) sideEffect { reused = false }
+  }
+
   fun follow(dim: FluidDim, shape: Shape?) {
     reshape(shape)
     if (this.dim !== dim) {
@@ -247,8 +288,10 @@ internal class FluidDimmedNode(
 
   fun update(enabled: Boolean, disabledAlpha: Float, shape: Shape?) {
     reshape(shape)
-    if (dim.disabledAlpha != disabledAlpha) {
-      // Un'opacità diversa è un altro aspetto, non un controllo che si spegne: niente dissolvenza.
+    if (reused || !isAttached || dim.disabledAlpha != disabledAlpha) {
+      // Un'altra riga nello stesso nodo, o un'opacità diversa: è un altro aspetto, non un controllo che si spegne. Nasce
+      // già al suo posto, senza dissolvenza.
+      leave()
       dim = FluidDim(enabled, disabledAlpha)
       invalidateDraw()
     } else {
@@ -344,5 +387,6 @@ internal fun fluidEnabledAmount(enabled: Boolean): Float {
     if (scale <= 0f) snap() else tween((FluidDimMillis * scale).roundToInt(), easing = LinearEasing),
     label = "fluid enabled",
   )
-  return amount
+  // Il movimento ridotto acceso a metà chiude anche la dissolvenza già partita.
+  return if (scale > 0f) amount else if (enabled) 1f else 0f
 }

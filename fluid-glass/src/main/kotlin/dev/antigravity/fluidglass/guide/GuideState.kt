@@ -73,7 +73,7 @@ internal class GuideState(val physics: FluidPhysicsState, val clearInk: FluidPhy
 
   override fun hold(piece: Int, center: Offset) = change { motion.hold(piece, center) }
   override fun hold(pose: GuidePose) = change { goal++; motion.hold(pose) }
-  override fun steer(pose: GuidePose, velocity: Offset, spring: GuideSpring) = change { goal++; motion.steer(pose, velocity, spring) }
+  override fun steer(pose: GuidePose, velocity: Offset, spring: GuideSpring, release: Int) = change { goal++; motion.steer(pose, velocity, spring, release) }
   override suspend fun settle(pose: GuidePose, velocity: Offset, spring: GuideSpring) {
     steer(pose, velocity, spring)
     val mine = goal

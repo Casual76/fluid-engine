@@ -191,6 +191,8 @@ consegna con nove passi segnaposto: il percorso si fa già tutto, avanti e indie
 | `pose(stage)` al posto di `pose(size, density)` | le misure della pagina sono in dp della sabbia, e sul tablet in piedi un dp vale 1,3 volte |
 | `GuideMaterial` al posto di `FluidGlass` | fra due passi il vetro cambia a poco a poco: servono i numeri, e `FluidGlass` non li dice |
 | `steer` accanto a `settle` | chi insegue il dito non può aspettare la fine del moto a ogni evento |
+| `steer(…, release)` | con due dita se ne lascia una sola: l'altra goccia resta in mano (OP2) |
+| `InviteGesture.onTouch` | la goccia che trema quando il dito dell'invito si posa. Lo chiama `Invite` (SO2), il colpo lo dà la scena con `guide.bump`: nella pagina solo il passo 1, 260 dp al secondo, più larga e più bassa |
 | `press`, `bump`, `lead`, `hold(pose)`, `pieceAt` | il vetro che cede, gli urti del lancio, il luogo scelto che diventa il primo pezzo, il passo 8 sotto il dito, chi c'è sotto il dito |
 | `poseNow`, `startHour`, `arrive` | chi ci ripensa a metà passaggio continua da dov'era; la sabbia nuova ha l'ora giusta dal primo fotogramma |
 | `isActive`, `presence`, `arriving()` | il passo dopo è già composto mentre si guarda quello di prima |

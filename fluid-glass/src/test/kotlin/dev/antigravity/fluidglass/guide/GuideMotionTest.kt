@@ -150,6 +150,25 @@ class GuideMotionTest {
     }
   }
 
+  @Test fun `si lascia un pezzo solo, e l'altro resta sotto il suo dito`() {
+    val m = GuideMotion(phone); val rest = pose(Step.Split, phone); m.snap(rest)
+    fun at(i: Int) = m.slabs()[i].frame.center
+    fun near(what: String, a: Offset, b: Offset) = assertTrue("$what: $a invece di $b", (a - b).getDistance() < .5f)
+    val home = List(2) { rest.pieces[it].frame.center }; val here = home[1] + Offset(-60f, 150f)
+    m.hold(0, home[0] + Offset(120f, -90f)); m.hold(1, here); m.advance(1f / 120)
+    m.steer(rest, Offset(300f, 0f), GuideSpring.Release, only = 0)
+    m.run(1.5f) { near("in mano", at(1), here) }
+    near("lasciato, torna", at(0), home[0])
+    m.hold(1, here + Offset(40f, 0f)); near("il dito lo muove ancora", at(1), here + Offset(40f, 0f))
+    m.steer(rest, Offset.Zero, GuideSpring.Release); m.run(1.5f); near("lasciato anche lui", at(1), home[1])
+  }
+
+  @Test fun `un pezzo che si muove sotto il dito non e' fermo, a dito fermo si'`() {
+    val m = GuideMotion(phone); val rest = pose(Step.Split, phone); m.snap(rest); assertFalse(m.isMoving)
+    m.hold(1, rest.pieces[1].frame.center + Offset(30f, 0f)); assertTrue("spostato in questo fotogramma", m.isMoving)
+    m.run(.5f); assertFalse("a dito fermo non si chiedono fotogrammi", m.isMoving)
+  }
+
   @Test fun `una velocita' qualunque resta dentro la finestra o ci torna`() {
     val m = GuideMotion(phone); val rest = pose(Step.Throw, phone); m.snap(rest); m.hold(0, rest.pieces.first().frame.center); m.steer(rest, Offset(9000f, -12000f), GuideSpring.Release); m.run(3f)
     val c = m.slabs().first().frame.center; assertTrue(hypot(c.x - rest.pieces.first().frame.center.x, c.y - rest.pieces.first().frame.center.y) < 1f)

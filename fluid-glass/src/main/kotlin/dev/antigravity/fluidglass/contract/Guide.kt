@@ -69,7 +69,7 @@ data class GuideSpring(val response: Float, val damping: Float) {
 interface GuideGlass {
   /** I pezzi di questo fotogramma, dove si vedono. Cambia a ogni fotogramma: si legge disegnando o posizionando, mai componendo. */
   val pieces: List<FluidForm.Slab>
-  /** Falso finche' qualcosa si muove o e' in mano. Si puo' leggere componendo. */
+  /** Falso finche' qualcosa si muove, da solo o sotto il dito. Un pezzo in mano a dito fermo conta come fermo. Si puo' leggere componendo. */
   val isResting: Boolean
   /** Da che parte sta il vetro adesso: vero se quello che ci si scrive sopra e' chiaro. Lo decide l'engine, una volta per giro; prima di Android 13 lo dice la duna del passo 3. */
   val isOnDark: Boolean
@@ -81,8 +81,9 @@ interface GuideGlass {
   /**
    * Cambia la meta e torna subito: si puo' chiamare a ogni movimento del dito. [velocity], in pixel al secondo, e' di chi era in mano; se non
    * si passa vale quella che il pezzo aveva. Gli altri tengono la loro.
+   * @param release quale pezzo lascia il dito, se ce n'e' piu' d'uno in mano: gli altri restano sotto il loro. Di serie si lasciano tutti.
    */
-  fun steer(pose: GuidePose, velocity: Offset = Offset.Unspecified, spring: GuideSpring = GuideSpring.Release)
+  fun steer(pose: GuidePose, velocity: Offset = Offset.Unspecified, spring: GuideSpring = GuideSpring.Release, release: Int = AllPieces)
   /** Come [steer], e aspetta che sia tutto fermo. Se intanto la meta cambia, ritorna. */
   suspend fun settle(pose: GuidePose, velocity: Offset = Offset.Unspecified, spring: GuideSpring = GuideSpring.Release)
   /** Il pezzo cede sotto il dito: si allarga dell'8% e resta trasparente. */
@@ -93,4 +94,9 @@ interface GuideGlass {
   fun lead(piece: Int)
   /** Quale pezzo c'e' sotto [point], con [slop] pixel di tolleranza; -1 se nessuno. */
   fun pieceAt(point: Offset, slop: Float): Int
+
+  companion object {
+    /** Per [steer]: il dito lascia tutti i pezzi che ha in mano. */
+    const val AllPieces = -1
+  }
 }

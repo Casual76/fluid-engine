@@ -141,7 +141,7 @@ internal class Slot(private val journey: Journey, override val step: Step, val s
     override val isOnDark: Boolean get() = lightOnGlass
     override fun hold(piece: Int, center: Offset) { if (isActive) real.hold(piece, center) }
     override fun hold(pose: GuidePose) { if (isActive) { material = pose.material; real.hold(pose) } }
-    override fun steer(pose: GuidePose, velocity: Offset, spring: GuideSpring) { if (isActive) { material = pose.material; real.steer(pose, velocity, spring) } }
+    override fun steer(pose: GuidePose, velocity: Offset, spring: GuideSpring, release: Int) { if (isActive) { material = pose.material; real.steer(pose, velocity, spring, release) } }
     override suspend fun settle(pose: GuidePose, velocity: Offset, spring: GuideSpring) { if (isActive) { material = pose.material; real.settle(pose, velocity, spring) } }
     override fun press(piece: Int, pressed: Boolean) { if (isActive || !pressed) real.press(piece, pressed) }
     override fun bump(piece: Int, size: Offset) { if (isActive) real.bump(piece, size) }

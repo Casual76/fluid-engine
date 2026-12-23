@@ -61,6 +61,8 @@ class FotoTest {
       }
     }
     settle(step)
+    // La goccia del passo 1 parte quando la finestra si disegna davvero: la si fa partire, e si aspetta che arrivi.
+    if (step == Step.Drop) { Banco.shot(compose.activity.window).recycle(); repeat(10) { frame() }; settle(step) }
   }
 
   private fun frame() = Banco.frame(compose.mainClock)
@@ -129,7 +131,10 @@ class FotoTest {
   }.asImageBitmap()
 
   /** Lasciando la targa all'ombra la scritta svanisce com'e': stessa misura, stesso colore, niente a capo. */
-  @Test @Config(qualifiers = "it-w360dp-h780dp-port-mdpi") fun lasciandoLaTarga() { show(Step.Shade); click(R.string.action_shade); settle(Step.Shade); go(Step.Split, "telefono", true) }
+  @Test @Config(qualifiers = "it-w360dp-h780dp-port-mdpi") fun lasciandoLaTarga() {
+    // Il vetro legge lo sfondo quando la finestra si disegna: senza, la targa all'ombra direbbe ancora «Al sole».
+    show(Step.Shade); click(R.string.action_shade); settle(Step.Shade); Banco.look(compose.activity.window, compose.mainClock).recycle(); settle(Step.Shade); go(Step.Split, "telefono", true)
+  }
 
   // Ogni fotografia costa qualche secondo (la sabbia la disegna il processore): una prova per finestra, da lanciare a gruppi.
   @Test @Config(qualifiers = "it-w360dp-h780dp-port-mdpi") fun telefono() = all("telefono", Step.entries.toSet())

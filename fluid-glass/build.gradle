@@ -100,7 +100,8 @@ android {
       includeAndroidResources = true
       all { test ->
         test.maxHeapSize = '2g'
-        test.forkEvery = 40
+        // Un processo per classe: Compose ha un orologio solo per processo, e una classe che lancia un'Activity vera vuole il suo.
+        test.forkEvery = 1
         // Una prova che resta in attesa per sempre non deve tenere occupata la coda delle build.
         test.timeout = java.time.Duration.ofMinutes(25)
         // Dove finiscono le fotografie delle prove: `-Pfg4Out=<cartella>`. Senza, in build/.

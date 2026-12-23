@@ -65,6 +65,12 @@ class R40E1PhysicsInkUiTest {
   private val fund = mutableStateOf(Color.White)
   private val glass = mutableStateOf(FluidGlass.clear(dimming = 0f, magnification = 0.22f))
   private var ink: FluidPhysicsInk? = null
+
+  /**
+   * Chi disegna la finestra (per svegliare la sonda) tiene il vetro a zero: il corpo dei gruppi, sotto Robolectric, non
+   * compila («program is too large»). Sonda, giro e inchiostro non dipendono dall'intensità.
+   */
+  private var amount = 1f
   private val colours = ArrayList<Color>()
   private var diagnosticsWere = false
   private var warmUpWas = true
@@ -126,7 +132,9 @@ class R40E1PhysicsInkUiTest {
         Box(if (liquid) Modifier.drawWithContent { } else Modifier) {
           Scene(withInk) { modifier, own ->
             val state = rememberFluidPhysicsState(FluidForm.circle(Offset(120f, 120f), 120f))
-            modifier.fluidPhysicsSurface(state, backdrop, GlassDefaults.controlTint(), glass = glass.value, ink = own)
+            modifier.fluidPhysicsSurface(
+              state, backdrop, GlassDefaults.controlTint(), intensity = { amount }, glass = glass.value, ink = own,
+            )
           }
         }
       }
@@ -136,6 +144,7 @@ class R40E1PhysicsInkUiTest {
 
   @Test fun `le scritte di una superficie che viaggia passano da scure a chiare una volta sola`() {
     assumeTrue(liquid)
+    amount = 0f
     show(withInk = true)
     assertEquals(1, FluidGlassProbeDiagnostics.liveProbes)
     assertFalse(checkNotNull(ink).isOnDark)

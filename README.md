@@ -114,7 +114,7 @@ Dopo ogni release: `python -I skill/fluid-engine/scripts/gen_api_catalog.py`, ag
 
 ## Le demo della Fase 1
 
-Schermate vere della galleria (l'app `sample`, Fluid Glass, build di debug) su un emulatore, in tema chiaro e scuro, con i soli dati di prova della galleria. Ogni pagina si apre da «Da provare» o dagli extra di lancio (`gallery.page`, `gallery.theme`, `gallery.text`: vedi `tools/qa/gallery-tour.sh`).
+Schermate vere della galleria (il modulo `sample`, build di debug) su un emulatore, in tema chiaro e scuro, con i soli dati di prova della galleria. Ogni pagina si apre da «Da provare» o dagli extra di lancio (`gallery.page`, `gallery.theme`, `gallery.text`: vedi `tools/qa/gallery-tour.sh`).
 
 | | | |
 |:---:|:---:|:---:|
@@ -138,7 +138,7 @@ Schermate vere della galleria (l'app `sample`, Fluid Glass, build di debug) su u
 | [Riferimento completo](docs/riferimento/README.md) | una scheda per ogni famiglia di componenti e per ogni modulo, il catalogo API, le ricette e la risoluzione dei problemi (generato dalla skill) |
 | [09 · Wear OS](docs/09-wear.md) | `engine-wear`: lo stesso vetro su un orologio, e il vetro che sta fermo quando niente si muove |
 
-## Fluid-physics e l'app Fluid Glass
+## Fluid-physics, il laboratorio e l'app Fluid Glass
 
 Dalla 1.9.0 l'engine ha **Fluid-physics** (`engine-ui`, package `ui/fluidphysics`): qualsiasi
 forma di vetro diventa qualsiasi altra — rettangolo↔cerchio, sagome disegnate a mano, gruppi di
@@ -146,11 +146,15 @@ pezzi che si fondono con ponti liquidi — con la rifrazione che segue la sagoma
 API: `FluidForm` + `rememberFluidPhysicsState` + `Modifier.fluidPhysicsSurface`; dettagli in
 `docs/03-design-system.md`.
 
-Il modulo `sample/` è il suo banco di prova e, dalla 1.0.0, un'app vera del Pampa Store:
-**Fluid Glass** (`dev.antigravity.fluidglass`, manifest in `manifest.json`). La scheda Playground
-è l'editor del motore: preset, disegno a mano libera, molle e livelli di qualità dal vivo, e il
-lato pratico — due tasti che diventano un menù che diventa un pop-up. Chi aveva installato la
-vecchia galleria firmata debug deve disinstallarla una volta: la firma è cambiata.
+Il modulo `sample/` è il **laboratorio**: la galleria completa dell'engine e il suo banco di prova. La
+scheda Playground è l'editor del motore: preset, disegno a mano libera, molle e livelli di qualità dal
+vivo, e il lato pratico — due tasti che diventano un menù che diventa un pop-up. Non è l'app dello store:
+la release ha l'id `dev.antigravity.fluidglass.lab`; debug e bench tengono `dev.antigravity.fluidglass.debug`
+e `dev.antigravity.fluidglass.bench`.
+
+**Fluid Glass** (`dev.antigravity.fluidglass`, manifest in `manifest.json`), l'app del Pampa Store, dalla 4.0
+è il modulo `fluid-glass/`: un percorso di otto passi sul vetro, disegnato da zero
+([design](docs/fluid-glass-app/design.md)). Fino alla 2.0.0 era la galleria.
 
 ## Sviluppare l'engine
 

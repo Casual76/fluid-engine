@@ -1,9 +1,8 @@
-// Fluid Glass.
+// Il laboratorio di Fluid Engine: la galleria.
 //
-// Nata come galleria interna — come un cambiamento al design system viene *guardato* prima di
-// arrivare in cinque app — e ancora quello. Ma dalla 1.0.0 è anche un'app del Pampa Store: la
-// scheda Playground è l'unico posto al mondo dove Fluid-physics si prova con le dita, e un motore
-// che trasforma il vetro merita di essere installabile.
+// È come un cambiamento al design system viene *guardato* prima di arrivare nelle app, e dove stanno
+// le prove d'interfaccia. Dalla 1.0.0 alla 2.0.0 è stata anche l'app Fluid Glass del Pampa Store; dalla
+// 4.0 quella è `:fluid-glass`, un'app nuova, e questa resta il laboratorio, con il suo id.
 //
 // Si compila solo quando l'engine è aperto da solo: un'app ospite include i moduli engine-* e non
 // legge mai il settings.gradle dell'engine.
@@ -36,9 +35,10 @@ android {
   compileSdk engine.compileSdk
 
   defaultConfig {
-    // L'id vero dell'app pubblicata. Il namespace Kotlin resta `...fluidengine.sample`: cambiare
-    // i package non fa l'app più vera, cambiare l'id sì.
-    applicationId 'dev.antigravity.fluidglass'
+    // Il laboratorio. L'id pubblico `dev.antigravity.fluidglass` è di `:fluid-glass` (Fluid Glass 4.0): qui la release
+    // ha il suo, e debug e bench tengono gli id di sempre (in fondo, `androidComponents`). Letterale, non un suffisso:
+    // il publisher dello store legge questa riga come testo, e con lo stesso id potrebbe pubblicare il laboratorio.
+    applicationId 'dev.antigravity.fluidglass.lab'
     minSdk engine.minSdk
     targetSdk engine.compileSdk
     // Sopra il numero della 1.0.4 stabile (6): una beta che si installa sopra la stabile deve averne
@@ -79,8 +79,7 @@ android {
 
   buildTypes {
     debug {
-      // Un suffisso, così una build di lavoro convive sul telefono con quella dello store.
-      applicationIdSuffix '.debug'
+      // Id `dev.antigravity.fluidglass.debug`, scritto sotto in `androidComponents`: convive con quella dello store.
       minifyEnabled false
     }
     release {
@@ -105,7 +104,7 @@ android {
       // `initWith` copia anche la firma, e con la chiave in local.properties sarebbe quella dello store: mai. La bench
       // e' firmata di debug sempre, e per questo non si installa sopra la vera (id diverso, firma diversa).
       signingConfig = signingConfigs.debug
-      applicationIdSuffix '.bench'
+      // Id `dev.antigravity.fluidglass.bench`, scritto sotto in `androidComponents`.
       debuggable = false
       // I moduli dell'engine hanno solo debug e release: la bench prende la release (con R8 sul consumatore).
       matchingFallbacks = ['release']
@@ -165,7 +164,13 @@ android {
 // entra solo nella build di debug, dove la scena «Per significato» la prova col modello copiato a mano. Fluid Glass
 // pubblicata e la bench restano leggere (+48,7 MB misurati nella bench con la libreria): la scena lo dice, e la ricerca
 // va per parole. E' la domanda 5 di F8.22.
+//
+// Fluid Glass 4.0 (OP1) · Gli id di debug e bench per intero, non come suffissi: la release ora è `…fluidglass.lab`, e un
+// suffisso darebbe `…lab.debug`. Questi due non cambiano mai: li leggono AiAssistClient (GalleryDebugPackage,
+// GalleryBenchPackage), le app che parlano con la PampAI di prova e gli script di tools/qa.
 androidComponents {
+  onVariants(selector().withBuildType('debug')) { variant -> variant.applicationId.set('dev.antigravity.fluidglass.debug') }
+  onVariants(selector().withBuildType('bench')) { variant -> variant.applicationId.set('dev.antigravity.fluidglass.bench') }
   onVariants(selector().withBuildType('release')) { variant -> variant.packaging.jniLibs.excludes.add('**/liblitertlm_jni.so') }
   onVariants(selector().withBuildType('bench')) { variant -> variant.packaging.jniLibs.excludes.add('**/liblitertlm_jni.so') }
 }

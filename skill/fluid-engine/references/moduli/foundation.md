@@ -209,7 +209,7 @@ manifest.engine?.flags?.get("nuovaAgenda")                   // true / false / n
   `changelog`, `releaseTag`, `apkAsset`, `sizeBytes`; `beta: null`) e una `engine` neutra: `schema: 1`, `minimumVersion` e
   `recommendedVersion` a `"1.0.0"` (nessuna build e' sotto), `notice: null`, `flags: {}`, `killSwitch` spento, `overrides: {}`.
   Va adattato (id, package, repo, release) prima di pubblicarlo: cosi' com'e' descrive un'app che non esiste.
-- **`manifest.json` alla radice del repo** — il manifest **vero** dell'app «Fluid Glass» (la galleria del repo), nella forma dello
+- **`manifest.json` alla radice del repo** — il manifest **vero** dell'app «Fluid Glass» (`fluid-glass/` dalla 4.0; fino alla 2.0.0 era la galleria), nella forma dello
   Pampa Store: solo `app`, **nessuna sezione `engine`**. Oltre ai campi che l'engine legge ha quelli che servono allo store
   (`description`, `iconUrl`, `category`, `developer`, `screenshots`, `repository.manifestPath`/`ref`, e `history[]` con tutte le
   release passate), che il parser ignora. `stable` e `beta` puntano alla **stessa** release (la 2.0.0, tag

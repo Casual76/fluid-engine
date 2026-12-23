@@ -694,7 +694,7 @@ nella galleria, e la demo è `MenusDemo` (Chrome › Catalogo della 3.0 › «Me
 Dalla 1.9.0 l'engine sa trasformare qualsiasi silhouette di vetro in qualsiasi altra — rettangolo
 in cerchio, cerchio in stella, una sagoma disegnata col dito, due tasti che si fondono in un
 pannello — con la rifrazione che segue la forma mentre viaggia. Vive in
-`dev.antigravity.fluidengine.ui.fluidphysics`, e la scheda Playground dell'app Fluid Glass è il suo
+`dev.antigravity.fluidengine.ui.fluidphysics`, e la scheda Playground del laboratorio (`sample/`) è il suo
 banco di prova.
 
 **Il vocabolario.** `FluidForm` descrive la silhouette: `Slab` (famiglia dei rettangoli

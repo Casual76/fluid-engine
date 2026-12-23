@@ -336,6 +336,8 @@ cinque schede — la nuova è il Playground, il banco di prova del motore con pr
 libera, molle e tier dal vivo, loop A↔B per gfxinfo, forme salvate, e il lato pratico (due tasti →
 menù → pop-up). Identità da store completa: firma pampa V1+V2+V3, minify, icona adattiva,
 aggiornamento in-app dal manifest.json del repo, versionamento suo (1.0.x, separato dall'engine).
+**Dalla 4.0 non è più così**: l'app Fluid Glass è il modulo `fluid-glass/`, nuovo, e la `sample/` torna il laboratorio
+(release `dev.antigravity.fluidglass.lab`; debug e bench con gli id di sempre).
 
 **Misure su S25** (release, framestats): loop cerchio↔quadrato ~120 fps con jank 2,1%; il caso
 peggiore stella↔blob (anello a 60+ vertici) ~90 fps con jank 2,3%. Tab S9 da guardare al prossimo

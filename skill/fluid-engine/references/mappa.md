@@ -220,7 +220,8 @@ barra a pillola che si ripiega), `GlassMaterial.kt` (1 938, il materiale), `Flui
 | cosa | dove | a che serve |
 |---|---|---|
 | gli script | `tools/` | `engine-install`, `engine-update`, `engine-update-all`, `engine-doctor`, `engine-release` (vedi `strumenti-e-qa.md`) |
-| la galleria | `sample/` | **Fluid Glass**, app vera del Pampa Store (`dev.antigravity.fluidglass`): ogni cambiamento al design system si *guarda* qui prima di arrivare nelle app. È anche la raccolta dei test d'interfaccia (Robolectric) |
+| la galleria | `sample/` | il **laboratorio**: ogni cambiamento al design system si *guarda* qui prima di arrivare nelle app. È anche la raccolta dei test d'interfaccia (Robolectric). Non è l'app dello store: release `dev.antigravity.fluidglass.lab`, debug `dev.antigravity.fluidglass.debug`, bench `dev.antigravity.fluidglass.bench` |
+| Fluid Glass | `fluid-glass/` | l'app del Pampa Store che presenta l'engine, dalla 4.0 (`dev.antigravity.fluidglass`): un percorso di otto passi con un solo vetro-guida. Dipende solo da `engine-ui`, `engine-foundation`, `engine-storage` ed `engine-update` |
 | i modelli | `templates/` | `EngineBootstrap.kt.txt` (collegamenti nella `Application`), `EngineModule.kt.txt`, `engine-manifest.json`, `LICENSE-GPL-3.0.txt` |
 | il manifest dello store | `manifest.json` | le app pubblicate dall'engine (Fluid Glass) + sezione `engine` |
 | le licenze | `LICENSES/` | `AndroidLiquidGlass.md` (Kyant0, Apache-2.0), `Haze.md` (Chris Banes, Apache-2.0: il bordo dello scorrimento), `MaterialSymbols.md` (Google, Apache-2.0), `Inter.md`, `LibrePods.md` (**GPL-3.0**), `Permesso-librerie-Google.md` (il permesso della GPL-3.0 § 7 per Play services e Firebase, dalla 4.0, e per ARCore da F8.41) |

@@ -614,8 +614,8 @@ posa) e scala con la taglia del pannello, con un tetto sull'asse X perché al pi
 finisca a ridosso dei bordi. Resta vero che una superficie di vetro **non si scala col layer** per
 ottenere un rimbalzo: vedi le tre trappole in `regole.md`.
 
-Il banco di prova è la scheda Playground dell'app Fluid Glass (il modulo `sample/` del repo
-dell'engine), pubblicata sul Pampa Store.
+Il banco di prova è la scheda Playground del laboratorio (il modulo `sample/` del repo
+dell'engine).
 
 ## La pressione (2.11.0, e come LibrePods dalla 3.0)
 

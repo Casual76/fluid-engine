@@ -46,7 +46,7 @@ Python 3, da lanciare **con `-I`** (isolato) dalla radice dell'engine.
 
 ## Compilare e provare
 
-Dalla radice dell'engine (l'engine si apre da solo con la galleria **Fluid Glass** in `sample/`):
+Dalla radice dell'engine (l'engine si apre da solo con il laboratorio in `sample/` e l'app **Fluid Glass** in `fluid-glass/`):
 
 ```bash
 ./gradlew.bat --no-daemon --no-watch-fs :engine-ui:testDebugUnitTest :engine-richtext:testDebugUnitTest

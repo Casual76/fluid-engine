@@ -1,5 +1,9 @@
 package dev.antigravity.fluidengine.ui.fluidphysics
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.MonotonicFrameClock
@@ -11,9 +15,7 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassFieldGeometry
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldKernel8
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
 import dev.antigravity.fluidengine.ui.glass.field.GlassShadowMask8
-import java.awt.image.BufferedImage
 import java.io.File
-import javax.imageio.ImageIO
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -27,6 +29,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** Distanze in dp, geometria e campioni del campo in pixel. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -39,18 +45,6 @@ class R40E2RestFusedTest {
       return onFrame(scheduler.currentTime * 1_000_000L)
     }
   }
-
-  private fun group(gap: Float, count: Int = 2, density: Float = 3f): FluidForm.Group {
-    val pieces = List(count) { i ->
-      FluidForm.circle(Offset((32f + i * (56f + gap)) * density, 32f * density), 28f * density)
-    }
-    return FluidForm.Group.fromDp(pieces, 22.dp, Density(density), restFused = true)
-  }
-
-  private fun field(plan: PhysicsRenderPlan) = physicsFieldPlan(plan, 1f, GlassFieldPlan())
-
-  private fun GlassFieldPlan.distance(x: Float, y: Float) =
-    GlassFieldGeometry.fieldDistance(count, rects, radii, blend, smooth, x, y)
 
   private fun GlassFieldPlan.connected(i: Int = 1) =
     distance((rects[4 * i - 4] + rects[4 * i]) / 2f, rects[1]) < 0f
@@ -210,15 +204,32 @@ class R40E2RestFusedTest {
       assertFalse(glass.tier == FluidPhysicsTier.Full)
     }
   }
+}
 
+private fun group(gap: Float, count: Int = 2, density: Float = 3f): FluidForm.Group {
+  val pieces = List(count) { i ->
+    FluidForm.circle(Offset((32f + i * (56f + gap)) * density, 32f * density), 28f * density)
+  }
+  return FluidForm.Group.fromDp(pieces, 22.dp, Density(density), restFused = true)
+}
+
+private fun field(plan: PhysicsRenderPlan) = physicsFieldPlan(plan, 1f, GlassFieldPlan())
+
+private fun GlassFieldPlan.distance(x: Float, y: Float) =
+  GlassFieldGeometry.fieldDistance(count, rects, radii, blend, smooth, x, y)
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class R40E2RestFusedStripsTest {
   /** Strisce del campo di distanza reale sulla JVM, senza simulare la luce o la rifrazione del dispositivo. */
   @Test
   fun writeLandingAndTearStrips() {
     val gaps = listOf(8f, 20f, 26f, 30f, 32f, 33f, 36f, 44f)
     for (landing in listOf(true, false)) {
       val sequence = if (landing) gaps.reversed() + 8f else gaps
-      val image = BufferedImage(360 * sequence.size, 160, BufferedImage.TYPE_INT_RGB)
-      val canvas = image.createGraphics()
+      val width = 360 * sequence.size
+      val pixels = IntArray(width * 160)
       val from = group(sequence.first(), density = 2f)
       val to = group(sequence.last(), density = 2f)
       val state = FluidPhysicsState(from)
@@ -235,14 +246,24 @@ class R40E2RestFusedTest {
             d <= 0f -> 0xF5BD53
             else -> 0x082436
           }
-          image.setRGB(index * 360 + x, y, rgb)
+          pixels[y * width + index * 360 + x] = rgb or Color.BLACK
         }
-        val label = if (landing && index == sequence.lastIndex) "ferme" else "${gap.toInt()} dp"
-        canvas.drawString(label, index * 360 + 24, 145)
       }
-      canvas.dispose()
+      val image = Bitmap.createBitmap(width, 160, Bitmap.Config.ARGB_8888)
+      image.setPixels(pixels, 0, width, 0, 0, width, 160)
+      val canvas = Canvas(image)
+      val caption = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 16f
+      }
+      sequence.forEachIndexed { index, gap ->
+        val label = if (landing && index == sequence.lastIndex) "ferme" else "${gap.toInt()} dp"
+        canvas.drawText(label, index * 360f + 24f, 145f, caption)
+      }
       val dir = File("build/reports/r40-e2").apply { mkdirs() }
-      assertTrue(ImageIO.write(image, "png", File(dir, if (landing) "posa.png" else "strappo.png")))
+      File(dir, if (landing) "posa.png" else "strappo.png").outputStream().use {
+        assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+      }
     }
   }
 }

@@ -1,5 +1,12 @@
 package dev.antigravity.fluidglass.steps.s03
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
@@ -8,38 +15,228 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.em
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
+import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
 import dev.antigravity.fluidglass.R
 import dev.antigravity.fluidglass.contract.GuideMaterial
 import dev.antigravity.fluidglass.contract.GuidePose
+import dev.antigravity.fluidglass.contract.GuideSpring
+import dev.antigravity.fluidglass.contract.InviteGesture
 import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step
+import dev.antigravity.fluidglass.contract.StepScene
 import dev.antigravity.fluidglass.contract.StepScope
 import dev.antigravity.fluidglass.guide.Gabarito
-import dev.antigravity.fluidglass.steps.Segnaposto
+import dev.antigravity.fluidglass.guide.StepIcons
+import kotlin.math.max
+import kotlin.math.min
 
-/** Passo 3, «Trascinalo all'ombra». SEGNAPOSTO di OP1, lo riscrive SO1. Manca: il simbolo, il tatto, i limiti del dito. */
-internal class ShadeScene : Segnaposto(R.string.action_shade) {
+/**
+ * Passo 3, «Trascinalo all'ombra» (design 3.1). La duna: sopra giallo, sotto viola. La targa e' vetro smerigliato, e passa da chiara a scura
+ * da sola quando attraversa il confine: la scritta e il simbolo cambiano **insieme** all'inchiostro, perche' ascoltano lo stesso lato che
+ * l'engine ha deciso (`guide.isOnDark`). Risponde solo chi tocca la targa.
+ */
+internal class ShadeScene : StepScene {
   override val step = Step.Shade
+  /** Solo per le prove del contrasto: spento, sul vetro non si scrive niente. */
+  var words by mutableStateOf(true)
 
-  override fun pose(stage: Stage) = at(stage, if (stage.landscape) .27f else .255f)
-  private fun at(stage: Stage, y: Float): GuidePose {
-    val h = if (stage.landscape) 96f else 80f
-    return GuidePose(listOf(stage.slab(stage.width / 2f, stage.height * y, if (stage.landscape) 300f else 236f, h, h / 2f)), GuideMaterial.Plate)
+  /** Dove l'ha lasciata il dito: la quota sulla larghezza, e la distanza dal confine in dp della sabbia. Cosi' girando il tablet resta dal suo lato. */
+  private var spotX = Float.NaN
+  private var above = 0f
+  /** La persona l'ha mossa: solo allora un cambio di lato conta, e fa sentire il colpo. */
+  private var moved = false
+  private var wasSunny = false
+  private var said: Boolean? = null
+  private var gesture: InviteGesture? = null
+
+  override fun pose(stage: Stage): GuidePose = at(stage, home(stage))
+  override fun poseNow(stage: Stage): GuidePose = if (spotX.isNaN()) pose(stage) else at(stage, spot(stage))
+
+  private fun home(stage: Stage): Offset = Offset(stage.size.width / 2f, stage.size.height * if (stage.landscape) SunnyWide else SunnyTall)
+
+  private fun at(stage: Stage, center: Offset): GuidePose {
+    val (w, h) = plate(stage)
+    return GuidePose(listOf(stage.slab(center.x / stage.unit, center.y / stage.unit, w, h, h / 2f)), GuideMaterial.Plate)
   }
 
-  override fun StepScope.dragged(distance: Float, speed: Float?) = false
-  override fun StepScope.helped() = moveTo(at(stage, if (stage.landscape) .72f else .64f))
+  private fun remember(stage: Stage, center: Offset) {
+    spotX = center.x / stage.size.width
+    above = center.y / stage.unit - boundary(stage, center.x / stage.unit)
+  }
+
+  private fun spot(stage: Stage): Offset {
+    val x = spotX * stage.size.width
+    val y = (boundary(stage, x / stage.unit) + above) * stage.unit
+    return stage.inside(Offset(x, y), plateSize(stage))
+  }
 
   @Composable
-  override fun Extra(scope: StepScope) = with(scope) {
-    var sunny by remember { mutableStateOf(false) }; val dark = guide.isOnDark
-    // Riuscito al primo giro: prima deve essere stata chiara.
-    LaunchedEffect(isActive, dark) { if (isActive) { if (!dark) sunny = true else if (sunny) done() } }
-    OnGlass(0, Modifier) {
-      BasicText(stringResource(if (dark) R.string.shade_shade else R.string.shade_sun), style = TextStyle(LocalContentColor.current, stage.type(if (stage.landscape) 33f else 27f), fontFamily = Gabarito))
+  override fun Content(scope: StepScope) = with(scope) {
+    val haptics = rememberFluidHaptics()
+    // Il lato e' quello che il contratto da': l'engine lo decide, e con lui cambiano insieme inchiostro, parola e simbolo.
+    val dark = guide.isOnDark
+
+    LaunchedEffect(isActive, dark) {
+      if (!isActive) return@LaunchedEffect
+      if (!dark) wasSunny = true
+      if (moved && said != null && said != dark) haptics.play(FluidHapticEvent.Threshold)
+      said = dark
+      // Riuscito al primo giro: prima deve essere stata chiara.
+      if (dark && wasSunny && moved) done()
     }
+
+    Box(Modifier.fillMaxSize().pointerInput(stage) { drags(scope) })
+    val word = stringResource(if (dark) R.string.shade_shade else R.string.shade_sun)
+    val label = stringResource(R.string.action_shade)
+    Box(
+      Modifier.onPiece(0)
+        .onKeyEvent { e ->
+          val down = when (e.key) { Key.DirectionDown -> true; Key.DirectionUp -> false; else -> return@onKeyEvent false }
+          if (e.type == KeyEventType.KeyDown) scope.send(down)
+          true
+        }
+        .action(label) { scope.send(!inShade(scope.stage, scope.guide.pieces.first().frame.center)) }
+        .semantics { stateDescription = word },
+    )
+    if (words) OnGlass(0, Modifier) { Words(stage, dark) }
+  }
+
+  @Composable
+  private fun Words(stage: Stage, dark: Boolean) {
+    val sunny = stringResource(R.string.shade_sun); val shady = stringResource(R.string.shade_shade)
+    val measurer = rememberTextMeasurer(); val density = stage.density
+    val base = stage.type(if (stage.landscape) 33f else 27f)
+    val style = remember { TextStyle(fontFamily = Gabarito, fontWeight = FontWeight.ExtraBold, letterSpacing = (-.028f).em, lineHeight = 1f.em, lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)) }
+    val px = with(density) { base.toPx() }
+    // Il corpo si stringe fino a far stare la scritta piu' lunga, con il simbolo, dentro la targa.
+    val fit = remember(stage, sunny, shady, measurer) {
+      val widest = maxOf(measurer.measure(sunny, style.copy(fontSize = base)).size.width, measurer.measure(shady, style.copy(fontSize = base)).size.width)
+      min(1f, (stage.px(plate(stage).first) - stage.px(Padding)) / (widest + IconShare * px + stage.px(Gap)))
+    }
+    val icon = with(density) { (px * fit * IconShare).toDp() }
+    Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+      FluidIcon(if (dark) StepIcons.Moon else StepIcons.Sun, null, size = icon)
+      Spacer(Modifier.width(with(density) { stage.px(Gap).toDp() }))
+      BasicText(if (dark) shady else sunny, style = style.copy(color = LocalContentColor.current, fontSize = base * fit), maxLines = 1, softWrap = false)
+    }
+  }
+
+  // --- il dito
+
+  private suspend fun PointerInputScope.drags(scope: StepScope) = awaitEachGesture {
+    val down = awaitFirstDown()
+    val guide = scope.guide
+    if (guide.pieceAt(down.position, scope.stage.px(Slop)) != 0) return@awaitEachGesture
+    val start = guide.pieces[0].frame.center
+    val grip = start - down.position
+    val tracker = VelocityTracker(); tracker.addPosition(down.uptimeMillis, down.position)
+    var held = false; var lifted = false
+    guide.press(0, true)
+    down.consume()
+    try {
+      while (true) {
+        val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+        if (!c.pressed) { lifted = true; break }
+        if (!c.positionChanged()) continue
+        tracker.addPosition(c.uptimeMillis, c.position)
+        val to = within(scope.stage, c.position + grip, start)
+        held = true; moved = true; remember(scope.stage, to)
+        guide.hold(0, to)
+        c.consume()
+      }
+    } finally {
+      guide.press(0, false)
+      if (held) scope.release(if (lifted) tracker.calculateVelocity().let { Offset(it.x, it.y) } else Offset.Zero)
+    }
+  }
+
+  private fun StepScope.release(velocity: Offset) {
+    val now = guide.pieces.firstOrNull()?.frame?.center ?: return
+    val to = within(stage, now + velocity * Fling, now)
+    remember(stage, to)
+    guide.steer(at(stage, to), velocity * Carried, GuideSpring.Release)
+  }
+
+  /** La targa resta in vista: sotto la barra di stato, sopra la frase. Chi parte fuori (il sole di lato) non salta dentro di colpo. */
+  private fun within(stage: Stage, center: Offset, from: Offset): Offset {
+    val size = plateSize(stage)
+    val low = stage.inside(Offset(-Far, -Far), size); val high = stage.inside(Offset(Far, Far), size)
+    return Offset(center.x.coerceIn(min(low.x, from.x), max(high.x, from.x)), center.y.coerceIn(min(low.y, from.y), max(high.y, from.y)))
+  }
+
+  // --- tastiera e lettore di schermo
+
+  private fun StepScope.send(toShade: Boolean) {
+    if (!isActive) return
+    val y = stage.size.height * if (toShade) (if (stage.landscape) ShadeWide else ShadeTall) else (if (stage.landscape) SunnyWide else SunnyTall)
+    val to = stage.inside(Offset(stage.size.width / 2f, y), plateSize(stage))
+    moved = true
+    remember(stage, to)
+    guide.steer(at(stage, to))
+  }
+
+  // --- l'invito
+
+  override fun invite(scope: StepScope): InviteGesture = gesture ?: InviteGesture { u ->
+    val stage = scope.stage
+    val from = if (spotX.isNaN()) home(stage) else spot(stage)
+    val to = Offset(stage.size.width / 2f + stage.px(if (stage.landscape) 70f else 8f), stage.size.height * if (stage.landscape) .70f else .66f)
+    lerp(from, to, u)
+  }.also { gesture = it }
+
+  internal companion object {
+    private const val SunnyTall = .255f
+    private const val SunnyWide = .27f
+    private const val ShadeTall = .64f
+    private const val ShadeWide = .72f
+    /** Quanto dito intorno alla targa vale ancora, in dp della sabbia. */
+    private const val Slop = 16f
+    /** Lancio della pagina: la targa va avanti di 80 ms e tiene il 40% della velocita'. */
+    private const val Fling = .08f
+    private const val Carried = .4f
+    private const val Padding = 56f
+    private const val Gap = 10f
+    private const val IconShare = 1.22f
+    private const val Far = 1e7f
+
+    /** La targa, in dp della sabbia. Col testo grande si allarga, o la scritta resterebbe piccola come le altre. */
+    fun plate(stage: Stage): Pair<Float, Float> = when {
+      stage.landscape -> if (stage.largeText) 340f to 104f else 300f to 96f
+      stage.largeText -> min(stage.width - 2f * stage.margin, 312f) to 96f
+      else -> 236f to 80f
+    }
+
+    fun plateSize(stage: Stage): Size = plate(stage).let { (w, h) -> Size(stage.px(w), stage.px(h)) }
+
+    /** Il confine fra sole e ombra a [x], in dp della sabbia: la duna della sabbia. */
+    fun boundary(stage: Stage, x: Float): Float = stage.sand.dune.let { d -> d[0] + d[1] * kotlin.math.sin(x * d[2] + d[3]) }
+
+    /** Vero se il centro, in pixel, sta sotto il confine. */
+    fun inShade(stage: Stage, center: Offset): Boolean = center.y / stage.unit > boundary(stage, center.x / stage.unit)
   }
 }

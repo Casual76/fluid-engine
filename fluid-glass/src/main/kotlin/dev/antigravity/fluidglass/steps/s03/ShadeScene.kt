@@ -177,9 +177,26 @@ internal class ShadeScene : StepScene {
 
   private fun StepScope.release(velocity: Offset) {
     val now = guide.pieces.firstOrNull()?.frame?.center ?: return
-    val to = within(stage, now + velocity * Fling, now)
+    val asked = now + velocity * Fling
+    val to = within(stage, asked, now)
     remember(stage, to)
-    guide.steer(at(stage, to), velocity * Carried, GuideSpring.Release)
+    guide.steer(at(stage, to), carried(stage, to, asked, velocity * Carried), GuideSpring.Release)
+  }
+
+  /**
+   * Lo slancio non porta la targa fuori: contro il limite a cui e' gia' fermata non ne ha, e altrove e' solo quello che la molla smaltisce prima di
+   * arrivarci. Senza, il dito che continua a correre oltre il bordo la spingeva fuori dallo schermo al rilascio.
+   */
+  private fun carried(stage: Stage, to: Offset, asked: Offset, velocity: Offset): Offset {
+    val size = plateSize(stage)
+    val low = stage.inside(Offset(-Far, -Far), size); val high = stage.inside(Offset(Far, Far), size)
+    val spare = stage.px(Overshoot)
+    fun axis(v: Float, at: Float, wanted: Float, from: Float, until: Float): Float {
+      if ((wanted - at) * v > 0f) return 0f
+      val room = max(0f, if (v < 0f) at - from + spare else until - at + spare)
+      return v.coerceIn(-room * Gain, room * Gain)
+    }
+    return Offset(axis(velocity.x, to.x, asked.x, low.x, high.x), axis(velocity.y, to.y, asked.y, low.y, high.y))
   }
 
   /** La targa resta in vista: sotto la barra di stato, sopra la frase. Chi parte fuori (il sole di lato) non salta dentro di colpo. */
@@ -219,6 +236,9 @@ internal class ShadeScene : StepScene {
     /** Lancio della pagina: la targa va avanti di 80 ms e tiene il 40% della velocita'. */
     private const val Fling = .08f
     private const val Carried = .4f
+    /** Quanto puo' sporgere dal limite nel rimbalzo, in dp della sabbia, e quanta velocita' per pixel di spazio la molla [GuideSpring.Release] smaltisce. */
+    private const val Overshoot = 4f
+    private const val Gain = 24f
     private const val Padding = 56f
     private const val Gap = 10f
     private const val IconShare = 1.22f

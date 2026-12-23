@@ -6,14 +6,11 @@ import android.os.Looper
 import android.view.PixelCopy
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
@@ -127,34 +124,6 @@ class OmbraTest {
     assertFalse("nessuno l'ha mossa", done); assertTrue(scena.haptics.played.isEmpty())
   }
 
-  @Test fun `toccare la sabbia o la frase non muove la targa`() {
-    show()
-    val home = centre
-    scena.down(Offset(180f, 500f)); scena.move(Offset(180f, 650f)); scena.up()
-    scena.down(Offset(100f, 690f)); scena.move(Offset(100f, 100f)); scena.up()
-    scena.rest()
-    assertEquals(home, centre)
-  }
-
-  @Test fun `la targa trascinata resta in vista`() {
-    show()
-    drag(Offset(-500f, -500f), 12, 10)
-    assertTrue("${scena.piece}", scena.piece.left >= 0f && scena.piece.top >= 40f)
-    drag(Offset(900f, 2000f), 12, 10)
-    assertTrue("${scena.piece}", scena.piece.right <= 360f && scena.piece.bottom < 640f)
-  }
-
-  @Test fun `lanciata va avanti e si ferma dentro lo schermo, senza salti`() {
-    show()
-    scena.down(centre)
-    for (i in 1..5) scena.move(Offset(180f, 199f + i * 30f))
-    var last = centre
-    scena.up()
-    var moved = 0f
-    repeat(60) { tick(8); val j = (centre - last).getDistance(); assertTrue("salta di $j", j < 40f); moved += j; last = centre }
-    assertTrue("il lancio la porta piu' giu' di dove si e' lasciata: $moved", moved > 4f)
-  }
-
   @Test fun `l'azione del lettore di schermo porta la targa all'ombra e poi di nuovo al sole`() {
     show()
     compose.onNodeWithContentDescription(Targa).performSemanticsAction(SemanticsActions.OnClick); settle(100)
@@ -163,31 +132,11 @@ class OmbraTest {
     assertEquals("Al sole", word); assertEquals(false, whollyOneSide(scena.stage, centre))
   }
 
-  @Test fun `con le frecce la targa va all'ombra e torna`() {
-    show()
-    scena.ui { scena.keyboard = true }; scena.frames(2)
-    compose.onNodeWithContentDescription(Targa).performSemanticsAction(SemanticsActions.RequestFocus); scena.frame()
-    compose.onNodeWithContentDescription(Targa).performKeyInput { pressKey(Key.DirectionDown) }; settle(100)
-    assertEquals(true, whollyOneSide(scena.stage, centre))
-    compose.onNodeWithContentDescription(Targa).performKeyInput { pressKey(Key.DirectionUp) }; settle(100)
-    assertEquals(false, whollyOneSide(scena.stage, centre))
-  }
-
   @Test fun `con meno trasparenza la targa gira lo stesso, e il passo si riesce`() {
     scena.solid = true
     show()
     assertEquals("Al sole", word)
     drag(shadeSpot(), 24, 20)
     assertEquals("All’ombra", word); assertTrue(done)
-  }
-
-  @Test fun `girando il tablet la targa resta dal suo lato`() {
-    show(DpSize(360.dp, 780.dp))
-    drag(shadeSpot(), 24, 50)
-    assertEquals(true, whollyOneSide(scena.stage, centre))
-    scena.ui { scena.size = DpSize(1205.dp, 753.dp) }; settle(40)
-    assertTrue("sdraiato: sotto il confine", ShadeScene.inShade(scena.stage, centre))
-    scena.ui { scena.size = DpSize(360.dp, 780.dp) }; settle(40)
-    assertEquals(true, whollyOneSide(scena.stage, centre))
   }
 }

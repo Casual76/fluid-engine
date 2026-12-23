@@ -167,6 +167,10 @@ project(':engine-people-prova').projectDir = file('engine-people/prova')
 include ':engine-scan-prova'
 project(':engine-scan-prova').projectDir = file('engine-scan/prova')
 
+// Fluid Glass 4.0 · OP5 · Il banco che misura la sabbia sul tablet. Usa e getta: si toglie all'integrazione.
+include ':fluid-glass-sabbia'
+project(':fluid-glass-sabbia').projectDir = file('fluid-glass/prova-sabbia')
+
 // The gallery. Only exists in this build: a host app includes the engine-* modules by path and
 // never reads this file, so nothing an app compiles is affected by it.
 include ':sample'

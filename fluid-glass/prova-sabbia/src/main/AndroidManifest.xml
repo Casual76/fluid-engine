@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+  <!-- Nessun permesso nostro (VIBRATE lo porta engine-ui). I risultati vanno nella cartella dell app su /sdcard/Android/data: adb la legge, e la disinstallazione la toglie. -->
+  <application
+      android:allowBackup="false"
+      android:label="Prova sabbia"
+      android:supportsRtl="true"
+      android:theme="@style/Theme.Fluid">
+    <profileable
+        android:shell="true"
+        tools:targetApi="29" />
+    <activity
+        android:name=".SabbiaActivity"
+        android:exported="true"
+        android:launchMode="singleTask"
+        android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|fontScale|keyboard|keyboardHidden"
+        android:resizeableActivity="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

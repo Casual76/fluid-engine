@@ -191,6 +191,8 @@ consegna con nove passi segnaposto: il percorso si fa già tutto, avanti e indie
 | `pose(stage)` al posto di `pose(size, density)` | le misure della pagina sono in dp della sabbia, e sul tablet in piedi un dp vale 1,3 volte |
 | `GuideMaterial` al posto di `FluidGlass` | fra due passi il vetro cambia a poco a poco: servono i numeri, e `FluidGlass` non li dice |
 | `steer` accanto a `settle` | chi insegue il dito non può aspettare la fine del moto a ogni evento |
+| `steer(…, release)` | con due dita se ne lascia una sola: l'altra goccia resta in mano (OP2) |
+| `InviteGesture.onTouch` | la goccia che trema quando il dito dell'invito si posa. Lo chiama `Invite` (SO2), il colpo lo dà la scena con `guide.bump`: nella pagina solo il passo 1, 260 dp al secondo, più larga e più bassa |
 | `press`, `bump`, `lead`, `hold(pose)`, `pieceAt` | il vetro che cede, gli urti del lancio, il luogo scelto che diventa il primo pezzo, il passo 8 sotto il dito, chi c'è sotto il dito |
 | `poseNow`, `startHour`, `arrive` | chi ci ripensa a metà passaggio continua da dov'era; la sabbia nuova ha l'ora giusta dal primo fotogramma |
 | `isActive`, `presence`, `arriving()` | il passo dopo è già composto mentre si guarda quello di prima |
@@ -216,6 +218,9 @@ consegna con nove passi segnaposto: il percorso si fa già tutto, avanti e indie
 - **Un vetro non lascia vedere il vetro che ha sotto.** Ridisegna da sé la sabbia, e `intensity` a zero è sabbia nuda, non trasparenza. Il comando
   sta quindi tutto dentro il luogo, lontano dal bordo del vetro-guida. Per questo, fra goccia e targa (2>3 e 3>4), la targa svanisce con una
   trasparenza vera (`Modifier.fading`): per circa un terzo di secondo i vetri sono due.
+- **Prima di Android 13** l'engine non ha la lente e non legge lo sfondo, e sotto Android 12 al posto del vetro mette una tinta quasi piena. La goccia
+  limpida la disegna quindi il guscio (velo leggero e un filo, senza ponti), e da che parte sta la targa del passo 3 lo dice la duna:
+  `guide.isOnDark` e `LocalContentColor` in `OnGlass` valgono lo stesso. Chi mette un vetro suo (il comando, la fine) guardi com'è su Android 9 e 12.
 - Il tasto Indietro in alto e il gesto di Android fanno la stessa strada. Una scena con qualcosa di aperto (il luogo del passo 7) mette un
   `FluidBackHandler` nel suo `Content`, e viene prima del guscio.
 

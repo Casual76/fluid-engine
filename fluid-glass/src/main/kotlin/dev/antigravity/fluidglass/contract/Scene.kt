@@ -57,9 +57,11 @@ interface StepScene {
 /**
  * Il gesto mostrato dal dito leggero: dove sta il dito, da 0 a 1. Si rilegge ogni volta che l'invito comincia.
  * @param accompanies vero se il dito rallenta a due terzi della strada (un trascinamento), falso se segue [path] fino in fondo.
+ * @param onTouch chiamato quando il dito mostrato si posa, una volta per ogni invito: e' il momento di far tremare la goccia (`guide.bump`). Nullo:
+ *   il vetro non si accorge di niente. Nella pagina lo fa solo il passo 1, 0,35 secondi dopo che il dito compare: 260 dp al secondo, piu' largo e piu' basso.
  */
 @Immutable
-class InviteGesture(val accompanies: Boolean = true, val path: (Float) -> Offset)
+class InviteGesture(val accompanies: Boolean = true, val onTouch: (() -> Unit)? = null, val path: (Float) -> Offset)
 
 /** Quello che passa da un passo all'altro e sopravvive alla morte dell'app: il luogo scelto e la sua ora. */
 @Stable

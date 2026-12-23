@@ -40,7 +40,8 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassTouchLight
  *    che ha dietro (velo, ombra, lato chiaro o scuro). Va bene sotto il testo;
  *  - [Clear] è **più trasparente** e **non si adatta**: nessuna smerigliatura, e uno scurimento del 35% sotto il vetro
  *    (HIG) che tiene leggibile ciò che gli sta sopra. Va usato solo se tutte e tre: sta sopra contenuto ricco (foto,
- *    video), quel contenuto regge lo scurimento, e ciò che sta sul vetro è chiaro e marcato;
+ *    video), quel contenuto regge lo scurimento, e ciò che sta sul vetro è chiaro e marcato. Chi vuole una **goccia
+ *    d'acqua** e non un vetro da testo ne sceglie scurimento e lente con [clear];
  *  - [Identity] è il vetro spento: il contenuto resta come senza vetro. Serve ad accendere e spegnere il vetro senza
  *    cambiare la struttura della schermata (e quindi senza perdere stato né animazioni).
  *
@@ -59,6 +60,8 @@ class FluidGlass private constructor(
   val tint: Color,
   /** Se il vetro reagisce al dito: si gonfia, si illumina sotto il dito, la lente si approfondisce. */
   val isInteractive: Boolean,
+  /** Il limpido scelto con [clear]: conta solo per [Clear]. */
+  internal val clearVariant: GlassLiquidVariant = GlassLiquidVariant.Clear,
 ) {
 
   /** Le tre varianti. Interne: un `when` dell'app su un tipo che cresce si romperebbe a ogni valore nuovo. */
@@ -73,28 +76,37 @@ class FluidGlass private constructor(
   /** Lo stesso vetro tinto di [color]; `null` o [Color.Unspecified] toglie la tinta. Su [Identity] non cambia niente. */
   fun tint(color: Color?): FluidGlass {
     val next = color?.takeIf { it.isSpecified } ?: Color.Unspecified
-    return if (variant == Variant.Identity || next == tint) this else FluidGlass(variant, next, isInteractive)
+    return if (variant == Variant.Identity || next == tint) this else FluidGlass(variant, next, isInteractive, clearVariant)
   }
 
   /** Lo stesso vetro che reagisce al dito (o no, con [enabled] falso). Su [Identity] non cambia niente. */
   fun interactive(enabled: Boolean = true): FluidGlass =
-    if (variant == Variant.Identity || enabled == isInteractive) this else FluidGlass(variant, tint, enabled)
+    if (variant == Variant.Identity || enabled == isInteractive) this else FluidGlass(variant, tint, enabled, clearVariant)
 
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
     if (other !is FluidGlass) return false
-    return variant == other.variant && tint == other.tint && isInteractive == other.isInteractive
+    return variant == other.variant && tint == other.tint && isInteractive == other.isInteractive &&
+      clearVariant == other.clearVariant
   }
 
   override fun hashCode(): Int {
     var result = variant.hashCode()
     result = 31 * result + tint.hashCode()
     result = 31 * result + isInteractive.hashCode()
+    result = 31 * result + clearVariant.hashCode()
     return result
   }
 
   override fun toString(): String = buildString {
-    append("FluidGlass.").append(variant.name)
+    append("FluidGlass.")
+    if (clearVariant.ownsLens) {
+      append("clear(dimming=").append(clearVariant.dimming)
+      append(", magnification=").append(clearVariant.magnification)
+      append(", refraction=").append(clearVariant.refraction).append(')')
+    } else {
+      append(variant.name)
+    }
     if (tint.isSpecified) append(".tint(").append(tint).append(')')
     if (isInteractive) append(".interactive()")
   }
@@ -105,6 +117,45 @@ class FluidGlass private constructor(
 
     /** Il vetro limpido: nessuna smerigliatura né adattività, scurimento del 35% sotto. Vedi [FluidGlass]. */
     val Clear: FluidGlass = FluidGlass(Variant.Clear, Color.Unspecified, isInteractive = false)
+
+    /**
+     * R40 · E1 · Il vetro limpido con lo scurimento e la lente **scelti dall'app**. Senza argomenti è [Clear], al bit.
+     *
+     * ```
+     * FluidGlass.clear(dimming = 0f, magnification = 0.22f)                     // una goccia d'acqua che ingrandisce
+     * FluidGlass.clear(dimming = 0f, magnification = 0.19f, refraction = 0.62f) // sopra lettere grandi: non le rompe
+     * FluidGlass.clear(magnification = 0.04f)                                   // il limpido di serie, appena lente
+     * ```
+     *
+     * Meno scurimento c'è, più il vetro si fa leggere con la luce: il riflesso guarda verso la luce, in alto a sinistra,
+     * il filo del bordo è più largo e sul lato scuro c'è un velo bianco appena visibile. Entrano in proporzione, senza uno
+     * scalino, e a [dimming] zero sono pieni. **Senza scurimento il vetro non protegge più il testo**: sopra mettici
+     * lettere grandi, o un'icona, su uno sfondo che conosci. Per una scritta che deve reggere qualunque sfondo c'è
+     * [Regular].
+     *
+     * La lente resta quella chiesta, in viaggio (`fluidPhysicsSurface`) come da ferma. Con «Riduci trasparenza» o con
+     * più contrasto il vetro lascia queste scelte e torna il limpido di serie, che si copre come sempre; col vetro di prima e
+     * sotto Android 13 è [Regular], come [Clear].
+     *
+     * @param dimming quanto è scurito ciò che si vede attraverso, 0..1. Di serie 0,35 (HIG).
+     * @param magnification quanto la lastra ingrandisce attorno al suo centro, 0..0,5: a 0,2 ciò che sta sotto si vede
+     *   1 / (1 − 0,2) = 1,25 volte più grande. Di serie zero.
+     * @param refraction quanta della piega del bordo resta, 0..2: uno di serie, zero per un bordo che non piega.
+     *   Un valore non finito, di questo o degli altri due, è quello di serie.
+     */
+    fun clear(
+      dimming: Float = 0.35f,
+      magnification: Float = 0f,
+      refraction: Float = 1f,
+    ): FluidGlass {
+      val chosen = GlassLiquidVariant(
+        isClear = true,
+        dimming = if (dimming.isFinite()) dimming.fastCoerceIn(0f, 1f) else GlassLiquidVariant.Clear.dimming,
+        magnification = if (magnification.isFinite()) magnification.fastCoerceIn(0f, 0.5f) else 0f,
+        refraction = if (refraction.isFinite()) refraction.fastCoerceIn(0f, 2f) else 1f,
+      )
+      return if (chosen.ownsLens) FluidGlass(Variant.Clear, Color.Unspecified, isInteractive = false, chosen) else Clear
+    }
 
     /** Nessun vetro: il contenuto com'è, nella stessa struttura. */
     val Identity: FluidGlass = FluidGlass(Variant.Identity, Color.Unspecified, isInteractive = false)
@@ -117,7 +168,7 @@ class FluidGlass private constructor(
 
 /** La variante della ricetta del materiale nuovo. [FluidGlass.Identity] è [GlassLiquidVariant.Regular] a intensità zero. */
 internal val FluidGlass.liquidVariant: GlassLiquidVariant
-  get() = if (variant == FluidGlass.Variant.Clear) GlassLiquidVariant.Clear else GlassLiquidVariant.Regular
+  get() = if (variant == FluidGlass.Variant.Clear) clearVariant else GlassLiquidVariant.Regular
 
 /** Quanto vetro c'è: zero per [FluidGlass.Identity], uno altrimenti. Si moltiplica all'`intensity` della superficie. */
 internal val FluidGlass.presence: Float

@@ -262,6 +262,8 @@ fun Modifier.fluidPhysicsSurface(
   opticsFrom: GlassOptics? = null, opticsBlend: () -> Float = { 1f }, // 3.0: il materiale viaggia (blur, lente, cupola, frangia, bordo, ombra)
   sampleOnce: Boolean = false, exports: GlassBackdropState? = null,
   pressState: FluidPressState? = null,                                // 3.0: lente più profonda e bagliore sotto il dito
+  glass: FluidGlass = FluidGlass.Regular,                             // R40: di serie, limpido o nessuno
+  ink: FluidPhysicsInk? = null,                                       // R40: le scritte che girano da sole
 ): Modifier
 ```
 
@@ -276,6 +278,36 @@ Box(
   ),
 )
 ```
+
+**Il vetro limpido e l'inchiostro automatico** (R40, E1). Una goccia che ingrandisce, e una scritta che passa da scura a
+chiara quando la goccia entra nell'ombra:
+
+```kotlin
+val ink = rememberFluidPhysicsInk()
+Box(
+  Modifier.fillMaxSize().fluidPhysicsSurface(
+    state = state, backdrop = backdrop, tint = GlassDefaults.controlTint(),
+    optics = GlassDefaults.optics(GlassRole.Floating).copy(vibrancy = 1f),   // i colori sotto restano i loro
+    glass = FluidGlass.clear(dimming = 0f, magnification = 0.19f, refraction = 0.62f),
+    ink = ink,
+  ),
+) {
+  FluidPhysicsInkContent(ink, Modifier.fluidPhysicsContent(state)) { Text("All'ombra") }
+}
+```
+
+- `glass` è lo stesso `FluidGlass` di `Modifier.fluidGlass` (vedi [vetro.md](vetro.md)): `Regular`, `Clear`, `clear(…)`,
+  `Identity`. Una sua tinta prende il posto di `tint`; `interactive()` qui non basta, la risposta al dito la dà `pressState`.
+- **Con `FluidGlass.clear(…)` la lente è la stessa in viaggio e da ferma**: la ricetta non dipende dal moto. `Clear` senza
+  scelte prende la lente del viaggio, come nel contenitore. I valori di `clear` si possono cambiare a superficie viva, ma
+  ogni cambio ricompone chi la chiama; fra `Regular` e `Clear` il passaggio è netto, non una dissolvenza.
+- `rememberFluidPhysicsInk()` e `FluidPhysicsInkContent(ink) { … }` vanno insieme: la superficie legge lo sfondo sotto la
+  **sagoma**, il contenuto prende `LocalContentColor` e il tema di quel lato, e la dissolvenza la fa lui. `ink.isOnDark` dice
+  il lato, per cambiare icona o parola insieme al colore. Un inchiostro per superficie. La superficie si compone prima del contenuto.
+- Non gira con una pellicola fissa, dentro un altro vetro che ha già il suo inchiostro, con `Classic` e sotto Android 13:
+  lì le scritte restano del tema.
+- **A cavallo fra una zona chiara e una scura nessun colore si legge su tutte e due.** Il lato si decide sulla media e aspetta
+  circa 200 ms. Con `dimming = 0f` niente protegge la scritta in quel tratto: se deve leggersi mentre passa, usa `Regular`.
 
 **Comportamento.**
 - **Due materiali, come `glassSurface`** (4.0). Al tier `Full`, da Android 13, dove `LocalFluidGlassModel` non chiede
@@ -346,7 +378,7 @@ Box(
 **Non usarla quando.** Il pannello sta fermo e nessuno lo trasforma: `glassSurface`.
 
 **Versione.** 1.9.0; `exports` 2.9.0; `opticsFrom`/`opticsBlend`/`pressState`, «a riposo una lastra», bordo e ombra del vetro: 3.0.0;
-il materiale `Liquid` fermo e in viaggio, gruppi a otto pezzi, collo a riposo su richiesta, ombra nel corpo: 4.0.0.
+il materiale `Liquid` fermo e in viaggio, gruppi a otto pezzi, collo a riposo su richiesta, ombra nel corpo, `glass` e `ink`: 4.0.0.
 
 ## Contenuto: fluidPhysicsContent e fluidPhysicsClip
 
@@ -692,6 +724,10 @@ sono provati via gli specchi Kotlin del campo di distanza, sul banco e, sul disp
 - `RestStateDisciplineTest`, `FluidPhysicsCancelTest`: a riposo piano e `Shape` sono la **stessa istanza** a ogni fotogramma, in viaggio
   ogni progresso è un'istantanea nuova; gli estremi di un transito sono le forme; ogni viaggio, anche i duri via scalo, atterra senza eccezioni;
   un viaggio cancellato si ferma dove si trova.
+- `R40E1ClearGlassTest`: il limpido di serie tiene i suoi numeri; la goccia senza scurimento non scurisce il bianco, ha la
+  stessa ricetta da ferma e a ogni velocità, e con le impostazioni di accessibilità è il limpido di serie.
+  `R40E1InkCrossingTest` (in `ui/fluid/`): una targa che passa dal bianco al nero gira una volta sola a tre velocità.
+  `R40E1PhysicsInkUiTest` (nel `sample`): la superficie pubblica col suo inchiostro, e il ripiego su Android 12.
 - `FluidPhysicsJourneyTest`, `MorphOvershootTest`: la molla di serie parte subito, oltrepassa e si posa; `House` parte piano e atterra esatta;
   la velocità ereditata è la proiezione sul viaggio nuovo e sta nei suoi tetti; l'oltrepasso è gonfiore uniforme, con tetti in frazione e in pixel,
   e una fusione oltre l'1 è un contorno solo.
@@ -715,6 +751,7 @@ finestra, il `FluidMorphMenuButton` col dito (lo coprono `FluidMenuHandOffTest` 
 | `FluidForm.kt`, `FluidFormPresets.kt` | `FluidForm` (`Slab`/`Poly`/`Group`), `FluidCornerRadii`, i preset e `fromFreehand` |
 | `FluidPhysicsState.kt` | lo stato, `morphTo`/`snapTo`/`driveExternally`, i transiti, il piano di resa (`PhysicsRenderPlan`) |
 | `FluidPhysicsSurface.kt` | `fluidPhysicsSurface`, `fluidPhysicsContent`, il ripiego `Lite`, il bagliore del dito |
+| `FluidPhysicsInk.kt` | `rememberFluidPhysicsInk`, `FluidPhysicsInkContent` |
 | `FluidPhysicsJourney.kt` | `Spring`, `House`, velocità ereditata, gonfiore dell'oltrepasso |
 | `FluidPhysicsLiquid.kt` | la goccia (`LiquidDrop`), il perimetro, l'anello disegnato, la lente in moto |
 | `FluidPhysicsTier.kt` | `FluidPhysicsTier`, la tabella di verità, la sonda degli shader |

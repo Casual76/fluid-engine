@@ -30,7 +30,7 @@ import org.junit.Test
  * Cosa c'e':
  *  - `glassSurface` (17 parametri) e `glassControlSurface` (10), per nome, per posizione e nelle forme che le
  *    app usano davvero (lette nei repository delle app di Alessio a novembre 2026);
- *  - `fluidPhysicsSurface` (14), le funzioni del fondale, i `CompositionLocal` del vetro;
+ *  - `fluidPhysicsSurface` (14, e 16 dalla R40), le funzioni del fondale, i `CompositionLocal` del vetro;
  *  - `GlassOptics` a 14 argomenti nominati (com'e' scritto in `engine-wear`), a 17 nominati e a 17 posizionali;
  *  - `GlassTint` a tre argomenti, nominati e posizionali, la sua destrutturazione, e i costruttori della 4.0;
  *  - ogni funzione di `GlassDefaults`, con i suoi argomenti;
@@ -209,6 +209,14 @@ internal fun FluidPhysicsSurfaceCallsAsInThe3x(
     ),
     tier = null,
     pressState = null,
+  ),
+  // R40 (E1): quale vetro e l'inchiostro automatico, in coda.
+  Modifier.fluidPhysicsSurface(
+    state = state,
+    backdrop = backdrop,
+    tint = GlassDefaults.controlTint(),
+    glass = FluidGlass.clear(dimming = 0f, magnification = 0.22f),
+    ink = rememberFluidPhysicsInk(),
   ),
 )
 

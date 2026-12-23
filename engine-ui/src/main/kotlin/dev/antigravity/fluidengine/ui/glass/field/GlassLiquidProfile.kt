@@ -87,6 +87,25 @@ internal data class GlassLiquidEdge(
 )
 
 /**
+ * R40 · E1 · Il **limpido nudo**: come si fa leggere un vetro limpido quando l'app gli toglie lo scurimento
+ * (`FluidGlass.clear(dimming = 0f)`). Senza scurimento, senza velo e senza smerigliatura il bordo di serie sparisce sopra
+ * uno sfondo chiaro: qui la luce è più forte, stretta e rivolta a un lato, e il filo è più largo.
+ *
+ * Entra col peso di `GlassLiquidVariant.bareShare`: con lo scurimento di serie non c'è, al bit.
+ *
+ * @param lightEdge il bordo sul lato chiaro; [darkEdge] quello sul lato scuro.
+ * @param darkVeil l'alfa del velo bianco, solo sul lato scuro.
+ */
+@Immutable
+internal data class GlassLiquidBareClear(
+  val lightEdge: GlassLiquidEdge,
+  val darkEdge: GlassLiquidEdge,
+  val darkVeil: Float,
+) {
+  fun edge(darkSide: Boolean): GlassLiquidEdge = if (darkSide) darkEdge else lightEdge
+}
+
+/**
  * Il **velo** e l'ombreggiatura del corpo: il colore proprio del vetro (gli uniform `veilColor`, `veilAdapt`,
  * `bodyShade…` di [GlassBodyUniformsBlock]).
  *
@@ -622,6 +641,50 @@ internal object GlassLiquidEdges {
     reflexOppositeHalfWidth = 1.5533f,
     reflexStrength = 0.5f,
     reflexHalo = 0f,
+  )
+}
+
+/**
+ * R40 · E1 · **L'aspetto del limpido nudo, tutto qui.** Sono i numeri del prototipo «Sabbia» di Fluid Glass 4.0
+ * (`fluid-glass-4/sabbia/sorgenti/src/vetro.js`, 22 dicembre 2026), approvato da Alessio in un browser: **vanno
+ * confermati sul dispositivo**, e si ritoccano solo in questo oggetto.
+ *
+ * | | di serie, chiaro / scuro | qui, chiaro / scuro |
+ * |---|---|---|
+ * | forza del riflesso | 0,12 / 0,20 | 0,62 / 0,72 |
+ * | verso del riflesso | in alto | in alto a sinistra, verso la luce |
+ * | mezza ampiezza dei due lobi | 1,396 | 0,95 verso la luce, 0,55 dall'altra parte |
+ * | rientro e alone del riflesso | 7 dp, 0,45 / 0,55 | 5 dp, 0,30 |
+ * | filo del bordo | 0,6 dp; nero 32% / bianco 34% | 0,95 dp; grigio scuro 46% / bianco 78% |
+ * | velo bianco | niente | niente / 8,5% |
+ */
+internal object GlassLiquidBareClears {
+
+  /** Verso la luce: in alto a sinistra, unitario (nel prototipo −0,67; −0,74). */
+  private const val LightX: Float = -0.67119f
+  private const val LightY: Float = -0.74129f
+
+  private val Light: GlassLiquidEdge = GlassLiquidEdges.Ios27.copy(
+    rimWidth = 0.95.dp,
+    rim = Color(red = 0.10f, green = 0.10f, blue = 0.10f, alpha = 0.46f),
+    reflexDirX = LightX,
+    reflexDirY = LightY,
+    reflexHalfWidth = 0.95f,
+    reflexOppositeHalfWidth = 0.55f,
+    reflexStrength = 0.62f,
+    reflexDepth = 5.dp,
+    reflexHalo = 0.30f,
+  )
+
+  /** Il prototipo «Sabbia». */
+  val Sand: GlassLiquidBareClear = GlassLiquidBareClear(
+    lightEdge = Light,
+    darkEdge = Light.copy(
+      rim = Color.White.copy(alpha = 0.78f),
+      rimLift = GlassLiquidEdges.DarkWire.rimLift,
+      reflexStrength = 0.72f,
+    ),
+    darkVeil = 0.085f,
   )
 }
 
@@ -1682,6 +1745,8 @@ internal data class GlassLiquidProfile(
    * Vedi [glassLiquidRoleFrost] per come si combina con un'ottica che chiede più o meno smerigliatura.
    */
   val modalFrost: Float = 1f,
+  /** R40 · E1 · Luce, filo e velo del limpido senza scurimento. Di serie [GlassLiquidBareClears.Sand]. */
+  val bareClear: GlassLiquidBareClear = GlassLiquidBareClears.Sand,
 ) {
 
   fun edge(darkSide: Boolean): GlassLiquidEdge = if (darkSide) darkEdge else lightEdge

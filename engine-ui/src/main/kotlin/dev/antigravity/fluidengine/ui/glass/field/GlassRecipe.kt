@@ -15,6 +15,7 @@
  */
 package dev.antigravity.fluidengine.ui.glass.field
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
@@ -42,16 +43,45 @@ import kotlin.math.pow
  * La variante di vetro, nel senso di Apple. Il tipo pubblico (`FluidGlass.Regular` / `Clear` / `Identity`)
  * nasce in F2.2 e si traduce in questo; `Identity` è `intensity` zero.
  */
-internal enum class GlassLiquidVariant {
-  /** Il materiale del profilo: smerigliato, col suo velo. */
-  Regular,
+@Immutable
+internal data class GlassLiquidVariant(
+  /** Vero per il limpido; i tre numeri che seguono contano solo per lui. */
+  val isClear: Boolean,
+  /** Lo scurimento sotto il vetro, 0..1. Di serie [GlassLiquidClearDim]. */
+  val dimming: Float = GlassLiquidClearDim,
+  /** L'ingrandimento attorno al centro del pezzo, in viaggio come da fermo (`magnify` del corpo). Di serie zero. */
+  val magnification: Float = 0f,
+  /** Quanta della rifrazione del profilo resta. Di serie uno. */
+  val refraction: Float = 1f,
+) {
+  /**
+   * R40 · E1 · Quanto la lastra è un limpido **nudo**, 0..1: zero con lo scurimento di serie (o più), uno senza
+   * scurimento, in linea in mezzo. È il peso con cui entra [GlassLiquidBareClear], cioè luce, filo e velo che fanno
+   * leggere il vetro quando non c'è più lo scurimento a staccarlo dal fondo.
+   */
+  val bareShare: Float = if (isClear) clampGlassUnit(1f - dimming / GlassLiquidClearDim) else 0f
 
   /**
-   * Limpido: nessuna smerigliatura (la mescola `w` va a uno, **il raggio resta**: così fra le due varianti si
-   * può animare senza rifare la cattura, piano 3.6), nessun velo, e sotto il vetro lo scurimento
-   * [GlassLiquidClearDim] che tiene leggibile il contenuto. Lente, bordo e ombra restano.
+   * R40 · E1 · Vero se l'app ha scelto lei il limpido: allora la lente è quella che ha chiesto, e il viaggio non la
+   * ritocca ([glassTravelRecipe]). Il limpido di serie viaggia come sempre.
    */
-  Clear,
+  val ownsLens: Boolean =
+    isClear && (dimming != GlassLiquidClearDim || magnification != 0f || refraction != 1f)
+
+  companion object {
+    /** Il materiale del profilo: smerigliato, col suo velo. */
+    val Regular: GlassLiquidVariant = GlassLiquidVariant(isClear = false)
+
+    /**
+     * Limpido: nessuna smerigliatura (la mescola `w` va a uno, **il raggio resta**: così fra le due varianti si
+     * può animare senza rifare la cattura, piano 3.6), nessun velo, e sotto il vetro lo scurimento
+     * [GlassLiquidClearDim] che tiene leggibile il contenuto. Lente, bordo e ombra restano.
+     */
+    val Clear: GlassLiquidVariant = GlassLiquidVariant(isClear = true)
+
+    /** Le due varianti di serie. */
+    val entries: List<GlassLiquidVariant> = listOf(Regular, Clear)
+  }
 }
 
 /**
@@ -107,7 +137,10 @@ internal class GlassRecipe {
   var dome: Float = 0f
   var dispersion: Float = 0f
 
-  /** L'ingrandimento attorno al centro del pezzo: zero a riposo, lo accende solo [glassTravelRecipe]. */
+  /**
+   * L'ingrandimento attorno al centro del pezzo. Zero a riposo, salvo un limpido che l'app ha voluto ingrandente
+   * ([GlassLiquidVariant.magnification], R40 · E1); in viaggio lo accende [glassTravelRecipe].
+   */
   var magnify: Float = 0f
   var materialize: Float = 0f
   var veilColor: Color = Color.Transparent
@@ -873,11 +906,15 @@ private fun glassRecipeSide(
   val press = clampGlassUnit(pressed)
   val short = finiteSide(min(widthDp, heightDp))
   val gain = glassSizeGain(short) * clampGlassUnit(optics.sizeResponse)
-  val clear = variant == GlassLiquidVariant.Clear
+  val clear = variant.isClear
   // Ciò che la sonda chiede al corpo, all'ombra e al velo: niente per la variante limpida, che non ha comportamento
   // adattivo (R1 M2) salvo il suo scurimento.
   val adapt = profile.adaptive
   val sensed = if (clear) null else live
+  // R40 · E1: ciò che l'app ha scelto per il limpido (scurimento, lente, e la luce che prende il posto dello scurimento)
+  // cede al limpido di serie quando il sistema chiede leggibilità. Per ogni altro vetro i tre numeri sono quelli di serie.
+  val yields = if (variant.ownsLens) glassClearYield(accessibility) else 0f
+  val bare = variant.bareShare * (1f - yields)
 
   // ---- La catena ---------------------------------------------------------------------------------------------
   val frost = profile.frost
@@ -915,7 +952,9 @@ private fun glassRecipeSide(
     glassOpticsDimmer(optics.refractionAmount.value, GlassLiquidFullRefractionAmountDp) *
     clampGlassUnit(opticalDepth) * q * (1f + press * optics.pressedDepthBoost)
   val bendScale = glassPreferenceBend(preference, pref, short)
-  val bend = if (bendScale == 1f) rawBend else rawBend * bendScale
+  val stockBend = if (bendScale == 1f) rawBend else rawBend * bendScale
+  val chosenBend = mixEnds(variant.refraction, 1f, yields)
+  val bend = if (chosenBend == 1f) stockBend else stockBend * chosenBend
   out.thicknessDp = band
   out.refractionDp = -bend
   out.dome = lens.dome * clampGlassUnit(
@@ -923,7 +962,7 @@ private fun glassRecipeSide(
   )
   // Tre campioni per pixel sono la prima cosa che se ne va: a pagina in movimento la frangia non si distingue.
   out.dispersion = if (optics.dispersion && q > 0.75f) GlassLiquidDispersion else 0f
-  out.magnify = 0f
+  out.magnify = variant.magnification * (1f - yields)
   // Il margine della cattura usa il tetto della sfocatura su trama (`texture = 1f`): resta invariante al bit di serie
   // (dove `frostScale == 1f`), zero per ogni controllo standard con lente, e fermo mentre `sensed.texture` scorre
   // durante lo scorrimento (invariante 1: nessuna ricattura).
@@ -993,7 +1032,12 @@ private fun glassRecipeSide(
     val need = if (sensed.filmStaysLight) 1f else glassFilmCeilingAlpha(film, sensed.lightLevel, ceiling)
     if (need > film.alpha) filmColor = film.copy(alpha = glassCeilingAlpha(film.alpha, need, ceilingShare))
   }
-  out.veilColor = if (fixedFilm || clear) veilColor.copy(alpha = 0f) else veilColor
+  out.veilColor = when {
+    // Il limpido nudo sul lato scuro: un velo bianco appena visibile, o sul nero la goccia non c'è (R40 · E1).
+    bare > 0f && darkSide && !fixedFilm -> Color.White.copy(alpha = clampGlassUnit(profile.bareClear.darkVeil * bare))
+    fixedFilm || clear -> veilColor.copy(alpha = 0f)
+    else -> veilColor
+  }
   val baseAdapt = if (fixedFilm || clear) 0f else mixFloat(veil.adapt, bigVeil.adapt, large)
   val adaptScale = glassPreferenceVeilAdapt(preference, pref, veilLarge)
   out.veilAdapt = if (adaptScale == 1f) baseAdapt else clampGlassUnit(baseAdapt * adaptScale)
@@ -1016,7 +1060,8 @@ private fun glassRecipeSide(
   out.bodyShadeDepthDp = min(mixFloat(veil.shadeDepth.value, bigVeil.shadeDepth.value, large), short / 2f)
   out.bodyShadeLeanX = mixFloat(veil.shadeLeanX, bigVeil.shadeLeanX, large)
   out.bodyShadeLeanY = mixFloat(veil.shadeLeanY, bigVeil.shadeLeanY, large)
-  out.dim = if (clear) GlassLiquidClearDim * glassClearDimScale(live?.luminance ?: Float.NaN, adapt.clearDimFollow) else 0f
+  val dimming = if (yields > 0f) max(variant.dimming, mixEnds(variant.dimming, GlassLiquidClearDim, yields)) else variant.dimming
+  out.dim = if (clear) dimming * glassClearDimScale(live?.luminance ?: Float.NaN, adapt.clearDimFollow) else 0f
   out.grain = GlassLiquidGrain
   out.aa = GlassLiquidAa
 
@@ -1026,31 +1071,38 @@ private fun glassRecipeSide(
   val edgeAmount = glassEdgeDepth(optics.edgeFloor, opticalDepth) * q
   val lightAmount = edgeAmount * glassOpticsDimmer(optics.highlightAlpha, GlassLiquidFullHighlightAlpha)
   val edge = profile.edge(darkSide)
+  // R40 · E1: la luce del limpido nudo, campo per campo. A peso zero è [edge], al bit.
+  val lit = if (bare > 0f) profile.bareClear.edge(darkSide) else edge
+  val rimColor = lerpSrgb(edge.rim, lit.rim, bare)
   val rimScale = glassPreferenceRim(preference, pref, darkSide)
   val rimFeatherScale = glassPreferenceRimFeather(preference, pref)
-  val baseRimAlpha = edge.rim.alpha * lightAmount
-  out.rimWidthDp = edge.rimWidth.value
-  out.rimDark = edge.rim.copy(alpha = if (rimScale == 1f) baseRimAlpha else clampGlassUnit(baseRimAlpha * rimScale))
-  out.rimFeather = if (rimFeatherScale == 1f) edge.rimFeather else clampGlassUnit(edge.rimFeather * rimFeatherScale)
-  out.rimLift = edge.rimLift
-  out.reflexDirX = edge.reflexDirX
-  out.reflexDirY = edge.reflexDirY
-  out.reflexHalfWidth = edge.reflexHalfWidth
-  out.reflexOppositeHalfWidth = edge.reflexOppositeHalfWidth
+  val baseRimAlpha = rimColor.alpha * lightAmount
+  out.rimWidthDp = mixEnds(edge.rimWidth.value, lit.rimWidth.value, bare)
+  out.rimDark = rimColor.copy(alpha = if (rimScale == 1f) baseRimAlpha else clampGlassUnit(baseRimAlpha * rimScale))
+  val feather = mixEnds(edge.rimFeather, lit.rimFeather, bare)
+  out.rimFeather = if (rimFeatherScale == 1f) feather else clampGlassUnit(feather * rimFeatherScale)
+  out.rimLift = mixEnds(edge.rimLift, lit.rimLift, bare)
+  out.reflexDirX = mixEnds(edge.reflexDirX, lit.reflexDirX, bare)
+  out.reflexDirY = mixEnds(edge.reflexDirY, lit.reflexDirY, bare)
+  out.reflexHalfWidth = mixEnds(edge.reflexHalfWidth, lit.reflexHalfWidth, bare)
+  out.reflexOppositeHalfWidth = mixEnds(edge.reflexOppositeHalfWidth, lit.reflexOppositeHalfWidth, bare)
   // Un piccolissimo tiene il filo (è assoluto) ma non l'anello chiaro: il riflesso cala in forza sotto
   // [GlassLiquidTinyBelowDp] e rientra al più per una frazione del lato (a 44 dp sono i 7 dp di serie).
   val tiny = clampGlassUnit(
     (short - GlassLiquidTinyReflexFromDp) / (GlassLiquidTinyBelowDp - GlassLiquidTinyReflexFromDp),
   )
-  val baseReflex = edge.reflexStrength * lightAmount *
+  val baseReflex = mixEnds(edge.reflexStrength, lit.reflexStrength, bare) * lightAmount *
     (GlassLiquidTinyReflexFloor + (1f - GlassLiquidTinyReflexFloor) * tiny)
   val reflexScale = glassPreferenceReflex(preference, pref, tiny)
   out.reflexStrength = if (reflexScale == 1f) baseReflex else clampGlassUnit(baseReflex * reflexScale)
-  out.reflexDepthDp = min(edge.reflexDepth.value, short * GlassLiquidTinyReflexDepthFraction)
-  out.reflexFloor = edge.reflexFloor
+  out.reflexDepthDp = min(
+    mixEnds(edge.reflexDepth.value, lit.reflexDepth.value, bare), short * GlassLiquidTinyReflexDepthFraction,
+  )
+  out.reflexFloor = mixEnds(edge.reflexFloor, lit.reflexFloor, bare)
   val haloScale = glassPreferenceReflexHalo(preference, pref, prefLarge)
-  out.reflexHalo = if (haloScale == 1f) edge.reflexHalo else clampGlassUnit(edge.reflexHalo * haloScale)
-  out.lightColor = edge.light
+  val halo = mixEnds(edge.reflexHalo, lit.reflexHalo, bare)
+  out.reflexHalo = if (haloScale == 1f) halo else clampGlassUnit(halo * haloScale)
+  out.lightColor = lerpSrgb(edge.light, lit.light, bare)
   out.glowPeak = GlassLiquidGlowPeak
   out.glowFill = GlassLiquidGlowFill
   // Il filo di un vetro tinto (`Colored`), se il profilo lo chiede: la tinta schiarita e meno satura di iOS 26 (R4 A7).
@@ -1108,6 +1160,15 @@ private fun glassRecipeSide(
   out.applyMaterialAccessibility(accessibility, darkSide, veilColor, fixedFilm)
   return out
 }
+
+/**
+ * R40 · E1 · Quanto il limpido scelto dall'app cede a quello di serie, 0..1, quando il sistema chiede leggibilità: tutto con
+ * la trasparenza ridotta e dal contrasto medio in su, in linea sotto. È lo stesso peso con cui il velo va verso il nero in
+ * [applyMaterialAccessibility]. Pura.
+ */
+internal fun glassClearYield(accessibility: GlassMaterialAccessibility): Float =
+  if (accessibility.reduceTransparency) 1f
+  else clampGlassUnit(FluidSystemContrast.veil(accessibility.contrast) / FluidSystemContrast.MediumVeil)
 
 private const val ReducedTransparencyOpacity = 0.96f
 private const val RecededVeilShare = 0.28f
@@ -1310,6 +1371,9 @@ private fun lerpSrgb(a: Color, b: Color, t: Float): Color = when {
 
 private fun mixFloat(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
+/** [mixFloat] che ai due capi restituisce i capi, al bit. */
+private fun mixEnds(a: Float, b: Float, t: Float): Float = if (t <= 0f) a else if (t >= 1f) b else mixFloat(a, b, t)
+
 private fun finiteSide(value: Float): Float = if (value.isFinite()) max(value, 0f) else 0f
 
 // ------------------------------------------------------------------------------------------------------------
@@ -1475,7 +1539,7 @@ internal fun glassJourneyRecipe(
 ): GlassRecipe {
   val e = if (level.isFinite()) clampGlassUnit(level) else 0f
   val side = if (darkSide) clampGlassUnit(journey.darkLight) else 1f
-  val regular = variant == GlassLiquidVariant.Regular
+  val regular = !variant.isClear
   // Il filo ha la sua curva (CV-21), più lenta della luce e che finisce dopo di lei: di serie quella della luce.
   val thinned = clampGlassUnit(journey.light) * side * (if (wireLevel.isFinite()) clampGlassUnit(wireLevel) else e)
   if (regular && thinned > 0f) recipe.rimDark = recipe.rimDark.copy(alpha = recipe.rimDark.alpha * (1f - thinned))
@@ -1590,6 +1654,9 @@ internal fun glassJourneySwollen(slab: FluidForm.Slab, growPx: Float): FluidForm
  * materiale è quello di riposo. Cambia la mescola `w` (verso il nitido), lo spostamento della lente, la cupola,
  * l'ingrandimento e la frangia; **non** il raggio di sfocatura né la banda della lente (tengono il margine), né
  * velo, tinta, bordo e ombra: una sagoma che viaggia resta dello stesso vetro, più limpido.
+ *
+ * Un limpido con la lente scelta dall'app non passa di qui (`physicsLiquidRecipe`, R40 · E1): la sua lente è già quella
+ * giusta, e un'altra piega in moto romperebbe le lettere che l'app ci mette sotto.
  *
  * @param motion quanto la sagoma si sta muovendo, 0..1 (`LiquidDrop.lens`).
  * @param quality la qualità del vetro (`FluidGlassQuality`): sotto 0,75 la frangia non si accende, come a riposo.

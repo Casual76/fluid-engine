@@ -810,6 +810,24 @@ nasce con il contenitore in F3.2, e nessun componente lo consuma ancora, quindi 
 `Classic` e sotto Android 13 `Clear` è `Regular`. Lo scurimento di `Clear` che segue lo sfondo, invece del 35% fisso, è una
 manopola di debug (`cleardim=follow`), non un comportamento.
 
+**Il limpido scelto dall'app** (R40, E1): `FluidGlass.clear(dimming, magnification, refraction)`. Serve a una goccia d'acqua,
+non a un vetro da testo. Senza argomenti è `FluidGlass.Clear`, al bit.
+
+| argomento | di serie | cosa fa |
+|---|---|---|
+| `dimming` | 0,35 | lo scurimento sotto il vetro, 0..1 |
+| `magnification` | 0 | l'ingrandimento attorno al centro, 0..0,5: con 0,2 si vede 1,25 volte più grande |
+| `refraction` | 1 | quanta piega del bordo resta, 0..2: scendila se rompe le lettere sotto |
+
+Meno scurimento c'è, più entra la luce che lo sostituisce, in proporzione e senza scalini: riflesso più forte e rivolto in alto
+a sinistra, filo del bordo da 0,95 dp invece di 0,6, velo bianco dell'8,5% solo sul lato scuro. Questi numeri stanno **tutti** in
+`GlassLiquidBareClears.Sand` (`GlassLiquidProfile.kt`), vengono dal prototipo di Fluid Glass 4.0 e **aspettano la conferma di
+Alessio sul dispositivo**. Per togliere anche la saturazione: `optics.copy(vibrancy = 1f)`.
+
+Valgono in `Modifier.fluidGlass`, nel contenitore, nei tasti e in `fluidPhysicsSurface`. Con la trasparenza ridotta e dal
+contrasto medio in su la goccia torna il limpido di serie, che si copre come sempre; sotto il contrasto medio cede in parte. **Senza
+scurimento il testo sopra non è protetto**: lettere grandi, su uno sfondo che conosci.
+
 **Il cursore dell'utente.** `LocalFluidGlassPreference` va da `FluidGlassPreference.Transparent` (0) a `Default` (0,5), che
 è il vetro di serie, **al bit**, e la cima del cursore. Muove insieme la diffusione e il velo di ogni vetro nuovo,
 soprattutto la diffusione: all'estremo trasparente i pezzi piccoli non sfocano e il testo dietro si legge piegato dalla

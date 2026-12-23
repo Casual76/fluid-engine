@@ -1,6 +1,7 @@
 """Che cosa dicono davvero i tempi del banco.
 
-  python leggi_misure.py <sabbia-ORA.csv> <velocita.txt> <MHz massimi> [logcat.txt]
+  python leggi_misure.py <sabbia-ORA.csv> <velocita.txt> <MHz massimi> [logcat.txt]     le corse normali
+  python leggi_misure.py carico <sabbia-ORA-carico.csv> <velocita.txt> <MHz massimi>    la prova di carico
 
 `GPU_DURATION` non e' il lavoro della scheda grafica: comprende anche l'attesa di un fotogramma fermo in coda, che puo' valere un periodo intero
 (8,3 ms) e restare per secondi. Per questo la stessa scena da' 6 in un giro e 15 in un altro. Qui si danno due tetti, tutti e due riportati alla
@@ -9,7 +10,17 @@ velocita' massima, e si prende il piu' basso:
   coda   il livello piu' basso a cui la scena resta per un quarto di secondo con la velocita' ferma: li' in coda non c'era niente;
   ritmo  se escono tutti i fotogrammi, la scheda non puo' aver lavorato piu' di un periodo per ciascuno, alla velocita' media di quel caso.
 
-Sono tetti, non misure: il lavoro vero sta sotto, e lo dice solo la prova di carico (`sabbia-ORA-carico.csv`).
+Sono tetti, non misure: il lavoro vero sta sotto.
+
+La prova di carico NON si legge dalla colonna `lavoro_ms`. Quella sottrae due tempi come se la scheda andasse sempre al massimo e lavorasse senza
+pause: sul Tab S9 invece sotto carico scende (fino a 475 MHz su 719), e i fotogrammi aspettano il battito dello schermo. Una differenza fra due tempi
+cosi' puo' sbagliare del doppio, nei due versi. Qui ogni passo, con la velocita' letta in quel momento, da' due limiti per una scena:
+
+  tetto  se tutto il tempo fosse lavoro:              passo * velocita' / volte
+  fondo  se la scheda avesse aspettato un battito:    (passo - 8,33) * velocita' / volte
+
+e si tiene il fondo piu' alto e il tetto piu' basso dei due passi. Se il fondo supera il tetto, per quella scena il modello non regge: la differenza
+dice di quanto. Il riporto alla velocita' massima e' una proporzione semplice, la memoria non la segue del tutto.
 
 L'aggancio fra fotogrammi e velocita' usa le colonne `inizio` e `fine` del banco. Le corse piu' vecchie non le hanno: si usa il registro, dove la riga
 di una scena esce 2,3 secondi DOPO il suo ultimo fotogramma.
@@ -42,8 +53,23 @@ def scarto(tab, foto, registro, V):
     if not s: sys.exit("nessun aggancio fra fotogrammi e velocita'")
     return float(np.median([x for x in s if x - min(s) < .5]))
 
+def campioni(vel):
+    V = np.array([[float(x) for x in l.split()] for l in open(vel) if len(l.split()) == 2]); V[:, 1] /= 1e6; return V
+
+def carico(f, vel, massimo, battito=1000 / 120):
+    V = campioni(vel); massimo = float(massimo)
+    print("%-20s %-16s | %5s - %5s | %s" % ("giro", "caso", "fondo", "tetto", "volte: passo, MHz medi (minimi-massimi)"))
+    for r in csv.DictReader(open(f, encoding="utf-8"), delimiter=";"):
+        L = []; note = []
+        for k, p, a, b in ((r["volte"], r["passo_ms"], r["inizio_1"], r["fine_1"]), (r["volte_2"], r["passo_2_ms"], r["inizio_2"], r["fine_2"])):
+            q = V[(V[:, 0] >= float(a)) & (V[:, 0] <= float(b)), 1]; k, p = int(k), float(p)
+            if not len(q): sys.exit("nessuna velocita' per %s, %s" % (r["giro"], r["caso"]))
+            v = q.mean() / massimo; L.append(((p - battito) * v / k, p * v / k)); note.append("%d: %.1f ms, %.0f (%.0f-%.0f)" % (k, p, q.mean(), q.min(), q.max()))
+        fondo, tetto = max(x[0] for x in L), min(x[1] for x in L)
+        print("%-20s %-16s | %5.2f - %5.2f | %s%s" % (r["giro"].replace("carico ", ""), r["caso"], fondo, tetto, "   ".join(note), "   NON REGGE di %.2f" % (fondo - tetto) if fondo > tetto else ""))
+
 def main(f, vel, massimo, registro=None):
-    V = np.array([[float(x) for x in l.split()] for l in open(vel) if len(l.split()) == 2]); V[:, 1] /= 1e6; massimo = float(massimo)
+    V = campioni(vel); massimo = float(massimo)
     tab = {(r["giro"], r["caso"]): r for r in tabella(f)}; foto = fotogrammi(f.replace(".csv", "-fotogrammi.csv")); o = scarto(tab.values(), foto, registro, V)
     print("%-22s %-16s %7s %6s | %6s %6s | %6s  %s" % ("giro", "caso", "grezza", "MHz", "coda", "ritmo", "TETTO", "persi"))
     for k, v in foto.items():
@@ -54,6 +80,6 @@ def main(f, vel, massimo, registro=None):
             q = V[(V[:, 0] > t[j] - .35) & (V[:, 0] < t[j + 29] + .2), 1]
             if len(q) and q.max() - q.min() < 5: L.append(np.median(r[j:j + 30]))
         coda = min(L) if L else np.inf; ritmo = V[w, 1].mean() / massimo * (t[-1] - t[0]) / (len(t) - 1) * 1000
-        print("%-22s %-16s %7.1f %6.0f | %6.2f %6.2f | %6.2f  %s" % (k[0][:22], k[1], np.median(v[:, 1]), V[w, 1].mean(), coda, ritmo, min(coda, ritmo), tab.get(k, {}).get("saltati", "?")))
+        print("%-22s %-16s %7.1f %6.0f | %6.2f %6.2f | %6.2f  %s" % (k[0][:22], k[1], np.median(v[:, 1]), V[w, 1].mean(), coda, ritmo, min(coda, ritmo), tab.get(k, {}).get("saltati", "?")) + ("  in coda" if np.median(v[:, 1]) > 8 else "") + ("  CALORE stato %s" % c if (c := tab.get(k, {}).get("stato_dopo", "0")) != "0" else ""))
 
-if __name__ == "__main__": main(*sys.argv[1:])
+if __name__ == "__main__": carico(*sys.argv[2:]) if sys.argv[1] == "carico" else main(*sys.argv[1:])

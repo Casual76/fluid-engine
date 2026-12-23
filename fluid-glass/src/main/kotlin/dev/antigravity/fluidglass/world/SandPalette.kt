@@ -27,11 +27,13 @@ internal class SandLook(
   val elevation: Float = .72f, val titleRing: Float = 50f,
   val lightX: Float = LightX, val lightY: Float = LightY, val lightFromDrop: Float = 0f, val calm: Float = .3f,
   val relief: Float = 0f, val terraces: Float = 0f, val sea: Float = 0f, val gold: Float = 0f,
+  /** La sabbia in cui si disegna col dito. Le altre sabbie piane non leggono il disegno, nemmeno mentre il colore nuovo gli passa sopra. */
+  val drawable: Boolean = false,
   val colors: FloatArray,
 ) {
   fun s0() = floatArrayOf(kind.code.toFloat(), pitch, angle, wave)
   fun s1() = floatArrayOf(base, ring, 1.5f, depth)
-  fun s2() = floatArrayOf(step, 0f, elevation, titleRing)
+  fun s2() = floatArrayOf(step, if (drawable) 1f else 0f, elevation, titleRing)
   fun s3() = floatArrayOf(lightX, lightY, lightFromDrop, calm)
   fun s4() = floatArrayOf(relief, terraces, sea, gold)
   fun color(i: Int) = colors.copyOfRange(i * 3, i * 3 + 3)
@@ -48,7 +50,7 @@ internal object SandPalette {
     colors = lin(0xF4AF2B, 0x35205F, 0xF4AF2B, 0xDC8A18, 0xF4AF2B, 0xFFEFB0, 0xFFFFFF))
   private val Teal = SandLook(SandKind.Plain, pitch = 19f, angle = -1.02f, elevation = .68f, gold = .95f,
     colors = lin(0x096C6F, 0x043840, 0xFFC85A, 0xF6E6BE, 0xEE7B34, 0xBFFBEC, 0xFFFFFF))
-  private val Pearl = SandLook(SandKind.Plain, pitch = 30f, angle = -.18f, wave = .6f, base = .38f, ring = .9f, depth = 9f, step = 12f, elevation = .66f,
+  private val Pearl = SandLook(SandKind.Plain, pitch = 30f, angle = -.18f, wave = .6f, base = .38f, ring = .9f, depth = 9f, step = 12f, elevation = .66f, drawable = true,
     colors = lin(0xF4EFE8, 0xBDAEA2, 0xFFC445, 0xF06A2B, 0xC42B22, 0xFFFFFF, 0xFFFFFF))
   private val Coral = SandLook(SandKind.Plain, pitch = 25f, angle = -.12f, wave = .4f, base = .75f, ring = .9f, elevation = .58f, gold = .95f,
     colors = lin(0xC0321B, 0x6E1019, 0xFFC35C, 0xFFE7BE, 0x7C1433, 0xFFC39A, 0xFFFFFF))

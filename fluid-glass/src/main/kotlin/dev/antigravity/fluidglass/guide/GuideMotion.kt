@@ -73,6 +73,7 @@ internal class GuideMotion(stage: Stage) {
   private val magnification = Spring(0f, Share / 10f, Material)
   private val refraction = Spring(1f, Share / 10f, Material)
   private var shift = 0f
+  private val bridges = Bridges()
 
   /** Quanto il vetro e' quello smerigliato: 0 una goccia, 1 la targa. */
   val plateShare: Float get() = plate.value.coerceIn(0f, 1f)
@@ -169,9 +170,15 @@ internal class GuideMotion(stage: Stage) {
   /** I pezzi di adesso, in ordine. Uno che sta nascendo o rientrando e' piu' piccolo; sotto il due per cento non c'e'. */
   fun slabs(): List<FluidForm.Slab> = shown().map { it.slab() }
 
-  /** Gli stessi pezzi per la sabbia. */
-  fun stones(): List<Stone> = shown().mapIndexed { i, p ->
-    val s = p.slab(); Stone(s.frame.center, Size(s.frame.width, s.frame.height), s.cornerRadii.topLeft, if (i == 0) 0f else blendPx, p.presence.value.coerceIn(0f, 1f))
+  /**
+   * Gli stessi pezzi per la sabbia. Il raccordo e' quello che l'engine da' a ogni pezzo, non il raggio del ponte: con un numero fisso, mentre il ponte
+   * si allunga, il vetro coprirebbe sabbia che si crede fuori, e le strisce sotto si spezzerebbero.
+   */
+  fun stones(now: List<FluidForm.Slab> = slabs()): List<Stone> {
+    bridges.read(now, blendPx)
+    return shown().mapIndexed { i, p ->
+      val s = now[i]; Stone(s.frame.center, Size(s.frame.width, s.frame.height), s.cornerRadii.topLeft, bridges.blends[i], p.presence.value.coerceIn(0f, 1f))
+    }
   }
 
   fun pieceAt(point: Offset, slop: Float): Int {

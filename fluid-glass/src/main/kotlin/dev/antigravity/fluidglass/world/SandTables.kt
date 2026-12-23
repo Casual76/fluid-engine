@@ -8,6 +8,7 @@ import android.graphics.Path
 import androidx.core.graphics.PathParser
 import java.nio.ByteBuffer
 import java.util.Random
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -169,10 +170,20 @@ internal object SandTables {
   /** Una cifra in una cella di 260 x 320 dp, alta 210: 286 x 352 punti. */
   fun digit(d: Int): Bitmap = field(286, 352, 260f / 286f, 1.3f) { it.drawPath(digitPath(d, 130f, 160f, 1f), ink) }
 
+  private val outlines = ConcurrentHashMap<String, Path>()
+
+  /**
+   * Un contorno del carattere coi pezzi uniti. Nel carattere una lettera e' fatta di pezzi uno sopra l'altro (il gambo della «d» sulla pancia): a
+   * riempirla non si vede, ma prima di Android 13 la sabbia ne disegna il bordo ([SandImages]), e lo farebbe anche dentro. Si fa una volta sola.
+   */
+  private fun outline(data: String): Path = outlines.getOrPut(data) {
+    val font = PathParser.createPathFromPathData(data); Path().takeIf { it.op(font, Path.Op.UNION) } ?: font
+  }
+
   /** Il contorno di una cifra centrata in ([cx], [cy]), alta 210 x [scale]. Serve anche a chi disegna senza shader. */
   fun digitPath(d: Int, cx: Float, cy: Float, scale: Float): Path {
     val g = SandDigits[d]; val eight = SandDigits[8]; val k = 210f / (eight.bottom - eight.top) * scale
-    return PathParser.createPathFromPathData(g.path).apply {
+    return Path(outline(g.path)).apply {
       transform(android.graphics.Matrix().apply {
         setTranslate(-(g.left + g.right) / 2f, -(eight.top + eight.bottom) / 2f); postScale(k, -k); postTranslate(cx, cy)
       })
@@ -189,8 +200,8 @@ internal object SandTables {
 
   fun titlePath(layout: SandLayout): Path = Path().apply {
     layout.titleLines.forEach { line ->
-      val k = line.size / 1000f
-      addPath(PathParser.createPathFromPathData(line.path), android.graphics.Matrix().apply { setScale(k, k); postTranslate(line.x, line.baseline) })
+      val k = line.size / 1000f; val o = outline(line.path)
+      fillType = o.fillType; addPath(o, android.graphics.Matrix().apply { setScale(k, k); postTranslate(line.x, line.baseline) })
     }
   }
 

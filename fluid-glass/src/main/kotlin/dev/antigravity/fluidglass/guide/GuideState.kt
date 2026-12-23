@@ -104,7 +104,7 @@ internal class GuideState(val physics: FluidPhysicsState, val clearInk: FluidPhy
   private fun publish() {
     val now = motion.slabs()
     if (now.isNotEmpty() && (now != pieces || motion.blendPx != bridge)) {
-      pieces = now; stones = motion.stones(); bridge = motion.blendPx
+      pieces = now; stones = motion.stones(now); bridge = motion.blendPx
       physics.snapTo(FluidForm.Group(now, motion.blendPx, restFused = true))
       val first = now.first().frame.width; val wide = motion.stage.size.width.toFloat()
       strength = 1f - smooth(wide * .75f, wide + 110f * motion.stage.unit, first)

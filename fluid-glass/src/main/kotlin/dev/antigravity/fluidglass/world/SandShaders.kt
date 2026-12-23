@@ -12,6 +12,8 @@ package dev.antigravity.fluidglass.world
  * Il testo passa da [SandProgram], che tiene o toglie le righe fra `#se NOME` e `#fine` e sostituisce `@NOME@`. Lo legge anche
  * `fluid-glass/prova-sabbia/strumenti/banco.py`, che compila gli stessi testi con Skia sul PC: niente interpolazioni di Kotlin.
  *
+ * Il disegno del passo 5 lo legge solo la sabbia che lo dice (`uS2.y`, [SandLook.drawable]): in un passaggio ce ne sono due, e l'altra non lo ha.
+ *
  * Le misure sono dp. `ss` e' smoothstep scritta per esteso, perche' qui serve anche coi bordi al contrario.
  */
 
@@ -181,7 +183,7 @@ float2 scena(float2 v0, float giu, float4 A, float4 B, float4 C, float4 S3, floa
   }
 #fine
 #se TRACCIA
-  if (t < .5) { float2 x = tratto(qc); if (x.x > .01) { h = mix(h, -B.w * x.x / 3., x.y); scavata = 1.; } }
+  if (C.y > .5) { float2 x = tratto(qc); if (x.x > .01) { h = mix(h, -B.w * x.x / 3., x.y); scavata = 1.; } }
 #fine
   float sotto = ss(uCalma.x - uCalma.y, uCalma.x + uCalma.y, p.y), su = ss(uCalmaSu.x + uCalmaSu.y, uCalmaSu.x - uCalmaSu.y, p.y);
   if (t < 3.5) h = mix(h, h * S3.w, max(sotto, su * step(.5, s.x)) * (1. - scavata) * quieta);
@@ -301,7 +303,7 @@ half4 main(float2 xy) {
   if (t > 1.5 && t < 2.5) { float dc = cifre(qc); if (dc < .6) X = gradino(dc, C.x); }
 #fine
 #se TRACCIA
-  if (t < .5) { float x = tratto(qc).x; if (x > .01) X = x; }
+  if (C.y > .5) { float x = tratto(qc).x; if (x > .01) X = x; }
 #fine
   half3 rap = ombr / max(base, half3(.02));
   if (t < 2.5) B = mix(B, t > 1.5 ? s2 : s1, half(qui.b * step(X, .01)));

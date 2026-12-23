@@ -172,9 +172,10 @@ def rilievo(nome, tab):
 
 
 def pacca(s):
+    # uS2.y: la sabbia in cui si disegna col dito (SandLook.drawable). Nei valori della pagina e' l'unica coi solchi ogni 30 dp.
     l = s.get("luce", [-.67, -.74]); m = math.hypot(*l); g = s.get
     return dict(uS0=[g("tipo", 0), g("passo", 18), g("ang", -.3), g("onda", 1)], uS1=[g("base", 1), g("anello", 1), g("cresta", 1.5), g("prof", 10)],
-                uS2=[g("lw", 8), 0, g("el", .72), g("an", 50)], uS3=[l[0] / m, l[1] / m, g("punto", 0), g("calma", .3)], uS4=[g("za", 0), g("zl", 0), g("mare", 0), g("vivo", 0)])
+                uS2=[g("lw", 8), int(g("passo", 18) == 30), g("el", .72), g("an", 50)], uS3=[l[0] / m, l[1] / m, g("punto", 0), g("calma", .3)], uS4=[g("za", 0), g("zl", 0), g("mare", 0), g("vivo", 0)])
 
 _mem = {}
 def una(k, f):

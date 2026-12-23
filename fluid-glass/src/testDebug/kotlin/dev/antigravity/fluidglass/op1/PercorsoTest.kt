@@ -2,6 +2,7 @@
 
 package dev.antigravity.fluidglass.op1
 
+import android.graphics.Bitmap
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
@@ -47,7 +50,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
+import dev.antigravity.fluidengine.ui.fluidphysics.physicsFieldPlan
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
+import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import dev.antigravity.fluidglass.JourneyApp
 import dev.antigravity.fluidglass.contract.Front
@@ -57,6 +62,9 @@ import dev.antigravity.fluidglass.contract.World
 import dev.antigravity.fluidglass.contract.WorldInput
 import dev.antigravity.fluidglass.guide.Journey
 import dev.antigravity.fluidglass.prefs.JourneyPrefs
+import dev.antigravity.fluidglass.world.SandWorld
+import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -214,6 +222,34 @@ class PercorsoTest {
       assertTrue("$step: ${compose.mainClock.currentTime - from} ms di animazioni da fermo", compose.mainClock.currentTime - from <= 16)
       assertFalse(journey.advance(.016f))
     }
+  }
+
+  @Test fun `sabbia e vetro hanno la stessa sagoma, anche mentre il ponte si allunga`() {
+    show(Step.Split)
+    val from = journey.guide.pieces[1].frame.center; val field = GlassFieldPlan()
+    for (i in 0..30) {
+      ui { journey.current.guide.hold(1, from + Offset(100f, -60f) * (i / 30f)) }; frame()
+      physicsFieldPlan(journey.guide.physics.ensurePlan(), 1f, field)
+      journey.input.stones.forEachIndexed { n, s -> assertEquals("raccordo del pezzo $n, passo $i", field.blend[n], s.blend, .1f) }
+    }
+  }
+
+  @Test fun `il disegno del passo 5 resta nella sua sabbia, non in quella che arriva`() {
+    val world = SandWorld(1f); val size = IntSize(360, 780)
+    runBlocking { for (s in listOf(Step.Split, Step.Draw, Step.Throw)) world.prepare(s, size) }
+    val drawn = Bitmap.createBitmap(360, 780, Bitmap.Config.ARGB_8888).also { b ->
+      b.eraseColor(android.graphics.Color.BLACK); android.graphics.Canvas(b).drawRect(60f, 300f, 300f, 340f, android.graphics.Paint().apply { color = android.graphics.Color.WHITE })
+    }.asImageBitmap()
+    fun picture(to: Step, front: Front?, line: ImageBitmap?) = Banco.picture(360, 780) { with(world) { draw(Step.Draw, to, front, SabbiaNuda(trace = line)) } }
+    // Quanti pixel cambiano, attorno al centro del fronte, se il disegno c'e' o non c'e'.
+    fun touched(to: Step, front: Front?): Int {
+      val a = picture(to, front, null); val b = picture(to, front, drawn); var n = 0
+      for (y in 290 until 350) for (x in 130 until 230) { val p = a.getPixel(x, y); val q = b.getPixel(x, y); if ((0..16 step 8).any { abs((p shr it and 255) - (q shr it and 255)) > 6 }) n++ }
+      return n
+    }
+    assertTrue("nella sua sabbia il disegno si deve vedere", touched(Step.Draw, null) > 3000)
+    val half = Front(Offset(180f, 320f), .5f)
+    assertEquals("nel rosso del passo 6", 0, touched(Step.Throw, half)); assertEquals("tornando al turchese del passo 4", 0, touched(Step.Split, half))
   }
 
   @Test fun `la finestra cambia misura e il vetro e' gia' al suo posto`() {

@@ -205,10 +205,14 @@ consegna con nove passi segnaposto: il percorso si fa già tutto, avanti e indie
 - `done()` si può chiamare più volte e non torna indietro.
 - Vetro e sabbia ricevono la geometria in un posto solo (`GuideState.publish`), quindi non possono sfasarsi. Il luogo dentro un pezzo si
   calcola in `input.showPlaces { … }`, che gira in fase di disegno; il sole prende la luce dal primo pezzo da solo.
+- `Stone.blend` è il raccordo che l'engine dà a **quel** pezzo, non il raggio del ponte: mentre il ponte si allunga cresce, e con un numero fisso il
+  vetro coprirebbe sabbia che si crede fuori (strisce spezzate). La legge è in `K/guide/Bridges.kt`, confrontata con l'engine numero per numero; la usa
+  anche il passo 4 per sapere quando il ponte si rompe.
 - Tutte le misure di `WorldInput` sono **pixel della finestra**. Nella fine si scrive `input.scroll` e basta: sabbia e vetro si spostano insieme.
   Si scrive da `rememberScrollableState`, non da un effetto che osserva uno stato. Torna a zero da solo a passaggio finito.
 - `trace` va da nero (sabbia intatta) a bianco (fondo), a **un pixel per dp**. Chi la disegna aggiunge **solo l'ultimo tratto** alla stessa
-  immagine e la riassegna: rifarla intera, o farla più fitta, costa a ogni fotogramma senza che si veda.
+  immagine e la riassegna: rifarla intera, o farla più fitta, costa a ogni fotogramma senza che si veda. Lo legge solo la sabbia del passo 5
+  (`SandLook.drawable`): nei passaggi verso il 4 e il 6 resta sotto il fronte, e non si cancella prima.
 - **Un vetro non lascia vedere il vetro che ha sotto.** Ridisegna da sé la sabbia, e `intensity` a zero è sabbia nuda, non trasparenza. Il comando
   sta quindi tutto dentro il luogo, lontano dal bordo del vetro-guida. Per questo, fra goccia e targa (2>3 e 3>4), la targa svanisce con una
   trasparenza vera (`Modifier.fading`): per circa un terzo di secondo i vetri sono due.

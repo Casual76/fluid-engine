@@ -49,7 +49,7 @@ interface WorldInput {
   val scroll: Float                         // pixel: di quanto e' scorsa la fine. La sabbia della fine sale con lei
 }
 
-/** Un vetro posato sulla sabbia. [blend] e' il raggio del ponte col pezzo prima, [presence] va da 0 (non c'e') a 1. */
+/** Un vetro posato sulla sabbia. [blend] e' il raccordo coi pezzi prima di lui, lo stesso del vetro, [presence] va da 0 (non c'e') a 1. */
 @Immutable
 data class Stone(val center: Offset, val size: Size, val corner: Float, val blend: Float = 0f, val presence: Float = 1f)
 

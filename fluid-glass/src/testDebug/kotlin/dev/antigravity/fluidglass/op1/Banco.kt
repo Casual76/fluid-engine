@@ -12,8 +12,11 @@ import android.os.Looper
 import android.view.PixelCopy
 import android.view.Window
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.test.MainTestClock
@@ -24,6 +27,10 @@ import dev.antigravity.fluidengine.ui.glass.backdrop.RuntimeShader
 import dev.antigravity.fluidengine.ui.glass.backdrop.SharedRuntimeShaders
 import dev.antigravity.fluidengine.ui.glass.field.FluidGlassProbeDiagnostics
 import dev.antigravity.fluidengine.ui.glass.field.GlassShaderSources
+import dev.antigravity.fluidglass.contract.PlaceFrame
+import dev.antigravity.fluidglass.contract.Ripple
+import dev.antigravity.fluidglass.contract.Stone
+import dev.antigravity.fluidglass.contract.WorldInput
 import java.io.File
 import java.time.Duration
 import org.robolectric.Shadows.shadowOf
@@ -67,22 +74,36 @@ internal class VetroSulPc : AutoCloseable {
   }
 }
 
-/** La miniatura della sonda in RGBA, resa come la rende il lettore della finestra. */
-private fun thumbnail(layer: GraphicsLayer): ByteArray? {
-  val side = 64; val node = RenderNode("sonda").apply { setPosition(0, 0, side, side) }; val canvas = node.beginRecording()
+/** Un disegno solo, come lo farebbe la scheda grafica, senza finestra. */
+private fun render(width: Int, height: Int, draw: DrawScope.() -> Unit): Bitmap? {
+  val node = RenderNode("prova").apply { setPosition(0, 0, width, height) }; val canvas = node.beginRecording()
   try {
-    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(canvas), Size(side.toFloat(), side.toFloat())) { drawLayer(layer) }
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(canvas), Size(width.toFloat(), height.toFloat())) { draw() }
   } finally { node.endRecording() }
   val render = HardwareRenderer::class.java.getDeclaredMethod("createHardwareBitmap", RenderNode::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-  val bitmap = (render.invoke(null, node, side, side) as? Bitmap)?.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+  return (render.invoke(null, node, width, height) as? Bitmap)?.copy(Bitmap.Config.ARGB_8888, false)
+}
+
+/** La miniatura della sonda in RGBA, resa come la rende il lettore della finestra. */
+private fun thumbnail(layer: GraphicsLayer): ByteArray? {
+  val side = 64; val bitmap = render(side, side) { drawLayer(layer) } ?: return null
   val pixels = IntArray(side * side); bitmap.getPixels(pixels, 0, side, 0, 0, side, side)
   return ByteArray(side * side * 4).also { o ->
     pixels.forEachIndexed { i, c -> o[i * 4] = (c shr 16).toByte(); o[i * 4 + 1] = (c shr 8).toByte(); o[i * 4 + 2] = c.toByte(); o[i * 4 + 3] = (c ushr 24).toByte() }
   }
 }
 
+/** Quello che la sabbia legge, senza vetro sopra: solo l'ora e il disegno. */
+internal class SabbiaNuda(override val hour: Float = 7.5f, override val trace: ImageBitmap? = null) : WorldInput {
+  override val stones = emptyList<Stone>(); override val light: Offset? = null; override val ripples = emptyList<Ripple>()
+  override val place: PlaceFrame? = null; override val scroll = 0f
+}
+
 internal object Banco {
   val out = File(System.getProperty("fg4.out") ?: "build/op1")
+
+  /** Il mondo e basta, senza finestra. Due volte, come [shot]. */
+  fun picture(width: Int, height: Int, draw: DrawScope.() -> Unit): Bitmap { render(width, height, draw)?.recycle(); return checkNotNull(render(width, height, draw)) }
 
   /** Un fotogramma dell'orologio di prova, e quello che i fili accanto hanno finito nel frattempo. */
   fun frame(clock: MainTestClock) {

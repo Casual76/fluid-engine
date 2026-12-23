@@ -1,6 +1,6 @@
 package dev.antigravity.fluidglass
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -29,7 +29,6 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -232,7 +231,7 @@ private fun Modifier.deaf(): Modifier = pointerInput(Unit) { awaitPointerEventSc
 /** Le icone delle barre di sistema seguono la sabbia che hanno sotto, quando il fronte ci e' passato. */
 @Composable
 private fun SystemBars(journey: Journey) {
-  val view = LocalView.current; val activity = LocalContext.current as? Activity ?: return
+  val view = LocalView.current; val activity = LocalActivity.current ?: return
   val ink by remember(journey) {
     derivedStateOf {
       val p = journey.passage; val slot = if (p != null && p.time < BarsTurnAt) journey.slots.first { it.step == p.from } else journey.slots.firstOrNull { it.step == p?.to } ?: journey.current

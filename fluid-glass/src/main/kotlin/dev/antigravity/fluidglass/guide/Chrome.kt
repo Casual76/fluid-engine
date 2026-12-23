@@ -31,7 +31,7 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -145,10 +145,10 @@ private fun Phrase(slot: Slot, line: PhraseLine, light: Boolean, places: ChromeP
 
 @Composable
 private fun PhraseLines(line: PhraseLine, slot: Slot, places: ChromePlaces, ink: () -> Color, modifier: Modifier, alpha: () -> Float) {
-  val stage = slot.stage; val context = LocalContext.current
+  val stage = slot.stage; val resources = LocalResources.current
   val size = remember(stage, line.size) { phraseSize(stage, line.size) }
   val style = remember(size) { TextStyle(fontFamily = Gabarito, fontWeight = FontWeight.ExtraBold, fontSize = size, letterSpacing = (-.028f).em, lineHeight = 1f.em, lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)) }
-  val paint = remember(context) { Paint().apply { typeface = context.resources.getFont(R.font.gabarito_extrabold); textSize = 1000f } }
+  val paint = remember(resources) { Paint().apply { typeface = resources.getFont(R.font.gabarito_extrabold); textSize = 1000f } }
   val rows = line.text.split('\n')
   Layout(
     content = { rows.forEach { BasicText(it, style = style, color = { ink() }) } },

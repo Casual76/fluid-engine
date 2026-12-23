@@ -57,40 +57,42 @@ class FotoTest {
         CompositionLocalProvider(LocalFluidReduceTransparency provides solid) { JourneyApp(remember { JourneyPrefs(context) }, world, RegiaStart(step), watch = { journey = it }) }
       }
     }
-    settle()
+    settle(step)
   }
 
   private fun frame() = Banco.frame(compose.mainClock)
-  private fun settle() {
+  private fun settle(at: Step) {
     val stop = System.nanoTime() + 60_000_000_000L
-    do { frame(); Thread.sleep(2); check(System.nanoTime() < stop) { "non si ferma" } } while (!::journey.isInitialized || journey.toPrepare != null || journey.passage != null || !journey.guide.isResting)
+    do { frame(); Thread.sleep(2); check(System.nanoTime() < stop) { "non si ferma" } } while (!::journey.isInitialized || journey.step != at || journey.toPrepare != null || journey.passage != null || !journey.guide.isResting)
     repeat(30) { frame() }
   }
   private fun shot(name: String) = Banco.look(compose.activity.window, compose.mainClock).let { Banco.save(it, name); it.recycle() }
+
+  private fun click(name: Int) = compose.onNodeWithContentDescription(compose.activity.getString(name)).performSemanticsAction(SemanticsActions.OnClick)
 
   /** I passi fermi e, per quelli in [strips], sette fotogrammi del passaggio che ci arriva. */
   private fun all(folder: String, strips: Set<Step> = emptySet()) {
     show(Step.Drop); shot("$folder/1-drop.png")
     for (to in Step.entries.drop(1)) {
-      compose.runOnUiThread { journey.go(to, null, seamless = false) }
+      // Nel comando si entra solo da un luogo scelto.
+      if (to == Step.Collect) click(R.string.place_crater) else compose.runOnUiThread { journey.go(to, null, seamless = false) }
       if (to in strips) {
         val frames = ArrayList<Bitmap>()
         repeat(56) { i -> frame(); if (i % 8 == 0) frames += Banco.shot(compose.activity.window) }
         Banco.strip(frames, "$folder/passaggio-${to.ordinal}-${to.number}.png"); frames.forEach { it.recycle() }
       }
-      settle(); shot("$folder/${to.number}-${to.key}.png")
+      settle(to); shot("$folder/${to.number}-${to.key}.png")
       // Due passi si guardano anche a gesto fatto: la targa all'ombra e il comando raccolto.
-      if (to == Step.Collect) { compose.runOnUiThread { journey.next() }; settle(); shot("$folder/8-collect-raccolto.png") }
+      if (to == Step.Collect) { compose.runOnUiThread { journey.next() }; settle(to); shot("$folder/8-collect-raccolto.png") }
       if (to == Step.Shade && strips.isNotEmpty()) {
-        compose.onNodeWithContentDescription(compose.activity.getString(R.string.action_shade)).performSemanticsAction(SemanticsActions.OnClick)
-        settle(); shot("$folder/3-shade-ombra.png")
+        click(R.string.action_shade); settle(to); shot("$folder/3-shade-ombra.png")
       }
     }
   }
 
   // Ogni fotografia costa qualche secondo (la sabbia la disegna il processore): una prova per finestra, da lanciare a gruppi.
   @Test @Config(qualifiers = "it-w360dp-h780dp-port-mdpi") fun telefono() = all("telefono", Step.entries.toSet())
-  @Test @Config(qualifiers = "it-w1205dp-h753dp-land-mdpi") fun tabletSdraiato() = all("tablet-sdraiato", setOf(Step.Sun, Step.Split))
+  @Test @Config(qualifiers = "it-w1205dp-h753dp-land-mdpi") fun tabletSdraiato() = all("tablet-sdraiato", setOf(Step.Sun))
   @Test @Config(qualifiers = "it-w753dp-h1205dp-port-mdpi") fun tabletInPiedi() = all("tablet-in-piedi")
   @Test @Config(qualifiers = "en-w360dp-h780dp-port-mdpi", fontScale = 2f) fun testoGrande() = all("testo-200-inglese")
   @Test @Config(qualifiers = "it-w360dp-h390dp-mdpi") fun mezzoTelefono() = all("mezzo-telefono")

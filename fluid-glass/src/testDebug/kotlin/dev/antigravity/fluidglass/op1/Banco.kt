@@ -107,7 +107,9 @@ internal object Banco {
 
   /** La fotografia buona: la finestra disegnata qualche volta, col tempo che passa in mezzo, finche' i vetri hanno scelto da che parte stare. */
   fun look(window: Window, clock: MainTestClock): Bitmap {
-    repeat(2) { draw(window).recycle(); repeat(20) { frame(clock) } }
+    // Un tablet costa il triplo: una volta sola, con piu' tempo in mezzo.
+    val wakes = if (window.decorView.width * window.decorView.height > 500_000) 1 else 2
+    repeat(wakes) { draw(window).recycle(); repeat(40 / wakes) { frame(clock) } }
     return shot(window)
   }
 

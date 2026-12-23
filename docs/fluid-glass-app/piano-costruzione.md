@@ -216,6 +216,9 @@ consegna con nove passi segnaposto: il percorso si fa già tutto, avanti e indie
 - **Un vetro non lascia vedere il vetro che ha sotto.** Ridisegna da sé la sabbia, e `intensity` a zero è sabbia nuda, non trasparenza. Il comando
   sta quindi tutto dentro il luogo, lontano dal bordo del vetro-guida. Per questo, fra goccia e targa (2>3 e 3>4), la targa svanisce con una
   trasparenza vera (`Modifier.fading`): per circa un terzo di secondo i vetri sono due.
+- **Prima di Android 13** l'engine non ha la lente e non legge lo sfondo, e sotto Android 12 al posto del vetro mette una tinta quasi piena. La goccia
+  limpida la disegna quindi il guscio (velo leggero e un filo, senza ponti), e da che parte sta la targa del passo 3 lo dice la duna:
+  `guide.isOnDark` e `LocalContentColor` in `OnGlass` valgono lo stesso. Chi mette un vetro suo (il comando, la fine) guardi com'è su Android 9 e 12.
 - Il tasto Indietro in alto e il gesto di Android fanno la stessa strada. Una scena con qualcosa di aperto (il luogo del passo 7) mette un
   `FluidBackHandler` nel suo `Content`, e viene prima del guscio.
 

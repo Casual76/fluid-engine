@@ -10,8 +10,12 @@ import dev.antigravity.fluidglass.contract.GuideSpring
 import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.steps.sceneOf
+import dev.antigravity.fluidglass.world.SandPalette
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -131,6 +135,19 @@ class GuideMotionTest {
     assertEquals(1f, m.plateShare, .001f)
     m.go(GuidePose(pose(Step.Drop, phone).pieces, GuideMaterial.Letters, 0.dp)); m.run(2f)
     assertEquals(GuideMaterial.Letters, m.lens)
+  }
+
+  @Test fun `prima di Android 13 una scritta grande o un'icona sulla goccia si legge su ogni sabbia, a ogni ora`() {
+    fun light(c: List<Float>) = .2126f * c[0] + .7152f * c[1] + .0722f * c[2]
+    for (step in Step.entries) for (i in 0..96) {
+      val hour = i / 4f; val sand = SandPalette.look(step, hour).colors.take(3)
+      // Il velo si mescola coi colori come li ha lo schermo, non con la luce.
+      val drop = light(sand.map { ((it.coerceIn(0f, 1f).pow(1 / 2.2f)) * (1f - DropVeil) + DropVeil).pow(2.2f) })
+      val ink = if (SandInk.of(step, hour).phrase) 1f else light(listOf(DarkInk.red, DarkInk.green, DarkInk.blue).map { it.pow(2.2f) })
+      // Nella duna sulla targa le scritte vanno coi colori della targa.
+      val contrast = (max(drop, ink) + .05f) / (min(drop, ink) + .05f)
+      if (step != Step.Shade) assertTrue("$step alle $hour: $contrast", contrast >= 3f)
+    }
   }
 
   @Test fun `una velocita' qualunque resta dentro la finestra o ci torna`() {

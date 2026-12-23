@@ -58,7 +58,11 @@ internal class GuideState(val physics: FluidPhysicsState, val clearInk: FluidPhy
   /** Il lettore dello sfondo di un vetro di [material]: di quel colore sono le scritte che ci stanno sopra. */
   fun inkOf(material: GuideMaterial): FluidPhysicsInk = if (material.clear) clearInk else plateInk
   private var toPlate by mutableStateOf(false)
-  override val isOnDark: Boolean get() = (if (toPlate) plateInk else clearInk).isOnDark
+  /** Prima di Android 13, se la targa sta nel viola della duna. */
+  var isShaded: Boolean by mutableStateOf(false); private set
+  override val isOnDark: Boolean get() = isOnDark(if (toPlate) GuideMaterial.Plate else GuideMaterial.Drop)
+  /** Da che parte sta un vetro di [material]. Prima di Android 13 l'engine non legge lo sfondo e starebbe sempre col tema: la targa guarda la duna. */
+  fun isOnDark(material: GuideMaterial): Boolean = if (RealGlass || material.clear) inkOf(material).isOnDark else isShaded
 
   /** La finestra nuova, col vetro gia' al suo posto: girare il tablet non e' un viaggio. */
   fun place(stage: Stage, pose: GuidePose) { goal++; motion.stage = stage; motion.snap(pose); publish(); wake() }
@@ -110,6 +114,7 @@ internal class GuideState(val physics: FluidPhysicsState, val clearInk: FluidPhy
       strength = 1f - smooth(wide * .75f, wide + 110f * motion.stage.unit, first)
     }
     plateShare = motion.plateShare; lens = motion.lens
+    if (motion.toPlate && now.isNotEmpty()) isShaded = motion.stage.isShade(now.first().frame.center)
     toPlate = motion.toPlate; needsPlate = motion.toPlate || motion.plateShare > PlateGone; needsClear = motion.plateShare < PlateFull
     isResting = !motion.isMoving
   }

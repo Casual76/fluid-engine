@@ -71,7 +71,7 @@ interface GuideGlass {
   val pieces: List<FluidForm.Slab>
   /** Falso finche' qualcosa si muove o e' in mano. Si puo' leggere componendo. */
   val isResting: Boolean
-  /** Da che parte sta il vetro adesso: vero se quello che ci si scrive sopra e' chiaro. Lo decide l'engine, una volta per giro. */
+  /** Da che parte sta il vetro adesso: vero se quello che ci si scrive sopra e' chiaro. Lo decide l'engine, una volta per giro; prima di Android 13 lo dice la duna del passo 3. */
   val isOnDark: Boolean
 
   /** Sotto il dito: il pezzo e' li' subito. Resta in mano finche' non si chiama [steer] o [settle]. */

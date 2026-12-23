@@ -56,9 +56,10 @@ Per finire, dieci minuti con Alessio: si apre dall'icona, cursore «Pagina a sin
 
 - **`gpu_*` non e' il lavoro della scheda grafica.** E' `GPU_DURATION`, che comprende l'attesa di un fotogramma fermo in coda: puo' valere un
   periodo intero (8,3 ms) e restare per secondi. Il 22/12 la stessa scena ha dato 9,6 e 15,4 ms in due giri. Non si confronta con i 4 ms.
-- **Il lavoro vero** e' la colonna `lavoro_ms` di `sabbia-<ora>-carico.csv`, solo dove `vale` dice «si». La' la scheda deve stare alla velocita'
-  massima (719 MHz sul Tab S9, 1200 sull'S25): si controlla con le colonne `inizio_1`, `fine_1`, `inizio_2`, `fine_2`, che sono secondi dal 1970, lo stesso orologio di
-  `EPOCHREALTIME`.
+- **Il lavoro vero** si legge con `python strumenti/leggi_misure.py carico <...-carico.csv> <...-velocita.txt> 719`, che da' un fondo e un tetto. La colonna
+  `lavoro_ms` non si usa: da' per scontata la velocita' massima, che sotto carico la scheda non tiene.
+- **Prima di ogni giro:** trasmissione dello schermo spenta e ricontrollata a meta' e alla fine, `stato_prima` a 0 e `margine_prima` sotto 0,45. La prova di
+  carico scalda: il 23/12 in quattro minuti e mezzo ha portato lo stato termico a 2.
 - **La fluidita'** e' la colonna `saltati`: fotogrammi persi davvero.
 - `python strumenti/leggi_misure.py <csv> <velocita> 719` da' un tetto del lavoro anche alle corse normali.
 - `avvio_massimo` e' il fotogramma piu' lungo del primo mezzo secondo: se supera 16 ms qualcosa si e' compilato in vista.
@@ -81,7 +82,7 @@ tolto i fotogrammi persi. Il tablet si misura sdraiato e il telefono in piedi: l
 | `tre quarti`: tutte le scene | venti | 2 min e 40 |
 | `tre quarti e goccia`: come `piena`, col vetro vero sopra | otto | 1 min |
 
-**Va bene se**, a tre quarti sul tablet e a risoluzione piena sul telefono: `lavoro_ms` sotto 4 in ogni scena e sotto 5 nei fronti, zero `saltati` in entrata e raccolta anche con la goccia.
+**Va bene se**, a tre quarti sul tablet e a risoluzione piena sul telefono: il tetto sta sotto 4 in ogni scena e sotto 5 nei fronti, zero `saltati` in entrata e raccolta anche con la goccia.
 
 ## Alla fine
 

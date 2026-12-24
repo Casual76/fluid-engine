@@ -74,7 +74,9 @@ class ScenaTest {
   private var fontScale by mutableStateOf(1f)
   private var settings by mutableStateOf(EngineSettings())
   private val taps = ArrayList<FluidHapticEvent>()
-  private val waves = LinkedHashSet<Offset>()
+  /** Le onde nate, ognuna col suo punto e il suo istante: un lancio dritto urta due volte nello stesso identico punto. */
+  private class Wave(val center: Offset, val born: Float)
+  private val waves = ArrayList<Wave>()
   private var draws = 0
 
   private val haptics = object : FluidHaptics {
@@ -111,7 +113,12 @@ class ScenaTest {
 
   private fun frame() {
     Banco.frame(compose.mainClock)
-    if (::journey.isInitialized) { waves += journey.input.ripples.map { it.center }; inside() }
+    if (::journey.isInitialized) {
+      val now = compose.mainClock.currentTime / 1000f
+      // Fra una nascita e l'altra nello stesso punto passa almeno un giro di finestra; l'eta' e l'orologio di prova scartano di un fotogramma.
+      for (r in journey.input.ripples) if (waves.none { it.center == r.center && kotlin.math.abs(it.born - (now - r.age)) < .05f }) waves += Wave(r.center, now - r.age)
+      inside()
+    }
   }
   private fun frames(n: Int) = repeat(n) { frame() }
   private fun rest(limit: Int = 900) {
@@ -164,7 +171,8 @@ class ScenaTest {
     assertEquals("un colpo per urto", waves.size, taps.size)
     assertTrue("e sono tutti Tap: $taps", taps.all { it == FluidHapticEvent.Tap })
     val free = journey.stage.free(Step.Throw)
-    assertTrue("le onde stanno sui bordi: $waves in $free", waves.all { it.x < free.left + 1f || it.x > free.right - 1f || it.y < free.top + 1f || it.y > free.bottom - 1f })
+    val points = waves.map { it.center }
+    assertTrue("le onde stanno sui bordi: $points in $free", points.all { it.x < free.left + 1f || it.x > free.right - 1f || it.y < free.top + 1f || it.y > free.bottom - 1f })
   }
 
   @Test fun `un dito che posa piano non lancia e non accende avanti`() {
@@ -185,7 +193,7 @@ class ScenaTest {
     compose.onRoot().performTouchInput { down(at + Offset(30f, 0f)); up() }; settled()
     assertFalse(journey.current.isDone); assertTrue(taps.isEmpty()); assertTrue(waves.isEmpty())
     compose.onRoot().performTouchInput { down(Offset(40f, 200f)); up() }; frame()
-    assertEquals(1, waves.size); assertEquals(Offset(40f, 200f), waves.first())
+    assertEquals(1, waves.size); assertEquals(Offset(40f, 200f), waves.first().center)
   }
 
   @Test fun `dieci lanci di fila, in tutte le direzioni, e la goccia non esce mai`() {

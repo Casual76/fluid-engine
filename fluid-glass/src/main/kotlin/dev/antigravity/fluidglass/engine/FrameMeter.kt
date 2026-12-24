@@ -33,7 +33,8 @@ internal fun summarize(samples: List<FrameSample>, refreshHz: Float): FrameRepor
   fun at(share: Float) = sorted[(ceil(sorted.size * share).toInt() - 1).coerceIn(0, sorted.lastIndex)]
   val deadlines = samples.mapNotNull { it.deadlineNanos }.filter { it > 0 }.map { it / 1e6f }.sorted()
   val deadline = deadlines.getOrNull(deadlines.size / 2) ?: period
-  val late = samples.count { s -> s.totalNanos / 1e6f > (s.deadlineNanos?.takeIf { it > 0 }?.let { it / 1e6f } ?: period) }
+  // La regola di Android: la scadenza e' rispettata solo se la durata totale le resta sotto (documentazione di FrameMetrics.DEADLINE).
+  val late = samples.count { s -> s.totalNanos / 1e6f >= (s.deadlineNanos?.takeIf { it > 0 }?.let { it / 1e6f } ?: period) }
   return FrameReport(ms, at(.5f), at(.95f), late, deadline, Math.round(refreshHz))
 }
 

@@ -365,7 +365,7 @@ private fun FrameChart(stage: Stage, report: FrameReport) {
     val step = size.width / max(bars.size, 24)
     bars.forEachIndexed { i, v ->
       val h = (size.height * (v / top).coerceIn(0f, 1f)).coerceAtLeast(2f)
-      drawRoundRect(if (v > report.deadline) late else ink, Offset(i * step, size.height - h), Size(step * .62f, h), CornerRadius(step * .3f))
+      drawRoundRect(if (v >= report.deadline) late else ink, Offset(i * step, size.height - h), Size(step * .62f, h), CornerRadius(step * .3f))
     }
     val y = size.height - size.height * (report.deadline / top)
     drawLine(ink.copy(alpha = .5f), Offset(0f, y), Offset(size.width, y), 1.2f * density, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f * density, 5f * density)))

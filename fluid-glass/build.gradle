@@ -102,8 +102,8 @@ android {
         test.maxHeapSize = '2g'
         // Un processo per classe: Compose ha un orologio solo per processo, e una classe che lancia un'Activity vera vuole il suo.
         test.forkEvery = 1
-        // Una prova che resta in attesa per sempre non deve tenere occupata la coda delle build.
-        test.timeout = java.time.Duration.ofMinutes(25)
+        // Una prova che resta in attesa per sempre non deve tenere occupata la coda delle build. Vale per tutto il lancio, non per ogni classe.
+        test.timeout = java.time.Duration.ofHours(2)
         // Dove finiscono le fotografie delle prove: `-Pfg4Out=<cartella>`. Senza, in build/.
         def out = project.findProperty('fg4Out')
         if (out) test.systemProperty 'fg4.out', out

@@ -27,6 +27,8 @@ import dev.antigravity.fluidglass.guide.Journey
 import dev.antigravity.fluidglass.prefs.JourneyPrefs
 import dev.antigravity.fluidglass.world.SandWorld
 import org.junit.After
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Le fotografie della consegna: i nove passi e le strisce dei passaggi, con sabbia e vetro veri. Non dicono di si' o di no: si guardano.
- * Finiscono nella cartella della proprieta' `fg4.out`.
+ * Finiscono nella cartella data con `-Pfg4Out=<cartella>`. Senza, si saltano: tutte insieme costano piu' di venti minuti.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -48,6 +50,7 @@ class FotoTest {
   private var settings = EngineSettings()
   private var solid = false
 
+  @Before fun asked() = assumeTrue("foto non chieste", System.getProperty("fg4.out") != null)
   @After fun stop() { glass?.close(); FluidGlassDiagnostics.resetForTesting() }
 
   private fun show(step: Step) {

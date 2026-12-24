@@ -3,12 +3,18 @@
 package dev.antigravity.fluidglass.so3
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -23,9 +29,11 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidReduceTransparency
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import dev.antigravity.fluidglass.JourneyApp
 import dev.antigravity.fluidglass.aspetto.AspettoSheet
@@ -53,6 +61,10 @@ internal class Fine<R : TestRule>(private val compose: AndroidComposeTestRule<R,
   var settings by mutableStateOf(EngineSettings())
   var fontScale by mutableStateOf<Float?>(null)
   var rtl by mutableStateOf(false)
+  /** La finestra, quando non e' quella dello schermo di prova; si puo' cambiare a percorso aperto. */
+  var size by mutableStateOf<DpSize?>(null)
+  /** «Riduci trasparenza». */
+  var solid = false
   /** La sabbia: di serie una finta che non disegna, per chi prova i comportamenti. */
   var world: (@Composable () -> World)? = null
   var frames: List<FrameSample> = emptyList()
@@ -70,15 +82,18 @@ internal class Fine<R : TestRule>(private val compose: AndroidComposeTestRule<R,
       val base = LocalDensity.current
       val density = remember(fontScale, base) { fontScale?.let { Density(base.density, it) } ?: base }
       val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-      CompositionLocalProvider(LocalDensity provides density, LocalLayoutDirection provides direction) {
+      CompositionLocalProvider(LocalDensity provides density, LocalLayoutDirection provides direction, LocalFluidReduceTransparency provides solid) {
         FluidTheme(settings, systemBars = false) {
           val context = LocalContext.current
           val sand = world?.invoke() ?: Still
-          JourneyApp(
-            remember { JourneyPrefs(context) }, sand, RegiaStart(step, place = place, hour = hour),
-            scenes = { if (it == Step.Engine) EngineScene { source } else sceneOf(it) }, watch = { journey = it },
-            sheet = { open, close -> AspettoSheet(open, close, settings) { settings = it } },
-          )
+          // In alto a sinistra: una finestra piu' grande dello schermo di prova, se no, starebbe in mezzo.
+          Box(size?.let { Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(it) } ?: Modifier.fillMaxSize()) {
+            JourneyApp(
+              remember { JourneyPrefs(context) }, sand, RegiaStart(step, place = place, hour = hour),
+              scenes = { if (it == Step.Engine) EngineScene { source } else sceneOf(it) }, watch = { journey = it },
+              sheet = { open, close -> AspettoSheet(open, close, settings) { settings = it } },
+            )
+          }
         }
       }
     }

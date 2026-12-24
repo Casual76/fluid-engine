@@ -130,6 +130,8 @@ class FotoFineTest {
     show()
     shoot(listOf(7f))
     whole("testo-200-inglese/fine-intera.png")
+    fine.scrollTo(0f); fine.click("List", exact = true); fine.click("Controls,"); whole("testo-200-inglese/elenco.png")
+    fine.click("Appearance, licenses and updates"); fine.await("sheet") { fine.has("Light") }; fine.frames(60); save("testo-200-inglese/aspetto.png")
   }
 
   @Test @Config(sdk = [32], qualifiers = "it-w360dp-h780dp-port-xhdpi") fun android12() {
@@ -137,6 +139,19 @@ class FotoFineTest {
     shoot(listOf(7f, 12f))
     whole("android-12/fine-intera.png")
   }
+
+  @Test @Config(sdk = [28], qualifiers = "it-w360dp-h780dp-port-mdpi") fun android9() { show(); save("android-9/fine.png") }
+
+  @Test @Config(qualifiers = "it-w360dp-h780dp-port-mdpi") fun contrastoAlto() {
+    fine.settings = EngineSettings(highContrast = true); show(); save("contrasto-alto/fine.png"); whole("contrasto-alto/fine-intera.png")
+  }
+
+  @Test @Config(qualifiers = "it-w360dp-h780dp-port-mdpi") fun menoTrasparenza() {
+    fine.solid = true; show(); save("riduci-trasparenza/fine.png"); whole("riduci-trasparenza/fine-intera.png")
+  }
+
+  /** Mezzo telefono in alto: la finestra piu' stretta per cui la fine deve reggere. */
+  @Test @Config(qualifiers = "it-w360dp-h390dp-mdpi") fun mezzoTelefono() { show(); save("mezzo-telefono/fine.png"); whole("mezzo-telefono/fine-intera.png") }
 
   /** Dal passo 8 alla fine: la goccia diventa la scheda, il comando ci si posa sopra. */
   @Test @Config(qualifiers = "it-w360dp-h780dp-port-xhdpi") fun passaggioDalPasso8() {

@@ -24,9 +24,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -78,7 +81,7 @@ import kotlinx.coroutines.channels.Channel
  */
 internal class SunScene : StepScene {
   override val step = Step.Sun
-  /** Solo per le prove del contrasto: spento, il sole sul vetro non si disegna. */
+  /** Solo per le prove del contrasto: spento, del sole sul vetro si disegna solo il contorno, che e' il suo fondo. */
   var icon by mutableStateOf(true)
 
   private val sun = SunTrack(Morning)
@@ -119,7 +122,7 @@ internal class SunScene : StepScene {
     LaunchedEffect(stage.size) { sun.forgetOffset() }
     Box(Modifier.fillMaxSize().pointerInput(stage) { drags(scope) })
     Slider(scope)
-    if (icon) SunMark(reduced)
+    SunMark(reduced)
   }
 
   // --- il tempo
@@ -255,6 +258,9 @@ internal class SunScene : StepScene {
    * Non passa da `OnGlass`: la goccia limpida non ha un corpo suo, sotto il simbolo si vede la sabbia. L'engine tiene l'inchiostro di prima finche'
    * lo sfondo non passa la sua seconda soglia (alle 7 il sole era bianco sul corallo chiaro, 1,7:1) e nel giro lo fa svanire. Qui il colore e'
    * quello che la sabbia da' alle scritte, come la frase e il numero: chiaro sulla sabbia scura, scuro su quella chiara.
+   *
+   * Sotto la goccia passa sempre il filo della pista, che certe ore e' chiarissimo su sabbia scura (5:30) o scuro su sabbia chiara (18:24):
+   * nessun inchiostro da solo ci arriva a 3:1. Un contorno sottile del colore opposto lo stacca dal filo, e altrove non si nota.
    */
   @Composable
   private fun StepScope.SunMark(reduced: Boolean) {
@@ -275,13 +281,19 @@ internal class SunScene : StepScene {
     Box(Modifier.onPiece(0).arriving(), Alignment.Center) {
       Spacer(
         Modifier.size(side).drawBehind {
-          val t = turn.value
-          val ink = ColorFilter.tint(lerp(DarkInk, LightInk, tone.value.coerceIn(0f, 1f)))
-          if (t < 1f) rotate(t * 90f) { scale(1f - .4f * t) { with(sunny) { draw(size, (1f - t).coerceIn(0f, 1f), ink) } } }
-          if (t > 0f) rotate((t - 1f) * 90f) { scale(.6f + .4f * t) { with(moon) { draw(size, t.coerceIn(0f, 1f), ink) } } }
+          val t = turn.value; val k = tone.value.coerceIn(0f, 1f); val wide = stage.px(HaloWidth)
+          val halo = ColorFilter.tint(lerp(LightInk, DarkInk, k))
+          for (i in HaloAt.indices step 2) translate(HaloAt[i] * wide, HaloAt[i + 1] * wide) { mark(sunny, moon, t, halo, HaloAlpha) }
+          if (icon) mark(sunny, moon, t, ColorFilter.tint(lerp(DarkInk, LightInk, k)), 1f)
         },
       )
     }
+  }
+
+  /** Il sole che diventa luna: [t] da 0 a 1. */
+  private fun DrawScope.mark(sunny: Painter, moon: Painter, t: Float, filter: ColorFilter, strength: Float) {
+    if (t < 1f) rotate(t * 90f) { scale(1f - .4f * t) { with(sunny) { draw(size, strength * (1f - t).coerceIn(0f, 1f), filter) } } }
+    if (t > 0f) rotate((t - 1f) * 90f) { scale(.6f + .4f * t) { with(moon) { draw(size, strength * t.coerceIn(0f, 1f), filter) } } }
   }
 
   // --- l'invito
@@ -296,6 +308,10 @@ internal class SunScene : StepScene {
   internal companion object {
     /** A quali minuti del giorno la sabbia e' scura, e il simbolo chiaro: contati una volta, non a ogni fotogramma. */
     private val LightByMinute by lazy { BooleanArray(24 * 60) { SandInk.of(Step.Sun, it / 60f).phrase } }
+    /** Il contorno del simbolo: largo un punto e mezzo, fatto di otto copie spostate, ognuna leggera. */
+    private const val HaloWidth = 1.5f
+    private const val HaloAlpha = .22f
+    private val HaloAt = floatArrayOf(1f, 0f, .707f, .707f, 0f, 1f, -.707f, .707f, -1f, 0f, -.707f, -.707f, 0f, -1f, .707f, -.707f)
     /** Si parte dalle 7 e 30, sul corallo: cosi' il passo 3 arriva con un colore diverso. */
     const val Morning = 7.5f
     /** Dopo quattro ore di strada il gesto e' riuscito. */

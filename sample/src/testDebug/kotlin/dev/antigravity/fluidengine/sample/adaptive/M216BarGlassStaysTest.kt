@@ -296,9 +296,18 @@ class M216BarGlassStaysTest {
   private val log = StringBuilder()
   private val wrong = mutableListOf<String>()
   private val early = mutableListOf<String>()
+  /** I fotogrammi in cui nella fascia della barra non c'è niente, nemmeno il titolo e la prima riga: solo il fondo della pagina. */
+  private val empty = mutableListOf<String>()
 
   private fun save(name: String, band: Bitmap) =
     FileOutputStream(File(out, "$name.png")).use { band.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
+  /** Un colore solo in tutta la fascia: è sparita la pagina, non il vetro. */
+  private fun isEmpty(band: Bitmap): Boolean {
+    val ground = band.getPixel(4, 4)
+    for (y in 0 until band.height step 7) for (x in 0 until band.width step 7) if (band.getPixel(x, y) != ground) return false
+    return true
+  }
 
   private fun strip(name: String, looks: List<Look>) {
     val each = looks.first().band.height + 6
@@ -346,18 +355,23 @@ class M216BarGlassStaysTest {
     log.appendLine("$name $trip: primi ${looks.dropLast(1).joinToString(" | ")} · ferma $still${if (off.isEmpty()) "" else "  SPENTO $off"}")
     // Il primo fotogramma è ancora la zona di prima (la consegna).
     looks.dropLast(1).forEachIndexed { i, look -> if (i > 0) dark(look).let { if (it.isNotEmpty()) early += "$name $trip f${i + 1}: $it ($look)" } }
-    if (off.isNotEmpty()) {
-      wrong += "$name $trip: senza vetro $off ($still, a riposo $rest)"
+    val gone = looks.withIndex().filter { isEmpty(it.value.band) }.map { if (it.index < frames) "f${it.index + 1}" else "ferma" }
+    if (gone.isNotEmpty()) empty += "$name $trip: pagina vuota in $gone"
+    // Anche un fotogramma solo senza nessun bordo si guarda: può essere la pagina vuota o la zona di prima rimasta a vista.
+    val bare = looks.drop(1).any { look -> look.rims.values.all { it == 0 } }
+    if (off.isNotEmpty()) wrong += "$name $trip: senza vetro $off ($still, a riposo $rest)"
+    if (off.isNotEmpty() || gone.isNotEmpty() || bare) {
       strip("$name-$trip", looks)
     } else looks.forEach { it.band.recycle() }
   }
 
   private fun done(name: String) {
     val text = "$log\nSENZA VETRO DA FERMA ${wrong.size}\n${wrong.joinToString("\n")}\n" +
-      "NEI PRIMI FOTOGRAMMI ${early.size}\n${early.joinToString("\n")}\n"
+      "NEI PRIMI FOTOGRAMMI ${early.size}\n${early.joinToString("\n")}\nPAGINA VUOTA ${empty.size}\n${empty.joinToString("\n")}\n"
     File(out, "$name.txt").writeText(text)
     println("M-216 $name\n$text")
     assertEquals("$name: la barra ferma è senza vetro ${wrong.size} volte\n${wrong.joinToString("\n")}", 0, wrong.size)
+    assertEquals("$name: la pagina è sparita ${empty.size} volte\n${empty.joinToString("\n")}", 0, empty.size)
   }
 
   /**

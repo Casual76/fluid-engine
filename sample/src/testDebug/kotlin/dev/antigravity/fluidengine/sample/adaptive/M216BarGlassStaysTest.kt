@@ -388,6 +388,63 @@ class M216BarGlassStaysTest {
     done("giri-ridotto")
   }
 
+  // --- M-217: il titolo grande --------------------------------------------------------------------------------------------
+
+  /** Una zona da ferma: da dove a dove va l'inchiostro del titolo grande, e il bordo della lastra dei suoi comandi. */
+  private data class Still(val title: IntRange, val rims: Map<String, Int>)
+
+  private val commands = mapOf("posta" to listOf("Cartelle", "Account"), "chat" to listOf("Nuova chat", "Account"),
+    "raccolte" to listOf("Account"), "spenta" to listOf("Account"))
+
+  private fun still(): Still {
+    val image = window.image()
+    val y = places.getValue("cartelle").second
+    var left = image.width
+    var right = -1
+    // Il titolo grande sta fra la riga dei tasti e la prima riga della lista.
+    for (row in (y + 28 * density).toInt()..(y + 70 * density).toInt()) for (x in 0 until image.width * 3 / 4) {
+      if (luma(image.getPixel(x, row)) < 90) { left = minOf(left, x); right = maxOf(right, x) }
+    }
+    val rims = commands.getValue(zone).associateWith { name -> center(name)?.let { rim(image, it.center.x, y) } ?: -1 }
+    val band = Bitmap.createBitmap(image, 0, 0, image.width, (150 * density).toInt())
+    image.recycle()
+    return Still(left..right, rims).also { last = band }
+  }
+
+  private var last: Bitmap? = null
+
+  /**
+   * M-217 di Pampa Mail · Dalla seconda visita di una zona il titolo grande sta dov'era alla prima, e i comandi hanno la loro
+   * lastra. Sulla R39.2, col movimento ridotto, «Chat» restava 32 px più a destra.
+   */
+  private fun titles(name: String, reduced: Boolean) {
+    show(reduced)
+    val first = mutableMapOf<String, Still>()
+    val away = mutableListOf<String>()
+    val route = listOf("chat", "raccolte", "chat", "posta", "chat", "posta", "raccolte", "spenta", "chat", "spenta", "posta", "chat")
+    (route + route).forEachIndexed { i, next ->
+      zone = next
+      steps(45)
+      val now = still()
+      log.appendLine("$name $i $next: $now")
+      val then = first.getOrPut(next) { now }
+      val moved = kotlin.math.abs(now.title.first - then.title.first) > 2 || kotlin.math.abs(now.title.last - then.title.last) > 2
+      val dark = now.rims.filter { (label, value) -> value < maxOf(10f, then.rims.getValue(label) * 0.5f) }.keys
+      if (moved || dark.isNotEmpty() || now.title.isEmpty()) {
+        away += "$name $i $next: titolo ${now.title} (prima ${then.title}), senza vetro $dark"
+        last?.let { save("$name-$i-$next", it) }
+      }
+      last?.recycle()
+    }
+    File(out, "$name.txt").writeText("$log\nSBAGLIATI ${away.size}\n${away.joinToString("\n")}\n")
+    println("M-217 $name\n$log")
+    assertEquals("$name: titolo fuori posto o tasti senza vetro\n${away.joinToString("\n")}", 0, away.size)
+  }
+
+  @Test fun `il titolo grande resta al suo posto a ogni visita`() = titles("titolo", reduced = false)
+
+  @Test fun `il titolo grande resta al suo posto a ogni visita, col movimento ridotto`() = titles("titolo-ridotto", reduced = true)
+
   /**
    * Chi porta il difetto: quando la barra è senza vetro si prova a ridisegnare i vetri (`vetri`) e poi a riscrivere le sole
    * proprietà del livello che posa ogni lastra (`posa-proprieta`), con le stesse prove che si danno sul dispositivo.

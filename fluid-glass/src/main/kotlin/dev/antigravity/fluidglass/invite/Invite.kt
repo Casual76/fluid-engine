@@ -36,6 +36,8 @@ internal object InviteTiming {
   const val Period = 4.4f
   const val Travel = 1.5f
   const val Shown = 2f
+  /** Quando il dito mostrato si posa: li' il gesto puo' far tremare la goccia (`InviteGesture.onTouch`). */
+  const val Touch = .35f
   private const val Lift = .35f
 
   private fun ramp(from: Float, to: Float, x: Float): Float { val t = ((x - from) / (to - from)).coerceIn(0f, 1f); return t * t * (3f - 2f * t) }
@@ -84,8 +86,11 @@ internal fun Invite(gesture: InviteGesture, touches: Int) {
       if (scale <= 0f) return@LaunchedEffect
       clock.at = touches
       var start = 0L
+      var touched = false
       do {
         withFrameNanos { now -> if (start == 0L) start = now; clock.time = (now - start) / 1e9f / scale }
+        // Una volta per invito. Se l'invito si interrompe prima, questa riga non ci arriva.
+        if (!touched && clock.time >= InviteTiming.Touch) { touched = true; current.onTouch?.invoke() }
       } while (clock.time < InviteTiming.Shown)
       clock.time = -1f
       delay(((InviteTiming.Period - InviteTiming.Shown) * 1000).toLong())

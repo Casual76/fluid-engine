@@ -116,7 +116,15 @@ class StrisceTest {
   @Test fun raccolta() = gather("telefono", "cratere")
   @Config(qualifiers = "it-w1205dp-h753dp-land-mdpi") @Test fun raccoltaTablet() = gather("tablet-sdraiato", "costa", 300)
   @Config(qualifiers = "it-w753dp-h1205dp-port-mdpi") @Test fun raccoltaInPiedi() = gather("tablet-in-piedi", "duna")
-  @Config(fontScale = 2f) @Test fun testoGrande() { show(Step.Place); shot("testo-200/7-scegli.png"); compose.runOnUiThread { journey.go(Step.Collect, null, false) }; settle(); shot("testo-200/8-aperto.png"); compose.runOnUiThread { journey.next() }; settle(); shot("testo-200/8-comando.png") }
+  /** Le tre fotografie di una finestra: si sceglie, si e' dentro, il comando. */
+  private fun still(folder: String) {
+    show(Step.Place); shot("$folder/7-scegli.png"); compose.runOnUiThread { journey.go(Step.Collect, null, false) }; settle(); shot("$folder/8-aperto.png")
+    compose.runOnUiThread { journey.next() }; settle(); shot("$folder/8-comando.png")
+  }
+  @Config(fontScale = 2f) @Test fun testoGrande() = still("testo-200")
+  @Config(qualifiers = "it-w360dp-h390dp-mdpi") @Test fun mezzoTelefono() = still("mezzo-telefono")
+  @Config(qualifiers = "it-w360dp-h390dp-mdpi", fontScale = 2f) @Test fun mezzoTelefonoTestoGrande() = still("mezzo-telefono-200")
+  @Config(qualifiers = "it-w602dp-h753dp-port-mdpi") @Test fun mezzoTablet() = still("mezzo-tablet")
 
   @Test fun lasciatoAMeta() {
     show(Step.Collect, "duna", 12f); val from = Offset(180f, 100f); compose.onRoot().performTouchInput { down(from) }; frame(); drag(from, Offset(200f, 215f), 30)

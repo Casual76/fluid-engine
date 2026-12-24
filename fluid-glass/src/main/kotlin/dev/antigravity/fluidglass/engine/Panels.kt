@@ -73,22 +73,22 @@ internal fun PanelText(
 
 /** La frase per tutti e le app dove il vetro c'e' gia'. */
 @Composable
-internal fun GainWords(stage: Stage, gain: String, apps: String, modifier: Modifier = Modifier) = Column(modifier) {
+internal fun GainWords(stage: Stage, gain: String, apps: String, mark: Modifier, modifier: Modifier = Modifier) = Column(modifier) {
   val family = MaterialTheme.typography.bodyLarge.fontFamily
-  BasicText(gain, style = stage.sandStyle(19f, FontWeight.Bold, 1.3f).copy(fontFamily = family))
-  BasicText(apps, Modifier.padding(top = stage.dp(8f)), stage.sandStyle(16f, FontWeight.Medium, 1.4f).copy(fontFamily = family))
+  BasicText(gain, mark, stage.sandStyle(19f, FontWeight.Bold, 1.3f).copy(fontFamily = family))
+  BasicText(apps, Modifier.padding(top = stage.dp(8f)).then(mark), stage.sandStyle(16f, FontWeight.Medium, 1.4f).copy(fontFamily = family))
 }
 
 /** «Scarica Pampa Store»: che cosa si scarica e a che cosa serve. Con due colonne la spiegazione sta accanto. */
 @Composable
-internal fun StoreButton(stage: Stage, title: String, line: String, wide: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+internal fun StoreButton(stage: Stage, title: String, line: String, wide: Boolean, onOpen: () -> Unit, mark: Modifier, modifier: Modifier = Modifier) {
   val shape = stage.round(30f)
   val family = MaterialTheme.typography.bodyLarge.fontFamily
   if (wide) Row(modifier, verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.width(stage.dp(250f)).heightIn(min = stage.dp(64f)).pressablePanel(shape, onOpen).padding(horizontal = stage.dp(22f), vertical = stage.dp(10f)), Alignment.CenterStart) {
       PanelText(title, stage, 19f, weight = FontWeight.Bold)
     }
-    BasicText(line, Modifier.padding(start = stage.dp(22f)), stage.sandStyle(16f).copy(fontFamily = family))
+    BasicText(line, Modifier.padding(start = stage.dp(22f)).then(mark), stage.sandStyle(16f).copy(fontFamily = family))
   } else Column(
     modifier.heightIn(min = stage.dp(64f)).pressablePanel(shape, onOpen).padding(horizontal = stage.dp(22f), vertical = stage.dp(16f)),
     verticalArrangement = Arrangement.Center,

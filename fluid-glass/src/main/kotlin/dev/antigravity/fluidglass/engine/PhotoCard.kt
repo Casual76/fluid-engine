@@ -48,6 +48,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import dev.antigravity.fluidengine.ui.fluid.FluidGlass
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassNested
@@ -55,6 +56,10 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidGlass
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidglass.R
+import dev.antigravity.fluidglass.contract.GuideMaterial
+import dev.antigravity.fluidglass.contract.GuidePose
+import dev.antigravity.fluidglass.contract.Stage
+import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.contract.StepScope
 import dev.antigravity.fluidglass.control.HourControl
 import dev.antigravity.fluidglass.control.clockText
@@ -225,11 +230,14 @@ private fun StepScope.Polaroid(photo: Photo, width: Float, time: TextStyle, from
 internal fun maxPhotos(geometry: FineGeometry, largeText: Boolean): Int = if (largeText) 1 else if (geometry.twoColumns) 4 else 3
 
 /** Dove stava il comando nel passo 8 (dalla pagina di riferimento), in pixel della finestra: da li' arriva nella fine. */
-internal fun controlAtCollect(stage: dev.antigravity.fluidglass.contract.Stage): Rect {
-  val r = if (stage.landscape) stage.height * .27f else min(stage.width * .434f, stage.height * .235f)
-  val cy = stage.height * if (stage.landscape) .375f else .415f
+internal fun controlAtCollect(stage: Stage): Rect {
+  val radius = if (stage.landscape) stage.height * .27f else min(stage.width * .434f, stage.height * .235f)
+  val middle = stage.height * if (stage.landscape) .375f else .415f
+  // La goccia del passo 8, stretta quanto serve nelle finestre piccole, e il comando sotto di lei (`CollectScene`).
+  val drop = stage.fit(Step.Collect, GuidePose(listOf(stage.circle(stage.width / 2f, middle, radius)), GuideMaterial.Place, blend = 0.dp)).pieces.single().frame
+  val r = drop.width / 2f / stage.unit
   val w = stage.px(r * 1.51f); val h = stage.px(max(48f, r * .385f))
-  val center = stage.px(cy + r * .54f)
+  val center = drop.center.y + stage.px(r * .54f)
   return Rect(Offset((stage.size.width - w) / 2f, center - h / 2f), Size(w, h))
 }
 

@@ -201,14 +201,15 @@ internal class EngineScene(private val frames: (() -> FrameSource)? = null) : St
     val family = MaterialTheme.typography.bodyLarge.fontFamily
     Layout(
       content = {
-        BasicText(title, Modifier.semantics { heading() }, s.headingStyle(geometry.titleSize).copy(lineHeight = s.type(geometry.titleSize)))
-        BasicText(subtitle, style = s.sandStyle(geometry.subtitleSize, FontWeight.SemiBold, 1.35f).copy(fontFamily = family))
+        BasicText(title, Modifier.semantics { heading() }.apart(), s.headingStyle(geometry.titleSize).copy(lineHeight = s.type(geometry.titleSize)))
+        BasicText(subtitle, Modifier.apart(), s.sandStyle(geometry.subtitleSize, FontWeight.SemiBold, 1.35f).copy(fontFamily = family))
       },
       modifier = Modifier.arriving(),
     ) { measurables, constraints ->
       val loose = constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)
       val t = measurables[0].measure(loose); val u = measurables[1].measure(loose)
-      val titleY = s.px(geometry.titleBaseline).roundToInt() - t[FirstBaseline]
+      // Col testo grande le lettere salirebbero fin sotto Indietro: il titolo scende, e con lui la scheda.
+      val titleY = max(s.px(geometry.titleBaseline).roundToInt() - t[FirstBaseline], s.px(geometry.titleTop).roundToInt())
       val subtitleY = titleY + t[LastBaseline] + s.px(geometry.subtitleGap).roundToInt() - u[FirstBaseline]
       layout(constraints.maxWidth, subtitleY + u[LastBaseline]) { t.place(0, titleY); u.place(0, subtitleY) }
     }
@@ -231,11 +232,11 @@ internal class EngineScene(private val frames: (() -> FrameSource)? = null) : St
     Column(Modifier.padding(start = s.dp(geometry.left), top = with(s.density) { cardBottom.toDp() }).width(s.dp(geometry.column))) {
       Gain(Modifier.padding(top = s.dp(18f)))
       Store(data, open, wide = false, Modifier.fillMaxWidth().padding(top = s.dp(18f)))
-      Heading(s, stringResource(R.string.fine_makers), geometry.headingSize, Modifier.padding(top = s.dp(34f)))
+      Heading(s, stringResource(R.string.fine_makers), geometry.headingSize, Modifier.padding(top = s.dp(34f)).apart())
       MakersTabs(s, makers, Modifier.fillMaxWidth().padding(top = s.dp(16f)))
       MakersPanel(s, data, makers, bounded = false, frames, Modifier.fillMaxWidth().padding(top = s.dp(12f)))
       Links(data, open, 56f, Modifier.fillMaxWidth().padding(top = s.dp(12f)))
-      Heading(s, stringResource(R.string.fine_replay), geometry.headingSize, Modifier.padding(top = s.dp(34f)))
+      Heading(s, stringResource(R.string.fine_replay), geometry.headingSize, Modifier.padding(top = s.dp(34f)).apart())
       Replay(columns = if (s.largeText) 2 else 4, Modifier.fillMaxWidth().padding(top = s.dp(16f)))
       Box(Modifier.size(s.dp(1f), s.dp(44f) + with(s.density) { s.insets.bottom.toDp() }))
     }
@@ -250,7 +251,7 @@ internal class EngineScene(private val frames: (() -> FrameSource)? = null) : St
       content = {
         Gain(Modifier)
         Store(data, open, wide = true, Modifier)
-        Heading(s, stringResource(R.string.fine_makers), geometry.headingSize, Modifier)
+        Heading(s, stringResource(R.string.fine_makers), geometry.headingSize, Modifier.apart())
         MakersTabs(s, makers, Modifier.fillMaxWidth())
         MakersPanel(s, data, makers, bounded = !s.largeText, frames, Modifier.fillMaxWidth())
         Links(data, open, 64f, Modifier.fillMaxWidth())
@@ -268,7 +269,10 @@ internal class EngineScene(private val frames: (() -> FrameSource)? = null) : St
       val store = measurables[1].measure(left.fixed())
       val makersTitle = measurables[2].measure(Constraints(maxWidth = (right - gap(64f)).coerceAtLeast(0)))
       val tabs = measurables[3].measure(right.fixed())
-      val panelTop = gap(geometry.tabsTop) + tabs.height + gap(14f)
+      val titleY = gap(geometry.makersBaseline) - makersTitle[FirstBaseline]
+      // Col testo grande il titolo di destra va a capo: le schede scendono sotto di lui.
+      val tabsY = max(gap(geometry.tabsTop), titleY + makersTitle.height + gap(6f))
+      val panelTop = tabsY + tabs.height + gap(14f)
       val panelRoom = (gap(geometry.linksTop - 14f) - panelTop).coerceAtLeast(gap(200f))
       val panel = measurables[4].measure(if (s.largeText) right.fixed() else Constraints.fixed(right, panelRoom))
       val links = measurables[5].measure(right.fixed())
@@ -276,13 +280,12 @@ internal class EngineScene(private val frames: (() -> FrameSource)? = null) : St
 
       val gainY = cardBottom.roundToInt() + gap(14f)
       val storeY = max(gap(geometry.linksTop), gainY + gain.height + gap(16f))
-      val titleY = gap(geometry.makersBaseline) - makersTitle[FirstBaseline]
       val linksY = max(gap(geometry.linksTop), panelTop + panel.height + gap(14f))
       // Fra la riga dello Store e «Rivedi un passo» la pagina lascia 8 dp: con di piu' non sta in uno schermo.
       val stepsY = max(gap(geometry.stepsTop), max(storeY + store.height, linksY + links.height) + gap(8f))
       layout(constraints.maxWidth, stepsY + steps.height + gap(20f) + s.insets.bottom) {
         gain.place(x, gainY); store.place(x, storeY)
-        makersTitle.place(rx, titleY); tabs.place(rx, gap(geometry.tabsTop)); panel.place(rx, panelTop); links.place(rx, linksY)
+        makersTitle.place(rx, titleY); tabs.place(rx, tabsY); panel.place(rx, panelTop); links.place(rx, linksY)
         steps.place(x, stepsY)
       }
     }
@@ -294,12 +297,12 @@ internal class EngineScene(private val frames: (() -> FrameSource)? = null) : St
       R.string.fine_apps, stringResource(R.string.fine_app_1), stringResource(R.string.fine_app_2),
       stringResource(R.string.fine_app_3), stringResource(R.string.fine_app_4),
     )
-    GainWords(stage, stringResource(R.string.fine_gain), apps, modifier)
+    GainWords(stage, stringResource(R.string.fine_gain), apps, Modifier.apart(), modifier)
   }
 
   @Composable
   private fun StepScope.Store(data: FineData?, open: (String) -> Unit, wide: Boolean, modifier: Modifier) =
-    StoreButton(stage, stringResource(R.string.fine_store), stringResource(R.string.fine_store_line), wide, { data?.let { open(it.store) } }, modifier)
+    StoreButton(stage, stringResource(R.string.fine_store), stringResource(R.string.fine_store_line), wide, { data?.let { open(it.store) } }, Modifier.apart(), modifier)
 
   @Composable
   private fun StepScope.Links(data: FineData?, open: (String) -> Unit, height: Float, modifier: Modifier) = LinkButtons(
@@ -335,17 +338,21 @@ internal class EngineScene(private val frames: (() -> FrameSource)? = null) : St
     }
   }
 
-  /** Scorrendo, la sabbia copre i testi sotto la barra di stato con una sfumatura. */
+  /**
+   * Scorrendo, la sabbia copre i testi sotto la barra di stato con una sfumatura. Indietro e Aspetto restano fermi, quindi la sfumatura copre
+   * anche la loro riga: nessuna scritta si vede toccarli.
+   */
   @Composable
   private fun StepScope.TopFade(scroll: EndScroll) {
     val s = stage
+    val places = remember(s) { ChromePlaces(s) }
     val sand = remember { sandColor(SandPalette.look(Step.Engine, 12f).colors) }
     Box(
       Modifier.fillMaxSize().drawBehind {
         val a = (scroll.value / s.px(24f)).coerceIn(0f, 1f) * presence
         if (a <= 0f) return@drawBehind
-        val solid = max(s.insets.top.toFloat(), s.px(34f)); val end = solid + s.px(30f)
-        drawRect(Brush.verticalGradient(0f to sand, solid / end to sand.copy(alpha = .92f), 1f to sand.copy(alpha = 0f), endY = end), Offset.Zero, Size(size.width, end), a)
+        val solid = s.px(places.backY + ChromePlaces.Radius); val end = solid + s.px(22f)
+        drawRect(Brush.verticalGradient(0f to sand, solid / end to sand.copy(alpha = .97f), 1f to sand.copy(alpha = 0f), endY = end), Offset.Zero, Size(size.width, end), a)
       },
     )
   }
@@ -361,7 +368,7 @@ internal class EngineScene(private val frames: (() -> FrameSource)? = null) : St
       modifier = Modifier.layout { m, _ ->
         val p = m.measure(Constraints())
         layout(0, 0) { p.place((s.px(places.right - ChromePlaces.Radius) - p.width / 2f).roundToInt(), (s.px(places.backY) - p.height / 2f).roundToInt()) }
-      }.arriving().semantics { contentDescription = name },
+      }.arriving().semantics { contentDescription = name }.apart(),
       content = {
         Box(Modifier.matchParentSize(), Alignment.Center) { FluidIcon(FluidIcons.Palette, null, size = s.dp(24f)) }
       },

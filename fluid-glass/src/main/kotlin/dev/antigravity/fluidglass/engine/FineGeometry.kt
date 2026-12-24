@@ -43,8 +43,16 @@ internal class FineGeometry(val stage: Stage) {
   private val lift = max(0f, stage.insets.bottom / stage.unit - 28f)
   private val statusBar = stage.insets.top / stage.unit
 
+  /**
+   * Dove finiscono i tasti in alto (Indietro e, di fronte, Aspetto). Niente della pagina ci sale sopra: la regola di tutte le finestre e' che
+   * nessuna scritta e nessun comando tocca un altro (piano, 4.3).
+   */
+  private val underButtons: Float = places.backY + ChromePlaces.Radius
+
   /** La linea di base del titolo, sotto il tasto Indietro (una colonna) o accanto (due). */
   val titleBaseline: Float = if (twoColumns) max(80f, statusBar + 52f) else places.backY + ChromePlaces.Radius + titleSize * .98f + 2f
+  /** Sopra questa linea il titolo non sale, neanche col testo grande: con una colonna li' c'e' Indietro. */
+  val titleTop: Float = if (twoColumns) 0f else underButtons + 2f
   /** Il titolo, accanto a Indietro sul tablet. */
   val titleInset: Float = if (twoColumns) 76f else 0f
   /** Dalla linea di base del titolo a quella della frase. */
@@ -58,7 +66,7 @@ internal class FineGeometry(val stage: Stage) {
   val linksTop: Float = stepsTop - 72f * tall
   /** La colonna di destra: intestazione, schede, pannello. */
   val makersBaseline: Float = titleBaseline
-  val tabsTop: Float = titleBaseline + 24f
+  val tabsTop: Float = max(titleBaseline + 24f, underButtons + Stage.Gap)
 
   /** La scheda del luogo, prima di scorrere. */
   val card: Rect = run {
@@ -72,8 +80,15 @@ internal class FineGeometry(val stage: Stage) {
         column > 480f -> min(column * .94f, stage.height * .47f)
         else -> column * .80f
       }
-      // Un telefono sdraiato e' basso: la scheda sta in uno schermo.
-      if (stage.size.width > stage.size.height) min(natural, max(MinCard, stage.height * .70f)) else natural
+      // In una finestra bassa (mezzo schermo, telefono sdraiato) la scheda si accorcia per stare tutta in vista, finche' ci stanno il
+      // nome, le foto e il comando; sotto quella misura la pagina si scorre.
+      val room = stage.height - top - Stage.Gap - max(0f, stage.insets.bottom / stage.unit)
+      val least = if (stage.largeText) ShortLargeCard else ShortCard
+      when {
+        natural <= room -> natural
+        room >= least -> room
+        else -> min(natural, max(least, stage.height * .70f))
+      }
     }
     val x = stage.px(left); val y = stage.px(top)
     Rect(Offset(x.roundToInt().toFloat(), y.roundToInt().toFloat()), Size(stage.px(column).roundToInt().toFloat(), stage.px(height).roundToInt().toFloat()))
@@ -85,6 +100,9 @@ internal class FineGeometry(val stage: Stage) {
     const val CardCorner = 30f
     private const val MaxColumn = 560f
     private const val MinCard = 240f
+    /** La scheda piu' bassa che tiene nome, foto e comando; col testo grande il tasto sta sopra il comando e serve di piu'. */
+    private const val ShortCard = 168f
+    private const val ShortLargeCard = 220f
 
     /** La posa del vetro-guida: la scheda del luogo, col vetro di un luogo. */
     fun pose(stage: Stage, card: Rect): GuidePose {

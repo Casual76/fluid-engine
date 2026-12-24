@@ -51,8 +51,8 @@ Catalogo completo delle firme: [`../api/account-ui.md`](../api/account-ui.md).
 
 La voce di menu non può sparire da sé, perché un menu aspetta una voce (`listOf(account(), …)`). Titolo, riquadro e tasto sono
 dell'app: li toglie con `PampaAccount.accountVisible`, con gli esempi in [account](account.md), «L'account chiuso o aperto». Le
-funzioni pure (`pampaAccountRowModel`, `pampaAccountMenuAction`) non lo guardano. Con uno `state` passato dall'app vale quello
-che sa il cliente del processo; se nessuno l'ha ancora creato (un'anteprima, una prova) la riga resta com'è. Chi è dentro
+funzioni pure (`pampaAccountRowModel`, `pampaAccountMenuAction`) non lo guardano. Vale lo stesso, per chi è fuori, finché lo
+Store non ha risposto in questo processo. Con uno `state` passato dall'app vale quello che sa il cliente del processo; se nessuno l'ha ancora creato (un'anteprima, una prova) la riga resta com'è. Chi è dentro
 vede tutto come prima. Prove: `R394AccountClosedUiTest`, con le catture in `build/reports/r394-account/`.
 
 La riga e' una `FluidListRow` dell'engine con un `FluidAvatar` davanti: le iniziali del nome su un colore che viene

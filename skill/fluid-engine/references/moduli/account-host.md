@@ -95,8 +95,10 @@ AccountProtocolHandler(…, accountOpen = { catalog.engine.flags["accountOpen"] 
 - Se lo Store parte prima di aver letto il catalogo usa l'ultimo valore salvato, o chiuso.
 - **Non è una difesa**: dice alle app che cosa mostrare. Il cancello vero è l'ingresso dello Store e il server.
 
-Un'app con l'engine di prima ignora il campo e mostra la riga di sempre. Gli esempi condivisi sono in `esempi/state.json` di
-[account-testing](account-testing.md). Il costruttore della R39.3 resta per i binari già compilati.
+Un'app con l'engine di prima ignora il campo e mostra la riga di sempre. Una con la R39.4 non si fida della sua copia
+locale: finché `state` non risponde, o risponde `unavailable`, chi è fuori non vede l'invito. Gli esempi condivisi sono in `esempi/state.json` di
+[account-testing](account-testing.md). Il costruttore della R39.3 resta per i binari già compilati; **da Java**, dove i valori di serie non ci sono,
+`new AccountProtocolHandler(…)` vuole l'undicesimo argomento (`() -> null` per non dirlo).
 
 **F10.9 · Il relay e' comune.** `AccountSyncRelay` (i luoghi) tiene le sue firme e passa dal relay di
 [account-sync](account-sync.md) (`PampaSyncRelay`, col cliente dello Store adattato da `asPampaServer`): lo stesso che le

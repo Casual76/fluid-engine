@@ -260,20 +260,26 @@ Pampa Store può tenere l'Account Pampa **chiuso**: nessuno entra e nessuno ne c
 chiuso resta `SignedOut`. Un'app guarda un valore solo, `PampaAccount.accountVisible(context)`: **ha senso mostrare
 l'account qui?**
 
-| lo Store | nessuno è entrato | qualcuno è dentro |
+| che cosa si sa dallo Store | nessuno è entrato | qualcuno è dentro |
 |---|---|---|
-| dice `accountOpen: false` | **falso** | vero |
-| dice `accountOpen: true` | vero | vero |
-| non dice niente (fino alla 1.9.1), o un valore che non è un booleano | vero | vero |
+| risponde `accountOpen: false` | **falso** | vero |
+| risponde `accountOpen: true` | vero | vero |
+| risponde senza il campo (fino alla 1.9.1), o con un valore che non è un booleano | vero | vero |
+| in questo processo non ha ancora risposto, o risponde `unavailable` | **falso** | vero |
 | non c'è | vero | |
-| c'è, ma non ha mai risposto (primo avvio in assoluto) | **falso** | |
 
-- **Dal primo fotogramma.** Il valore parte dall'ultimo noto, letto subito da un file piccolo; senza Store si sa già.
-  Niente riquadri che compaiono e spariscono.
-- **Quando non si sa** è falso: meglio una riga che arriva un attimo dopo che una promessa ritirata. Succede una volta
-  sola, al primo avvio in assoluto o al primo dopo il passaggio alla R39.4, finché lo Store non risponde.
+- **La copia locale non invita nessuno.** Dice com'era l'ultima volta, e nel frattempo lo Store può aver chiuso: può averla
+  scritta un'app che non conosceva `accountOpen`, o uno Store che allora era aperto. Un campo che manca vuol dire «come
+  prima» solo in una risposta viva. Quindi per chi è fuori la riga arriva un attimo dopo l'avvio del processo, anche con lo
+  Store 1.9.1: meglio così che una promessa ritirata.
+- **Dal primo fotogramma.** Chi era dentro lo è da subito, col suo nome (letto da un file piccolo, `pampa_account_hint`, che
+  si svuota all'uscita), e senza Store si sa già. Unica eccezione: al primo avvio dopo il passaggio alla R39.4 il nome arriva
+  con la copia locale, un attimo dopo; fino ad allora non c'è niente, mai un invito.
 - **Dal vivo.** Lo Store manda l'avviso `state`, l'app rilegge e il valore cambia senza riavviare niente. Una chiamata
-  fallita non lo cambia.
+  fallita non lo cambia. Se l'avviso si perde vale quello di prima fino alla prossima rilettura (`refresh`, al ritorno in
+  primo piano).
+- **Un'app che parte da un suo `NoStore`** prima che il cliente esista (uno stato tenuto da lei, creato fuori dal filo
+  principale) mette la riga sotto `if (showAccount)`: l'engine non può sapere che quel `NoStore` è provvisorio.
 - **Non è una difesa.** Dice solo che cosa mostrare. Chi può entrare lo decidono lo Store e il server: `token`, `appKey` e
   gli altri metodi non guardano questo campo.
 
@@ -320,7 +326,7 @@ Se lo stesso tasto apre anche altro (Impostazioni, Informazioni) resta: la voce 
 | la richiesta dei luoghi (`placesAccess`, `placesRequestIntent`) | **la nasconde l'app**, sotto `if (showAccount)`: i luoghi stanno sul telefono, quindi `placesAccess` dice `NOT_ASKED` anche senza account. Un permesso già dato continua a valere |
 
 `PampaAccountClient.accountVisible` è lo stesso valore per un cliente proprio (le prove sopra uno Store finto): parte da
-falso e segue `restoreCache()` e `refresh()`. `PampaAccount.accountHidden` è per i moduli dell'engine
+falso, `restoreCache()` lo fa vero solo per chi è dentro, `refresh()` per tutti gli altri. `PampaAccount.accountHidden` è per i moduli dell'engine
 (`@PampaAccountInternalApi`), non per le app. Che cosa deve fare lo Store: [account-host](account-host.md). Prove:
 `R394AccountVisibleTest`, `R394AccountOpenContractTest` (le quattro combinazioni di app e Store, vecchi e nuovi).
 

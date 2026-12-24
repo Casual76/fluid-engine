@@ -126,7 +126,7 @@ private class Finger(private val unit: Float) {
   )
   private val rim = Stroke(2.4f * unit)
   private val edge = Stroke(1f * unit)
-  private val wave = Stroke(2f * unit)
+  private val wave = Stroke(2.8f * unit)
 
   fun draw(scope: DrawScope, gesture: InviteGesture, c: Float) = with(scope) {
     val alpha = InviteTiming.alpha(c)
@@ -141,8 +141,10 @@ private class Finger(private val unit: Float) {
       val r = InviteTiming.ring(c)
       if (r >= 0f) {
         val wide = radius * (1f + 1.3f * r)
-        drawCircle(Color.Black, wide + 1.5f * unit, from, alpha = .20f * (1f - r) * alpha, style = wave)
-        drawCircle(Color.White, wide, from, alpha = .9f * (1f - r) * alpha, style = wave)
+        // In un tocco l'anello e' l'unico segno del gesto: resta pieno per buona parte della strada, e sbiadisce alla fine.
+        val left = 1f - r * r
+        drawCircle(Color.Black, wide + 2f * unit, from, alpha = .28f * left * alpha, style = wave)
+        drawCircle(Color.White, wide, from, alpha = .95f * left * alpha, style = wave)
       }
     } else {
       // Una scia di tre ombre dietro: in un colpo d'occhio si vede da che parte va.

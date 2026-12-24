@@ -167,6 +167,12 @@ class ScenaTest {
     assertFalse(journey.current.isDone); settled(); assertTrue(taps.isEmpty()); assertTrue(waves.isEmpty())
   }
 
+  @Test fun `la soglia per riuscire e' 260 dp al secondo`() {
+    show()
+    flick(Offset(50f, -30f), ms = 240); assertFalse("243 dp al secondo non bastano", journey.current.isDone); settled()
+    flick(Offset(-80f, 0f), ms = 240); assertTrue("333 bastano", journey.current.isDone); settled()
+  }
+
   @Test fun `un tocco sulla goccia non la lancia, uno sulla sabbia fa un'onda`() {
     show()
     val at = head()
@@ -220,11 +226,11 @@ class ScenaTest {
     flick(Offset(150f, -200f)); settled()
     flick(Offset(-150f, 200f)); frames(6)
     val info = Recomposer.runningRecomposers.value
-    val before = info.sumOf { it.changeCount }; val drawn = draws; val taken = taps.size
-    frames(90)
+    val before = info.sumOf { it.changeCount }
+    var moved = 0; var last = head()
+    repeat(90) { frame(); if ((head() - last).getDistance() > .2f) moved++; last = head() }
     assertTrue("sta ancora volando", busy())
-    assertTrue("la sabbia si ridisegna a ogni fotogramma", draws - drawn > 60)
-    assertTrue(taps.size >= taken)
+    assertTrue("si e' mossa solo in $moved fotogrammi su 90", moved > 80)
     assertEquals("ricomposizioni in volo", before, info.sumOf { it.changeCount })
   }
 
@@ -364,8 +370,9 @@ class ScenaTest {
   @Test fun `mentre la goccia si muove non c'e' invito, da ferma si'`() {
     show()
     ui { assertNotNull(journey.current.scene.invite(journey.current)) }
-    // Un lancio troppo lento per riuscire: la goccia cammina ancora, e l'invito non deve inseguirla.
-    flick(Offset(60f, -40f), ms = 400); frames(4)
+    // Un lancio troppo lento per riuscire (243 dp al secondo): la goccia cammina ancora, e l'invito non deve inseguirla. Gli eventi stanno a 30 ms
+    // l'uno dall'altro: oltre i 40 il misuratore della velocita' considera il dito fermo.
+    flick(Offset(50f, -30f), ms = 240); frames(4)
     assertFalse(journey.current.isDone)
     ui { assertNull(journey.current.scene.invite(journey.current)) }
     settled()

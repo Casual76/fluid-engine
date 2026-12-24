@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalView
@@ -148,7 +149,7 @@ class M216GlassLayerFromRestTest {
 
   @Test fun `la rotazione di un altro livello non gira la lastra`() = check("rotazione") { rotationZ = 20f }
 
-  @Test fun `la sfocatura di un altro livello non sfoca la lastra`() = check("sfocatura") { renderEffect = BlurEffect(12f, 12f) }
+  @Test fun `la sfocatura di un altro livello non sfoca la lastra`() = check("sfocatura") { renderEffect = BlurEffect(12f, 12f, TileMode.Decal) }
 
   /** La stessa lastra senza niente in sospeso: la misura di riferimento. */
   @Test fun `senza altri livelli che cambiano la lastra è intera`() = check("riferimento") { }

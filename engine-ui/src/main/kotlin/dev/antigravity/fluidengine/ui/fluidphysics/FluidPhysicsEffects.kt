@@ -623,11 +623,20 @@ internal fun physicsFieldPlan(
       smoothing = plan.fieldSmooth[i],
     )
   }
-  if (plan.paired && timed && count > 2 && GlassCostLevers.pairs && !GlassFieldHealth.refused(GlassShaderSources.BodyPairs8)) {
+  if (plan.paired && timed && count > 2 && physicsPairsReady()) {
     physicsPairPlan(plan, scale, neck, pinch, out)
   }
   return out
 }
+
+/**
+ * R40 · E2 · Falso se il compilatore del dispositivo ha rifiutato il programma a coppie, o se la leva di misura lo spegne:
+ * un gruppo `restFused` torna alla fusione uno alla volta, che dipende dall'ordine dei pezzi. Lo chiedono il campo e
+ * l'ordine dei viaggi (`needsPairs`), con la stessa risposta: con due risposte diverse la sagoma scatta alla partenza e
+ * alla posa. La prima domanda può compilare: si fa solo per un gruppo che lo userebbe.
+ */
+internal fun physicsPairsReady(): Boolean =
+  GlassCostLevers.pairs && !GlassFieldHealth.refused(GlassShaderSources.BodyPairs8)
 
 /** I raggi di coppia di un gruppo `restFused` con tre pezzi o più ([GlassFieldPlan.paired]), nello spazio di chi disegna. */
 private fun physicsPairPlan(plan: PhysicsRenderPlan, scale: Float, neck: Float, pinch: Float, out: GlassFieldPlan) {
@@ -1097,17 +1106,7 @@ internal fun growPhysicsField(inputs: GlassDrawInputs, center: Offset, growth: F
     for (i in ring.restRadii.indices) ring.restRadii[i] *= growth
     if (ring.dropReach >= 0f) ring.dropReach *= growth
   } else {
-    val field = inputs.body
-    for (i in 0 until field.count) {
-      val at = i * 4
-      field.rects[at] = x(field.rects[at])
-      field.rects[at + 1] = y(field.rects[at + 1])
-      field.rects[at + 2] *= growth
-      field.rects[at + 3] *= growth
-      for (corner in at until at + 4) field.radii[corner] *= growth
-      field.blend[i] *= growth
-      field.soft[i] *= growth
-    }
+    inputs.body.grow(center.x, center.y, growth)
   }
 }
 

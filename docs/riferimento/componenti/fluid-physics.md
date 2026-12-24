@@ -732,7 +732,8 @@ sono provati via gli specchi Kotlin del campo di distanza, sul banco e, sul disp
 - `R40E2RestFusedTest` copre posa, interruzione, strappo e riaggancio, cinque gocce, ombra e assenza di fotogrammi a riposo.
 - `R40E2ThreeDropsTest`: da tre a otto gocce, di taglie uguali e diverse, in ogni ordine della lista; nessun salto oltre 2 dp
   con 0,02 dp di dito; nessun ponte perso; memoria dei distacchi; cambio di viaggio. `R40E2PairKernelTest`: gli altri vetri
-  hanno gli stessi programmi e gli stessi raggi di prima, e dove contano due gocce sole il campo è quello del nucleo a otto.
+  hanno gli stessi programmi e gli stessi raggi di prima, dove contano due gocce sole il campo è quello del nucleo a otto, e
+  un gruppo premuto tiene i suoi ponti. `R40E2PairShaderTest`: lo shader eseguito e il gemello Kotlin danno lo stesso campo.
 - `RestStateDisciplineTest`, `FluidPhysicsCancelTest`: a riposo piano e `Shape` sono la **stessa istanza** a ogni fotogramma, in viaggio
   ogni progresso è un'istantanea nuova; gli estremi di un transito sono le forme; ogni viaggio, anche i duri via scalo, atterra senza eccezioni;
   un viaggio cancellato si ferma dove si trova.

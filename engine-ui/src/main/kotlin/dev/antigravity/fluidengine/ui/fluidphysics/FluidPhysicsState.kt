@@ -1352,9 +1352,13 @@ private fun slabCountOf(form: FluidForm): Int = when (form) {
   is FluidForm.Poly -> 0
 }
 
-/** Vero se il viaggio fra [from] e [to] ha tre pezzi o più e un capo `restFused`: la sagoma non dipende dalla lista. */
+/**
+ * Vero se il viaggio fra [from] e [to] ha tre pezzi o più e un capo `restFused`: la sagoma non dipende dalla lista, e i
+ * pezzi si abbinano per posto. Senza il programma a coppie ([physicsPairsReady]) dipende: il viaggio tiene l'ordine della
+ * lista, lo stesso della forma ferma.
+ */
 private fun needsPairs(from: FluidForm, to: FluidForm, paired: Boolean = false): Boolean =
-  (paired || from.isRestFused || to.isRestFused) && maxOf(slabCountOf(from), slabCountOf(to)) > 2
+  (paired || from.isRestFused || to.isRestFused) && maxOf(slabCountOf(from), slabCountOf(to)) > 2 && physicsPairsReady()
 
 /**
  * Le stesse lastre nell'ordine di dove stanno: [matchSlabPairs] serve i pezzi nell'ordine in cui arrivano, e due liste con

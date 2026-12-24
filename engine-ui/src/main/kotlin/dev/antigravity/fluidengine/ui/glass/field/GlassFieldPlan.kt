@@ -475,4 +475,29 @@ internal class GlassFieldPlan(val pieces: Int = GlassFieldMaxPieces) {
     count++
     return this
   }
+
+  /**
+   * Cresce tutto il campo di [growth] attorno a ([pivotX], [pivotY]): la superficie premuta. **Ogni lunghezza del piano
+   * passa di qui.** Un raggio di fusione rimasto fermo coi pezzi cresciuti assottiglia i ponti, o li spezza (R40 · E2).
+   * [smooth], [paired] e [pairFold] non sono lunghezze. `R40E2PairKernelTest` scorre i campi della classe: uno nuovo che
+   * manca qui la fa cadere.
+   */
+  fun grow(pivotX: Float, pivotY: Float, growth: Float) {
+    for (i in 0 until count) {
+      val at = i * GlassFieldGeometry.FloatsPerPiece
+      rects[at] = pivotX + (rects[at] - pivotX) * growth
+      rects[at + 1] = pivotY + (rects[at + 1] - pivotY) * growth
+      rects[at + 2] *= growth
+      rects[at + 3] *= growth
+      for (corner in at until at + 4) radii[corner] *= growth
+      blend[i] *= growth
+      soft[i] *= growth
+    }
+    if (!paired) return
+    for (pair in pairBlend.indices) {
+      pairBlend[pair] *= growth
+      pairWide[pair] *= growth
+    }
+    pairReach *= growth
+  }
 }

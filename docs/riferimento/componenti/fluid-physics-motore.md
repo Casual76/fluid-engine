@@ -164,9 +164,15 @@ Col materiale nuovo il motore non ha shader suoi: dà il piano al corpo del mate
     (`GlassPairStep`). Senza il passo il contorno faceva una piega di circa mezzo dp nell'angolo fra due ponti.
   - **È un programma a parte.** Due pezzi, i gruppi senza `restFused`, i contenitori e il piano flottante restano a
     `GlassBody8ShaderString`, che non è cambiato di un carattere. Se il compilatore rifiuta il nuovo, il gruppo torna a
-    quello di prima e la sagoma torna a dipendere dalla lista.
+    quello di prima e la sagoma torna a dipendere dalla lista. `physicsPairsReady` è l'unica risposta, per il campo e per
+    l'ordine dei viaggi: senza il programma un viaggio tiene l'ordine della lista, come la forma ferma, e non scatta.
   - **Costo.** Un punto dove il secondo pezzo è più lontano del primo di `pairReach` esce prima delle coppie, e una coppia a
-    raggio zero non si calcola. Lo misura `tools/qa/ponte-tre-gocce.sh`; `log.tag.FluidR40NoPairs` a `VERBOSE` lo spegne.
+    raggio zero non si calcola. Con gocce vicine l'uscita aiuta poco, perché il raggio è largo quasi quanto loro: entro 40 dp
+    dal vetro le coppie si calcolano nel 49% dei punti con tre gocce, nell'88% con cinque, nel 97% con otto. Lo misura
+    `tools/qa/ponte-tre-gocce.sh`; `log.tag.FluidR40NoPairs` a `VERBOSE` lo spegne.
+  - **Un gruppo premuto** cresce con `GlassFieldPlan.grow`, che scala ogni lunghezza del piano, raggi di coppia compresi. Un
+    valore nuovo del piano va anche lì, se è una misura: `R40E2PairKernelTest` scorre i campi della classe.
+  - **Lo shader e il gemello Kotlin** si confrontano eseguendo l'AGSL in `R40E2PairShaderTest`.
   - **Cambio di viaggio.** Un viaggio normale col ponte vivo interrotto da uno verso un gruppo `restFused` parte dalla
     fusione di prima (`pairFold` a uno) e la lascia in un quarto del tempo. Al contrario, un viaggio che interrompe un
     gruppo fuso tiene il raggio per coppia fino alla rottura.

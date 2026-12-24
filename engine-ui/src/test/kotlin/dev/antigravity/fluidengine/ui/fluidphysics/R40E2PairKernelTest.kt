@@ -23,6 +23,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.random.Random
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -256,7 +257,102 @@ class R40E2PairKernelTest {
     repeat(1000) { assertSame(shape, state.ensurePlan().shape) }
   }
 
+  // --- Il gruppo premuto ------------------------------------------------------------------------------------
+
+  /**
+   * Premuto, un gruppo è lo stesso gruppo più grande: ogni numero del piano che è una misura cresce con lui. Si scorrono i
+   * campi della classe, non un elenco: un valore nuovo che `growPhysicsField` dimentica cade qui, e uno che questa prova
+   * non sa se sia una misura anche.
+   */
+  @Test
+  fun aPressedFieldGrowsEveryLengthItHas() {
+    val growth = 1.1f
+    val form = FluidForm.Group(five, 22f, restFused = true)
+    fun plan() = rest(form).apply { pairFold = 0.5f }
+    fun numbers(field: java.lang.reflect.Field, of: GlassFieldPlan): FloatArray = when (val value = field.apply { isAccessible = true }.get(of)) {
+      is FloatArray -> value
+      is Float -> floatArrayOf(value)
+      is Int -> floatArrayOf(value.toFloat())
+      is Boolean -> floatArrayOf(if (value) 1f else 0f)
+      else -> error("${field.name}: di che cosa è fatto?")
+    }
+    val still = fieldOf(plan())
+    // Il motore sa già disegnare lo stesso piano a un'altra scala: è la misura giusta di ogni campo.
+    val larger = fieldOf(plan(), growth)
+    val pressed = inputs(form).also { physicsFieldPlan(plan(), 1f, it.body); growPhysicsField(it, Offset.Zero, growth) }.body
+    assertTrue(pressed.paired)
+    val lengths = sortedSetOf<String>()
+    val others = sortedSetOf<String>()
+    for (field in GlassFieldPlan::class.java.declaredFields.filterNot { it.isSynthetic || java.lang.reflect.Modifier.isStatic(it.modifiers) }) {
+      val want = numbers(field, larger)
+      assertArrayEquals("${field.name} non cresce col gruppo", want, numbers(field, pressed), 0.01f)
+      if (want.contentEquals(numbers(field, still))) others += field.name else lengths += field.name
+    }
+    assertEquals(sortedSetOf("blend", "pairBlend", "pairReach", "pairWide", "radii", "rects", "soft"), lengths)
+    assertEquals("un campo nuovo: se è una misura deve crescere in GlassFieldPlan.grow, se no va qui",
+      sortedSetOf("count", "pairFold", "paired", "pieces", "smooth"), others)
+  }
+
+  /** Critico indipendente, rilievo 1: premendo i pezzi crescevano, i raggi di coppia no, e il ponte spariva. */
+  @Test
+  fun aPressedGroupKeepsItsBridges() {
+    val out = StringBuilder()
+    for (gap in listOf(16f, 24f, 28f, 30f)) for (growth in listOf(1.05f, 1.1f)) {
+      val inputs = inputs(FluidForm.Group(circles(0f, 0f, 28f, 56f + gap, 0f, 28f, 0f, 64f, 28f), 22f, restFused = true))
+      assertEquals(GlassBodyKernel.Pairs, inputs.kernel)
+      val middle = 28f + gap / 2f
+      val pivot = Offset(30f, 32f)
+      val still = GlassFieldGeometry.distance(inputs.body, middle, 0f)
+      assertTrue("a varco $gap il ponte non c'è: la prova non guarda niente", still < -0.5f)
+      growPhysicsField(inputs, pivot, growth)
+      val pressed = GlassFieldGeometry.distance(inputs.body, pivot.x + (middle - pivot.x) * growth, pivot.y - pivot.y * growth)
+      out.appendLine("varco $gap, crescita $growth: in mezzo al ponte %.2f, premuto %.2f, giusto %.2f".format(still, pressed, still * growth))
+      assertEquals("$out", still * growth, pressed, 0.02f)
+    }
+    println(out)
+  }
+
   // --- Quando il programma non c'è --------------------------------------------------------------------------
+
+  /**
+   * Critico indipendente, rilievo 2: col programma rifiutato la fusione dipende dall'ordine. Il viaggio teneva quello dei
+   * posti e la forma ferma quello della lista: il contorno scattava alla partenza e alla posa.
+   */
+  @Test
+  fun withARefusedProgramAJourneyStartsAndLandsOnTheShapeAtRest() {
+    GlassFieldHealth.installForTesting(
+      agsl = true,
+      compile = { if (it === GlassShaderSources.BodyPairs8) error("rifiutata") },
+      onRefused = { _, _ -> },
+    )
+    val out = StringBuilder()
+    var worst = 0f
+    for ((name, drops) in listOf(
+      "tre uguali" to circles(0f, 0f, 28f, 76f, 0f, 28f, 38f, 66f, 28f),
+      "passo 4" to circles(-34.7f, -26.5f, 56f, 42.8f, -14.3f, 44f, 14.3f, 46.9f, 35f, -46.9f, 40.8f, 27f, 55.1f, 40.8f, 30f),
+      "cinque" to five.reversed(),
+    )) {
+      val from = FluidForm.Group(drops, 22f, restFused = true)
+      val to = FluidForm.Group(drops.map { it.copy(frame = it.frame.translate(0f, 20f)) }, 22f, restFused = true)
+      for ((moment, t, still) in listOf(Triple("partenza", 0f, from), Triple("posa", Math.nextDown(1f), to))) {
+        val rest = physicsFieldPlan(FluidPhysicsState(still).ensurePlan(), 1f, GlassFieldPlan())
+        val state = FluidPhysicsState(from)
+        state.driveExternally(from, to) { t }
+        val moving = physicsFieldPlan(state.ensurePlan(), 1f, GlassFieldPlan())
+        assertFalse(rest.paired)
+        assertFalse(moving.paired)
+        var jump = 0f
+        for (x in -120..160 step 2) for (y in -100..160 step 2) {
+          val a = GlassFieldGeometry.distance(rest, x.toFloat(), y.toFloat())
+          if (abs(a) < 2f) jump = max(jump, abs(a - GlassFieldGeometry.distance(moving, x.toFloat(), y.toFloat())))
+        }
+        out.appendLine("$name, $moment: %.3f dp".format(jump))
+        worst = max(worst, jump)
+      }
+    }
+    println(out)
+    assertTrue("il contorno scatta:\n$out", worst < 0.05f)
+  }
 
   @Test
   fun aCompilerThatRefusesThePairsLeavesTheGroupToTheOldProgram() {

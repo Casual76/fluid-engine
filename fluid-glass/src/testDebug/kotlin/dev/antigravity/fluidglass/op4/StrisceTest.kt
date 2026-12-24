@@ -45,7 +45,6 @@ class StrisceTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private lateinit var journey: Journey
   private var glass: VetroSulPc? = null
-  private var settings = EngineSettings()
 
   @After fun stop() { glass?.close(); FluidGlassDiagnostics.resetForTesting() }
 
@@ -53,7 +52,7 @@ class StrisceTest {
     if (Build.VERSION.SDK_INT >= 33) glass = VetroSulPc()
     compose.mainClock.autoAdvance = false
     compose.setContent {
-      FluidTheme(settings, systemBars = false) {
+      FluidTheme(EngineSettings(), systemBars = false) {
         val context = LocalContext.current; val density = LocalDensity.current
         val world = remember { SandWorld(density.density, Stage.largeText(density.fontScale), context.assets) { null } }
         JourneyApp(remember { JourneyPrefs(context) }, world, RegiaStart(step, hour, place), watch = { journey = it })
@@ -148,5 +147,4 @@ class StrisceTest {
 
   @Config(sdk = [32]) @Test fun android12() { show(Step.Place); shot("android-12/7-scegli.png"); tap(home(0)); strip("android-12/entrata.png", 8, 5); settle(); shot("android-12/8-aperto.png"); compose.runOnUiThread { journey.next() }; settle(); shot("android-12/8-comando.png") }
   @Config(sdk = [28]) @Test fun android9() { show(Step.Place); shot("android-9/7-scegli.png"); tap(home(0)); strip("android-9/entrata.png", 8, 5); settle(); shot("android-9/8-aperto.png"); compose.runOnUiThread { journey.next() }; settle(); shot("android-9/8-comando.png") }
-  @Test fun contrastoAlto() { settings = EngineSettings(highContrast = true); show(Step.Collect, "costa", 12f); compose.runOnUiThread { journey.next() }; settle(); shot("telefono/8-contrasto-alto.png") }
 }

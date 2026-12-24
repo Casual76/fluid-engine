@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidReduceTransparency
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import dev.antigravity.fluidglass.JourneyApp
@@ -75,14 +76,15 @@ class ContrastoTest {
     return 1.05 / (top + .05)
   }
 
-  private fun measure(theme: ThemeMode = ThemeMode.LIGHT, hours: List<Float> = listOf(12f, 17.4f)) {
+  /** @param solid Riduci trasparenza. @param sharp contrasto alto. */
+  private fun measure(theme: ThemeMode = ThemeMode.LIGHT, hours: List<Float> = listOf(12f, 17.4f), solid: Boolean = false, sharp: Boolean = false) {
     if (Build.VERSION.SDK_INT >= 33) glass = VetroSulPc()
-    compose.mainClock.autoAdvance = false; val name = "android-${Build.VERSION.RELEASE}-${if (theme == ThemeMode.LIGHT) "chiaro" else "scuro"}${if (compose.activity.resources.configuration.screenWidthDp > 1000) "-tablet" else ""}"
+    compose.mainClock.autoAdvance = false; val name = "android-${Build.VERSION.RELEASE}-${if (theme == ThemeMode.LIGHT) "chiaro" else "scuro"}${if (compose.activity.resources.configuration.screenWidthDp > 1000) "-tablet" else ""}${if (solid) "-meno-trasparenza" else ""}${if (sharp) "-contrasto-alto" else ""}"
     var ink by mutableStateOf(androidx.compose.ui.graphics.Color.White)
     compose.setContent {
-      FluidTheme(EngineSettings(themeMode = theme), systemBars = false) {
+      FluidTheme(EngineSettings(themeMode = theme, highContrast = sharp), systemBars = false) {
         val context = LocalContext.current; val density = LocalDensity.current; val world = remember { SandWorld(density.density, Stage.largeText(density.fontScale), context.assets) { null } }
-        CompositionLocalProvider(LocalHourInk provides ink) { JourneyApp(remember { JourneyPrefs(context) }, world, RegiaStart(Step.Collect, 12f, "costa"), watch = { journey = it }) }
+        CompositionLocalProvider(LocalHourInk provides ink, LocalFluidReduceTransparency provides solid) { JourneyApp(remember { JourneyPrefs(context) }, world, RegiaStart(Step.Collect, 12f, "costa"), watch = { journey = it }) }
       }
     }
     settle(); compose.runOnUiThread { journey.next() }; settle()
@@ -106,9 +108,15 @@ class ContrastoTest {
   @Test fun telefono() = measure(hours = listOf(9f, 12f, 14.6f, 17.4f))
   @Test fun telefonoScuro() = measure(ThemeMode.DARK, listOf(12f))
   @Config(qualifiers = "it-w1205dp-h753dp-land-mdpi") @Test fun tabletSdraiato() = measure(hours = listOf(12f))
-  // Android 13 sul PC non si fotografa: la sua Skia non compila gli shader dell'engine. Il vetro e' lo stesso di Android 14.
-  @Config(sdk = [34]) @Test fun android14() = measure(hours = listOf(12f))
-  @Config(sdk = [34]) @Test fun android14Scuro() = measure(ThemeMode.DARK, listOf(12f))
+  // Android 13 e 14 sul PC non si fotografano: la loro Skia non compila gli shader dell'engine. Il vetro e' lo stesso di Android 15.
+  @Test fun menoTrasparenza() = measure(hours = listOf(12f), solid = true)
+  @Test fun menoTrasparenzaScuro() = measure(ThemeMode.DARK, listOf(12f), solid = true)
+  @Test fun contrastoAlto() = measure(hours = listOf(12f), sharp = true)
+  @Test fun contrastoAltoScuro() = measure(ThemeMode.DARK, listOf(12f), sharp = true)
+  @Config(sdk = [32]) @Test fun android12MenoTrasparenza() = measure(hours = listOf(12f), solid = true)
+  @Config(sdk = [32]) @Test fun android12ContrastoAlto() = measure(hours = listOf(12f), sharp = true)
+  @Config(sdk = [28]) @Test fun android9MenoTrasparenza() = measure(hours = listOf(12f), solid = true)
+  @Config(sdk = [28]) @Test fun android9ContrastoAlto() = measure(hours = listOf(12f), sharp = true)
   @Config(sdk = [32]) @Test fun android12() = measure()
   @Config(sdk = [32]) @Test fun android12Scuro() = measure(ThemeMode.DARK, listOf(12f))
   @Config(sdk = [28]) @Test fun android9() = measure()

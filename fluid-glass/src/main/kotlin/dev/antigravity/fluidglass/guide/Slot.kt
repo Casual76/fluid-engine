@@ -69,8 +69,10 @@ internal class Slot(private val journey: Journey, override val step: Step, val s
   private var material: GuideMaterial by mutableStateOf(scene.pose(journey.stage).material)
   private val glassInk get() = journey.guide.inkOf(material)
   private val sandInk by derivedStateOf { ink(journey.input.hour).phrase }
-  /** Se le scritte sopra il vetro sono chiare. Prima di Android 13 la goccia e' quasi solo sabbia: ha lo stesso inchiostro della frase, non quello del tema. */
-  private val lightOnGlass: Boolean get() = if (!RealGlass && material.clear) sandInk else journey.guide.isOnDark(material)
+  /** Se le scritte sopra il vetro sono chiare. Una goccia senza lente e' quasi solo sabbia: ha lo stesso inchiostro della frase, non quello del tema. */
+  private val lightOnGlass: Boolean get() = if (material.clear && !journey.guide.hasLens) sandInk else journey.guide.isOnDark(material)
+  /** L'inchiostro lo mette l'engine, o tocca al guscio. */
+  private val inkByEngine: Boolean get() = if (material.clear) journey.guide.hasLens else journey.guide.readsSand
   /** Quanto erano grandi i pezzi l'ultima volta che erano di questo passo. */
   private val sizes = HashMap<Int, Size>()
   /** L'azione che ha il fuoco della tastiera. */
@@ -127,7 +129,7 @@ internal class Slot(private val journey: Journey, override val step: Step, val s
   override fun OnGlass(piece: Int, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
     FluidPhysicsInkContent(glassInk, Modifier.onPiece(piece)) {
       Box(modifier.matchParentSize().arriving(), Alignment.Center) {
-        if (RealGlass) content() else CompositionLocalProvider(LocalContentColor provides if (lightOnGlass) LightInk else DarkInk) { content() }
+        if (inkByEngine) content() else CompositionLocalProvider(LocalContentColor provides if (lightOnGlass) LightInk else DarkInk) { content() }
       }
     }
   }

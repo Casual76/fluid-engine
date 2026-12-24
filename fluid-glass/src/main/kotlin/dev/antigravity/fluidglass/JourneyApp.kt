@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -47,7 +48,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidPredictiveBackHandler
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidSystemContrast
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassBackdrop
+import dev.antigravity.fluidengine.ui.fluid.currentFluidReduceTransparency
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
@@ -66,7 +69,9 @@ import dev.antigravity.fluidglass.guide.GuideState
 import dev.antigravity.fluidglass.guide.GuideSurface
 import dev.antigravity.fluidglass.guide.Journey
 import dev.antigravity.fluidglass.guide.NextButton
+import dev.antigravity.fluidglass.guide.RealGlass
 import dev.antigravity.fluidglass.guide.Slot
+import dev.antigravity.fluidglass.guide.measureWords
 import dev.antigravity.fluidglass.guide.StepWords
 import dev.antigravity.fluidglass.guide.ink
 import dev.antigravity.fluidglass.guide.phraseOf
@@ -125,7 +130,8 @@ private fun stageOf(size: IntSize): Stage {
   val density = LocalDensity.current; val direction = LocalLayoutDirection.current
   val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
   val insets = IntRect(bars.getLeft(density, direction), bars.getTop(density), bars.getRight(density, direction), bars.getBottom(density))
-  return remember(size, density, insets) { Stage(size, density, insets) }
+  val resources = LocalResources.current
+  return remember(size, density, insets, resources) { Stage(size, density, insets).let { it.copy(words = measureWords(resources, it)) } }
 }
 
 /** Il percorso, che ricomincia da dove si era: girando lo schermo e dopo la morte del processo dallo stato salvato, riaprendo l'app dalle preferenze. */
@@ -135,12 +141,15 @@ private fun rememberJourney(prefs: JourneyPrefs, take: RegiaStart?, stage: Stage
   val physics = rememberFluidPhysicsState(remember { FluidForm.Group(listOf(FluidForm.circle(Offset.Zero, 1f))) })
   val clear = rememberFluidPhysicsInk(); val plate = rememberFluidPhysicsInk()
   val still = LocalFluidMotionPolicy.current.reducedMotion
+  val reads = RealGlass && LocalFluidSystemContrast.current <= 0f; val lens = reads && !currentFluidReduceTransparency()
   val journey = remember {
     // L'orologio e' uno, ma guida e percorso si svegliano a vicenda: il canale nasce prima di tutti e due.
     val wake = Channel<Unit>(Channel.CONFLATED); val awake: () -> Unit = { wake.trySend(Unit) }
     val guide = GuideState(physics, clear, plate, stage, awake).also { it.reducedMotion = still }
     Journey(Step.of(seed.step) ?: Step.Drop, Story(seed.place, seed.hour), stage, guide, scenes, wake).also { seed.live = it }
   }
+  // Scritti componendo, prima di chi li legge: il vetro e' giusto dal primo fotogramma.
+  journey.guide.hasLens = lens; journey.guide.readsSand = reads
   val mode = LocalInputModeManager.current
   SideEffect { journey.guide.reducedMotion = still; journey.byKeyboard = { mode.inputMode == InputMode.Keyboard } }
   // Il primo disegno con la finestra nuova ha gia' tutto al suo posto: scritte e tasti componendo, vetro e passaggio subito dopo.

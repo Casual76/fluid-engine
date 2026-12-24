@@ -48,7 +48,7 @@ internal class CollectScene : StepScene {
 
   private fun radius(stage: Stage) = if (stage.landscape) stage.height * .27f else min(stage.width * .434f, stage.height * .235f)
   private fun centerY(stage: Stage) = stage.height * if (stage.landscape) .375f else .415f
-  private fun small(stage: Stage) = GuidePose(listOf(stage.circle(stage.width / 2f, centerY(stage), radius(stage))), GuideMaterial.Place, blend = 0.dp)
+  private fun small(stage: Stage) = stage.fit(step, GuidePose(listOf(stage.circle(stage.width / 2f, centerY(stage), radius(stage))), GuideMaterial.Place, blend = 0.dp))
 
   /** Fra il luogo aperto (0) e la goccia (1). */
   private fun between(stage: Stage, u: Float): GuidePose {
@@ -74,10 +74,10 @@ internal class CollectScene : StepScene {
     })
     if (!collected) Box(Modifier.onPiece(0).action(stringResource(R.string.action_collect)) { collect() })
     else {
-      val s = stage; val r = remember(s) { radius(s) }
+      val s = stage; val drop = remember(s) { small(s).pieces.single().frame }; val r = drop.width / 2f / s.unit
       HourControl(story.hour, { story.hour = it; input.hour = it }, Modifier.layout { m, _ ->
         val p = m.measure(Constraints.fixed(s.px(r * 1.51f).roundToInt(), s.px(maxOf(48f, r * .385f)).roundToInt()))
-        layout(0, 0) { p.place((s.size.width - p.width) / 2, (s.px(centerY(s) + r * .54f) - p.height / 2f).roundToInt()) }
+        layout(0, 0) { p.place((s.size.width - p.width) / 2, (drop.center.y + s.px(r * .54f) - p.height / 2f).roundToInt()) }
       })
     }
   }

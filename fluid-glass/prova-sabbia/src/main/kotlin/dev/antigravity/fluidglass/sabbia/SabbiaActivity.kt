@@ -212,7 +212,7 @@ private class Cursori : WorldInput {
   override val stones: List<Stone> get() = (if (layout.landscape) Pose.tablet else Pose.telefono).getValue(a).let { it.take((it.size * quanti).roundToInt()) }.mapIndexed { i, p ->
     val kx = layout.width / (if (layout.landscape) 1205f else 360f); val ky = layout.height / (if (layout.landscape) 753f else 780f); val k = minOf(kx, ky)
     val mosso = if (i == (if (a == Step.Split) 1 else 0)) Offset(vetroX * size.width, vetroY * size.height) else Offset.Zero
-    Stone(Offset(p.x * kx, p.y * ky) * d + mosso, androidx.compose.ui.geometry.Size(p.w * k, p.h * k) * d, p.r * k * d, p.b * k * d)
+    Stone(Offset(p.x * kx, p.y * ky) * d + mosso, androidx.compose.ui.geometry.Size(p.w * k, p.h * k) * d, p.r * k * d, List(i) { p.b * k * d })
   }
   override val hour get() = ora
   override val scroll get() = scorre * size.height

@@ -214,7 +214,7 @@ consegna con nove passi segnaposto: il percorso si fa già tutto, avanti e indie
 - `done()` si può chiamare più volte e non torna indietro.
 - Vetro e sabbia ricevono la geometria in un posto solo (`GuideState.publish`), quindi non possono sfasarsi. Il luogo dentro un pezzo si
   calcola in `input.showPlaces { … }`, che gira in fase di disegno; il sole prende la luce dal primo pezzo da solo.
-- `Stone.blend` è il raccordo che l'engine dà a **quel** pezzo, non il raggio del ponte: mentre il ponte si allunga cresce, e con un numero fisso il
+- `Stone.bridges` è il raccordo che l'engine dà a **ogni coppia** (quel vetro con ognuno di quelli prima di lui), non il raggio del ponte: mentre il ponte si allunga cresce, e con un numero fisso il
   vetro coprirebbe sabbia che si crede fuori (strisce spezzate). La legge è in `K/guide/Bridges.kt`, confrontata con l'engine numero per numero; la usa
   anche il passo 4 per sapere quando il ponte si rompe.
 - Tutte le misure di `WorldInput` sono **pixel della finestra**. Nella fine si scrive `input.scroll` e basta: sabbia e vetro si spostano insieme.

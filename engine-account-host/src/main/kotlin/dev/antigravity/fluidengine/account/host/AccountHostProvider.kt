@@ -71,7 +71,29 @@ class AccountProtocolHandler(
    * Pampa Mail la mostra come funzione che non c'è.
    */
   private val chat: AccountChatMethods? = null,
+  /**
+   * R39.4 · L'Account Pampa è aperto a chi vuole entrare o crearne uno? Lo Store lo legge dal suo catalogo a ogni
+   * risposta e le app, con `false`, nascondono gli inviti. Sta solo nello `state` di chi non è entrato
+   * ([AccountProtocol.KEY_ACCOUNT_OPEN]). `null` (di serie): non lo si dice, e la risposta è quella di prima. Quando
+   * cambia, lo Store manda l'avviso `state` ([AccountChangedBroadcaster]). Non è una difesa: `token`, `appKey` e gli altri
+   * metodi non lo guardano.
+   */
+  private val accountOpen: () -> Boolean? = { null },
 ) {
+  @Deprecated("La firma della R39.3, per i binari già compilati: usa il costruttore con accountOpen", level = DeprecationLevel.HIDDEN)
+  constructor(
+    session: AccountSession,
+    custody: CustodyService,
+    policy: AppPolicy,
+    places: PlacesStore,
+    appearance: AppearanceStore,
+    backups: BackupDirectory,
+    storeVersion: String,
+    hasRecovery: () -> Boolean = { false },
+    people: AccountPeopleMethods? = null,
+    chat: AccountChatMethods? = null,
+  ) : this(session, custody, policy, places, appearance, backups, storeVersion, hasRecovery, people, chat, { null })
+
   suspend fun handle(caller: String, method: String, request: JsonObject?): JsonObject {
     val body: JsonObject = when (method) {
       AccountProtocol.METHOD_NEGOTIATE -> buildJsonObject { put("store", storeVersion) }
@@ -124,6 +146,7 @@ class AccountProtocolHandler(
     is HostSession.SignedOut -> buildJsonObject {
       put("signedIn", false)
       if (session.lastRemoteExit > 0) put("remoteExitAt", session.lastRemoteExit)
+      accountOpen()?.let { put(AccountProtocol.KEY_ACCOUNT_OPEN, it) }
     }
     is HostSession.SignedIn -> buildJsonObject {
       put("signedIn", true)

@@ -31,7 +31,7 @@ import kotlinx.serialization.json.putJsonObject
  *
  * Cosa sa fare:
  * - **stato**: [signIn], [signOut] (uscita volontaria), [remoteExit] (uscita da remoto, con `remoteExitAt` e l'avviso
- *   `wiped`), [installed] per lo Store tolto;
+ *   `wiped`), [installed] per lo Store tolto, [accountOpen] per l'account chiuso (R39.4);
  * - **token**: `token` per [appPackage] con gli ambiti ammessi ([allowed]), che scadono dopo [expiresInSeconds] sul suo
  *   orologio ([elapsed]); chi li controlla ([FakePampaServer]) chiede [claims]. **Come lo Store vero li tiene in cache**
  *   (`TokenCache`, fino a un minuto dalla scadenza) e ridà lo stesso; ne conia uno nuovo solo quando la richiesta porta
@@ -66,6 +66,11 @@ class FakeAccountStore(
   @Volatile var offline = false
   @Volatile var disconnected = false
   @Volatile var unavailable = false
+  /**
+   * R39.4 · Quello che lo Store dice dell'Account Pampa a chi non è entrato (`accountOpen`): `false` è chiuso, e le app
+   * nascondono gli inviti; `null` (di serie) non lo dice, come la 1.9.1. Dopo un cambio: [notify] con `state`.
+   */
+  @Volatile var accountOpen: Boolean? = null
   /** R-06 · Quante delle prossime risposte di `token` e `appKey` arrivano senza `accountId`. */
   @Volatile var omitAccountId: Int = 0
   /** Gli ambiti che la tabella dello Store da' a [appPackage] col pubblico `sync`. */
@@ -199,6 +204,7 @@ class FakeAccountStore(
   } ?: buildJsonObject {
     put("signedIn", false)
     if (remoteExitAt > 0) put("remoteExitAt", remoteExitAt)
+    accountOpen?.let { put(AccountProtocol.KEY_ACCOUNT_OPEN, it) }
   }
 
   private fun token(request: JsonObject): JsonObject {

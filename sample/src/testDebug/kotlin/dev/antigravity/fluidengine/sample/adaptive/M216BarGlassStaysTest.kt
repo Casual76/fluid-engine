@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -19,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
@@ -28,6 +31,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.SyncState
 import dev.antigravity.fluidengine.foundation.SyncStatus
@@ -41,6 +45,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidAdaptiveNavigation
 import dev.antigravity.fluidengine.ui.fluid.FluidAdaptiveNavigationOptions
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidDetailPlaceholder
+import dev.antigravity.fluidengine.ui.fluid.FluidFastScroller
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainerDiagnostics
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModel
 import dev.antigravity.fluidengine.ui.fluid.FluidListDetailScaffold
@@ -69,6 +74,8 @@ import dev.antigravity.fluidengine.ui.page.FluidTabPages
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -103,9 +110,14 @@ class M216BarGlassStaysTest {
 
   private var zone by mutableStateOf("posta")
 
-  /** L'indicatore del sync nella barra della Posta, e le mail della sua lista (la più nuova in cima). */
-  private var syncing by mutableStateOf(false)
-  private var mails by mutableStateOf((30 downTo 1).toList())
+  /** Quello che la Posta mostra: l'indicatore del sync nella barra e le mail della lista (la più nuova in cima). */
+  private data class Inbox(val syncing: Boolean, val mails: List<Int>)
+
+  /**
+   * Come in Mail i dati arrivano da un flusso letto col ciclo di vita: una scheda nascosta non lo legge, e quello che è
+   * successo intanto compare **pochi fotogrammi dopo il ritorno**, mentre la barra si sta ancora posando.
+   */
+  private val inbox = MutableStateFlow(Inbox(false, (60 downTo 1).toList()))
 
   private val items = listOf(
     FluidTabItem("posta", "Posta", FluidIcons.Inbox),
@@ -138,6 +150,9 @@ class M216BarGlassStaysTest {
   private val accounts: () -> List<FluidContextAction> = { listOf(FluidContextAction("Tutti gli account") {}, FluidContextAction("Uno") {}) }
 
   @Composable private fun Posta() {
+    val state by inbox.collectAsStateWithLifecycle()
+    val (syncing, mails) = state
+    val list = rememberLazyListState()
     FluidListDetailScaffold(
       ambient = null,
       showDetail = false,
@@ -145,6 +160,7 @@ class M216BarGlassStaysTest {
       list = { _ ->
         FluidScreen(
           title = "Posta in arrivo",
+          listState = list,
           search = FluidSearchSpec.search(
             query = "", onQueryChange = {}, prompt = FieldPrompt, placement = FluidSearchPlacement.TopBar,
             behavior = FluidSearchBehavior.AlwaysVisible, active = false, onActiveChange = {},
@@ -154,6 +170,12 @@ class M216BarGlassStaysTest {
             button("cartelle", FluidIcons.Menu, "Cartelle", {}, placement = FluidToolbarPlacement.Navigation)
             if (syncing) sync(SyncStatus(SyncState.SYNCING))
             item("account", label = "Account", placement = FluidToolbarPlacement.PinnedTrailing) { Avatar() }
+          },
+          // Lo scorrimento veloce di Mail: a riposo la sua maniglia è un livello con opacità zero, 12 dp più a destra, che
+          // segue la misura della lista. È lui che lasciava la sua opacità alla lastra e il suo posto al titolo.
+          overlay = { backdrop ->
+            FluidFastScroller(list, label = { "dicembre" }, backdrop = backdrop,
+              modifier = Modifier.align(Alignment.CenterEnd).padding(top = 120.dp, bottom = 96.dp))
           },
         ) {
           items(mails.size, key = { mails[it] }) { Box(Modifier.fillMaxWidth().height(96.dp).background(Color(0xFFDDE4F4))) }
@@ -304,10 +326,9 @@ class M216BarGlassStaysTest {
     zone = trip.from
     var clock = 0
     fun tick(count: Int, each: () -> Unit = {}) = repeat(count) {
-      if (trip.syncOn >= 0 && clock == trip.syncOn) syncing = true
+      if (trip.syncOn >= 0 && clock == trip.syncOn) inbox.update { it.copy(syncing = true) }
       if (clock == trip.syncOn.coerceAtLeast(0) + trip.syncOff) {
-        syncing = false
-        if (trip.mail) mails = listOf(mails.first() + 1) + mails
+        inbox.update { Inbox(false, if (trip.mail) listOf(it.mails.first() + 1) + it.mails else it.mails) }
       }
       window.step()
       clock++
@@ -422,6 +443,8 @@ class M216BarGlassStaysTest {
     val away = mutableListOf<String>()
     val route = listOf("chat", "raccolte", "chat", "posta", "chat", "posta", "raccolte", "spenta", "chat", "spenta", "posta", "chat")
     (route + route).forEachIndexed { i, next ->
+      // Una mail nuova a metà strada, come arriva davvero: con la Posta in vista e con la Posta nascosta.
+      if (i % 3 == 2) inbox.update { it.copy(mails = listOf(it.mails.first() + 1) + it.mails) }
       zone = next
       steps(45)
       val now = still()

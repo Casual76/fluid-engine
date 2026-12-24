@@ -105,15 +105,15 @@ internal class ShadeScene : StepScene {
 
   /**
    * Contati una volta per finestra, non a ogni movimento del dito. La misura e' **una sola** per le due zone, o la targa cambierebbe grandezza
-   * attraversando il confine; il centro sta in [Stage.free], cosi' trascinandola non va mai sopra un tasto, il numero o la frase.
+   * attraversando il confine. Dove la zona piu' bassa non basta (testo al 200%, mezzo telefono) la targa si assottiglia ma resta larga: stretta
+   * in proporzione, la scritta al 200% usciva piu' piccola di quella normale. Il centro sta in [Stage.free], cosi' trascinandola non va mai
+   * sopra un tasto, il numero o la frase.
    */
   private fun room(stage: Stage): Room {
     room?.takeIf { it.stage == stage }?.let { return it }
-    val (w, h) = plate(stage); val nominal = Size(stage.px(w), stage.px(h))
-    val sunny = stage.fit(step, slab(stage, Offset(stage.size.width / 2f, stage.sunny.center.y), nominal), stage.sunny).pieces.first().frame.size
-    val shady = stage.fit(step, slab(stage, Offset(stage.size.width / 2f, stage.shady.center.y), nominal), stage.shady).pieces.first().frame.size
-    val size = if (sunny.width < shady.width) sunny else shady
-    val free = stage.free(step)
+    val (w, h) = plate(stage); val free = stage.free(step)
+    val zone = min(stage.sunny.height, stage.shady.height)
+    val size = Size(min(stage.px(w), free.width), min(stage.px(h), zone).coerceAtLeast(stage.px(Thinnest)))
     fun axis(from: Float, until: Float, half: Float): Pair<Float, Float> =
       if (from + half > until - half) (from + until) / 2f to (from + until) / 2f else from + half to until - half
     val x = axis(free.left, free.right, size.width / 2f); val y = axis(free.top, free.bottom, size.height / 2f)
@@ -178,9 +178,8 @@ internal class ShadeScene : StepScene {
     val size = room(stage).plate
     val fit = remember(stage, size, sunny, shady, measurer) {
       val widest = maxOf(measurer.measure(sunny, style.copy(fontSize = base)).size.width, measurer.measure(shady, style.copy(fontSize = base)).size.width)
-      // Dove la targa e' stata stretta, si stringe anche il margine dentro; e la scritta non puo' essere piu' alta della targa.
-      val kept = size.width / stage.px(plate(stage).first)
-      minOf(1f, (size.width - stage.px(Padding) * kept) / (widest + IconShare * px + stage.px(Gap)), size.height * HighShare / (IconShare * px))
+      // La scritta sta nella larghezza, e non puo' essere piu' alta di quanto la targa lascia.
+      minOf(1f, (size.width - stage.px(Padding)) / (widest + IconShare * px + stage.px(Gap)), size.height * HighShare / (IconShare * px))
     }
     val icon = with(density) { (px * fit * IconShare).toDp() }
     // Larga quanto le serve, non quanto il pezzo: il riquadro ha la misura del pezzo **d'arrivo**, che lasciando il passo e' una goccia stretta,
@@ -292,6 +291,8 @@ internal class ShadeScene : StepScene {
     private const val IconShare = 1.22f
     /** Quanta altezza della targa puo' prendere il simbolo. */
     private const val HighShare = .62f
+    /** La targa non si assottiglia sotto questa altezza, in dp della sabbia: la si deve poter prendere col dito. */
+    private const val Thinnest = 44f
 
     /** La targa del disegno, in dp della sabbia; in una finestra stretta [posed] la rimpicciolisce. Col testo grande si allarga, o la scritta resterebbe piccola come le altre. */
     fun plate(stage: Stage): Pair<Float, Float> = when {

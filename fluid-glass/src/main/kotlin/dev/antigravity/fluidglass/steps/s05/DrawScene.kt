@@ -106,6 +106,7 @@ internal class DrawScene : StepScene {
           val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
           if (c == null || !c.pressed) {
             val lifted = c != null && !c.isConsumed
+            if (c != null) tracker.addPointerInputChange(c)
             if (!drawing && lifted) start(first.x, first.y)
             if (drawing) finish(if (lifted) tracker.calculateVelocity().let { Offset(it.x, it.y) } else Offset.Zero)
             break

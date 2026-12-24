@@ -1,6 +1,5 @@
 package dev.antigravity.fluidglass.steps.s04
 
-import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -35,6 +34,7 @@ import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.contract.StepScene
 import dev.antigravity.fluidglass.contract.StepScope
 import dev.antigravity.fluidglass.guide.Bridges
+import dev.antigravity.fluidglass.guide.RealGlass
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
@@ -55,8 +55,8 @@ internal class SplitScene : StepScene {
 
   override fun pose(stage: Stage): GuidePose {
     val k = stage.dropScale; val x = stage.width / 2f; val y = stage.height * if (stage.landscape) .45f else .40f
-    // Senza ponti fra tre gocce resterebbe un buchino di sabbia: li' stanno un po' piu' strette.
-    val apart = k * if (Bridged) 1.02f else .93f
+    // Senza il vetro vero non ci sono ponti, e fra tre gocce resterebbe un buchino di sabbia: li' stanno un po' piu' strette.
+    val apart = k * if (RealGlass) 1.02f else .93f
     return GuidePose(Drops.map { (dx, dy, r) -> stage.circle(x + dx * apart, y + dy * apart, r * k) })
   }
 
@@ -112,7 +112,8 @@ internal class SplitScene : StepScene {
             val c = changes[i]
             if (c.changedToDown()) { grab(c); continue }
             val hand = hands.firstOrNull { it.id == c.id } ?: continue
-            if (!c.pressed) release(hand, cancelled = c.isConsumed) else if (c.position != c.previousPosition) { pull(hand, c); c.consume() }
+            // Anche il dito che si alza passa dalla misura: se prima era fermo, la goccia non parte con la velocita' di prima.
+            if (!c.pressed) { hand.tracker.addPointerInputChange(c); release(hand, cancelled = c.isConsumed) } else if (c.position != c.previousPosition) { pull(hand, c); c.consume() }
           }
         }
       } finally { while (hands.isNotEmpty()) release(hands.last(), cancelled = true) }
@@ -159,29 +160,25 @@ internal class SplitScene : StepScene {
         push = v * (.5f * share)
         leave(hand.piece, end)
       }
-      guide.steer(poseNow(stage), push, GuideSpring.Release)
-      holdAgain()
+      guide.steer(poseNow(stage), push, GuideSpring.Release, release = hand.piece)
     }
 
     /** Da adesso il posto di [piece] e' questo. */
     private fun leave(piece: Int, at: Offset) { moved[piece] = Offset(at.x / stage.size.width, at.y / stage.size.height) }
-
-    /** [StepScope.guide] lascia andare tutte le gocce quando cambia la meta: quelle ancora in mano si riprendono, dov'erano. */
-    private fun holdAgain() { for (i in hands.indices) guide.hold(hands[i].piece, hands[i].center) }
 
     /** Il gesto senza dito: una goccia in alto a destra, e la volta dopo un'altra in basso a sinistra. */
     fun help() {
       val s = stage
       val (piece, to) = if (moved[Puller] == null) Puller to Offset(.80f, .20f) else Second to Offset(if (s.landscape) .5f - 270f / s.width else .26f, if (s.landscape) .45f + 90f / s.height else .59f)
       moved[piece] = to; touched[piece] = true
-      guide.steer(poseNow(s), Offset.Zero, GuideSpring.Release); holdAgain()
+      guide.steer(poseNow(s), Offset.Zero, GuideSpring.Release, release = piece)
       scope.done()
     }
 
     fun look() {
       val pieces = guide.pieces
       if (!scope.isActive || pieces.size != Drops.size) return
-      bridges.read(pieces, if (Bridged) stage.px(Blend) else 0f)
+      bridges.read(pieces, if (RealGlass) stage.px(Blend) else 0f)
       for (i in Drops.indices) {
         if (!touched[i]) continue
         val alone = bridges.isAlone(i)
@@ -225,10 +222,9 @@ internal class SplitScene : StepScene {
       nextX.copyInto(leanX); nextY.copyInto(leanY)
       val base = poseNow(stage)
       guide.steer(
-        base.copy(pieces = base.pieces.mapIndexed { j, s -> if (hands.any { it.piece == j }) s.at(guide.pieces[j].frame.center) else s.copy(frame = s.frame.translate(leanX[j], leanY[j])) }),
-        Offset.Zero, if (hands.any { !free[it.piece] }) Follow else GuideSpring.Release,
+        base.copy(pieces = base.pieces.mapIndexed { j, s -> s.copy(frame = s.frame.translate(leanX[j], leanY[j])) }),
+        Offset.Zero, if (hands.any { !free[it.piece] }) Follow else GuideSpring.Release, release = Nobody,
       )
-      holdAgain()
     }
 
     /** Quanta sabbia c'e' fra la goccia [piece] e la piu' vicina. */
@@ -240,8 +236,6 @@ internal class SplitScene : StepScene {
   internal companion object {
     /** Centro rispetto al mezzo del grappolo e raggio, in dp della sabbia: `posa` della pagina. */
     val Drops = listOf(Triple(-34f, -26f, 56f), Triple(42f, -14f, 44f), Triple(14f, 46f, 35f), Triple(-46f, 40f, 27f), Triple(54f, 40f, 30f))
-    /** Il vetro sa fare ponti solo da Android 13: prima le gocce si sovrappongono e basta. */
-    private val Bridged: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     /** Il raggio del ponte: quello di serie di [GuidePose]. */
     const val Blend = 22f
     /** Quanto si sporgono al massimo le altre gocce, in dp. */
@@ -252,6 +246,8 @@ internal class SplitScene : StepScene {
     private const val Regain = 4f
     /** Un dito che si sposta meno di cosi', in dp, ha solo toccato. */
     private const val Tap = 6f
+    /** Quando cambia la meta e nessun dito si alza: un numero che nessuna goccia ha. */
+    private const val Nobody = 5
     /** Le due gocce dell'azione senza dito e dell'invito. */
     private const val Puller = 1
     private const val Second = 3

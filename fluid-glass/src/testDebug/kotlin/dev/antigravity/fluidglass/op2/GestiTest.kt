@@ -152,6 +152,28 @@ class GestiTest {
     p.up(1); p.rest(); assertEquals(3, p.field().islands())
   }
 
+  @Test fun `alzando un dito l'altra goccia resta sotto il suo, anche se quel dito e' fermo`() {
+    // Senza movimento le gocce vanno subito dove devono: chi non e' piu' in mano si vede in un fotogramma.
+    p.show(Step.Split, EngineSettings(reducedMotion = true)); val a = p.center(1); val b = p.center(3); val to = b + Offset(-20f, 90f)
+    p.touch { down(0, a); down(1, b) }; p.frame(); p.move(to, 1); near("sotto il dito", p.center(3), to, .5f)
+    p.up(0); p.frames(12); near("l'altro dito si e' alzato", p.center(3), to, .5f)
+    p.touch { advanceEventTime(300); up(1) }; p.rest(); near("lasciata li'", p.center(3), to, 1f)
+  }
+
+  @Test fun `se il dito si ferma prima di alzarsi la goccia resta li', nei passi 1 e 4`() {
+    p.show(Step.Drop); p.shot().recycle(); p.rest(); var from = p.center(); var to = from + Offset(-90f, -80f)
+    p.drag(from, to, 3, lift = false); p.touch { advanceEventTime(300); up() }; p.rest(); assertEquals(Step.Drop, p.journey.step); near("passo 1", p.center(), to, 12f)
+    p.go(Step.Split); from = p.center(1); to = from + Offset(60f, -90f)
+    p.drag(from, to, 3, lift = false); p.touch { advanceEventTime(300); up() }; p.rest(); near("passo 4", p.center(1), to, .5f)
+  }
+
+  @Test fun `mentre un dito tira la goccia sotto il dito fermo non si muove`() {
+    p.show(Step.Split); val a = p.center(1); val b = p.center(3); val to = b + Offset(-14f, 26f)
+    p.touch { down(0, a); down(1, b) }; p.frame(); for (i in 1..8) p.move(b + (to - b) * (i / 8f), 1); p.frames(3)
+    for (i in 1..22) { p.move(a + Offset(3.6f * i, -4f * i), 0); near("passo $i", p.center(3), to, .5f) }
+    p.up(0); p.frames(20); near("dopo", p.center(3), to, .5f); p.up(1); p.rest()
+  }
+
   @Test fun `un tocco la fa cedere e basta`() {
     p.show(Step.Split); val before = p.guide.pieces
     p.touch { down(p.center(1)) }; p.frames(12); assertTrue("cede", p.guide.pieces[1].frame.width > before[1].frame.width * 1.04f); p.up(); p.rest()
@@ -300,6 +322,14 @@ class GestiTest {
     p.touch { down(Offset(300f, 650f)); up() }; p.frame(); assertEquals(1, p.journey.input.ripples.size); assertEquals(Step.Drop, p.journey.step); p.rest()
     // Ripresa mentre rotola: si ferma dov'e'.
     p.ui { p.journey.next() }; p.rest(); p.ui { p.journey.commitBack() }; p.rest(); near("tornando arriva e basta", p.center(), DropScene.restOf(p.stage), .1f)
+  }
+
+  @Test fun `il dito dell'invito la fa tremare, e poi torna com'era`() {
+    p.show(Step.Drop); p.shot().recycle(); p.rest(); val rest = p.guide.pieces.single().frame; val gesture = p.journey.current.scene.invite(p.journey.current)!!
+    near("il dito va sulla goccia", gesture.path(.5f), rest.center, .1f)
+    p.ui { gesture.onTouch!!() }; var wide = 0f; var low = Float.MAX_VALUE; repeat(30) { p.frame(); p.guide.pieces.single().frame.let { wide = maxOf(wide, it.width); low = minOf(low, it.height) } }
+    assertTrue("larga $wide, alta $low, da ferma ${rest.width}", wide > rest.width + 3f && low < rest.height - 3f)
+    p.rest(); assertEquals(rest.width, p.guide.pieces.single().frame.width, .1f); assertEquals(Step.Drop, p.journey.step); assertTrue(p.tatto.played.isEmpty())
   }
 
   @Test fun `presa al volo mentre rotola si ferma sotto il dito`() {

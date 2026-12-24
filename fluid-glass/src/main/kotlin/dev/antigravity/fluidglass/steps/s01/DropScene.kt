@@ -71,7 +71,10 @@ internal class DropScene : StepScene {
     scope.guide.hold(0, startOf(scope.stage).let { scope.stage.at(it.x, it.y) })
   }
 
-  override fun invite(scope: StepScope): InviteGesture = gesture ?: InviteGesture { scope.guide.pieces.firstOrNull()?.frame?.center ?: Offset.Zero }.also { gesture = it }
+  /** Il dito dell'invito si posa sulla goccia, e lei trema: si capisce che si puo' toccare. */
+  override fun invite(scope: StepScope): InviteGesture = gesture ?: InviteGesture(
+    onTouch = { scope.stage.px(Quiver).let { scope.guide.bump(0, Offset(it, -it)) } },
+  ) { scope.guide.pieces.firstOrNull()?.frame?.center ?: Offset.Zero }.also { gesture = it }
 
   @Composable
   override fun Content(scope: StepScope) = with(scope) {
@@ -111,11 +114,19 @@ internal class DropScene : StepScene {
       try {
         while (true) {
           val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
-          if (c == null || !c.pressed) { tapped = c != null && !c.isConsumed && grip == Offset.Unspecified; if (c == null || c.isConsumed) tracker.resetTracking(); break }
+          if (c == null || !c.pressed) {
+            tapped = c != null && !c.isConsumed && grip == Offset.Unspecified
+            // Anche il dito che si alza passa dalla misura: se prima era fermo, la goccia resta li'.
+            if (c == null || c.isConsumed) tracker.resetTracking() else tracker.addPointerInputChange(c)
+            break
+          }
           if (c.position == c.previousPosition) continue
           tracker.addPointerInputChange(c)
-          // Oltre la soglia si trascina. La presa si rifa' qui, cosi' la goccia non recupera la soglia in un colpo.
-          if (grip == Offset.Unspecified) { if ((c.position - down.position).getDistance() < stage.px(Slop)) continue; grip = center - c.position }
+          // Oltre la soglia si trascina. La goccia resta indietro della soglia e basta: recuperarla in un colpo sarebbe un salto.
+          if (grip == Offset.Unspecified) {
+            val way = c.position - down.position; val far = way.getDistance(); if (far < stage.px(Slop)) continue
+            grip = center - down.position - way * (stage.px(Slop) / far)
+          }
           center = inside(stage, (c.position + grip) / stage.unit).let { stage.at(it.x, it.y) }
           guide.hold(0, center); c.consume()
         }
@@ -170,6 +181,8 @@ internal class DropScene : StepScene {
     private const val Slop = 10f
     /** Quanto cede la goccia toccata, in dp al secondo: si allarga e si schiaccia. */
     private const val Give = 900f
+    /** Quanto trema quando la tocca il dito dell'invito, in dp al secondo. */
+    private const val Quiver = 260f
 
     fun radius(stage: Stage): Float = stage.sand.titleSize * if (stage.landscape) .56f else .485f
 

@@ -336,6 +336,8 @@ FluidPageHost(stack = stack, onBack = { stack = stack.dropLast(1) }) { key ->
 - **`onBack`** si chiama quando un gesto e' confermato (o col back di sistema senza gesto: 3 tasti, Android 13 e prima, tastiera) *prima* che la pagina finisca di uscire: l'app accorcia la pila e la molla continua. Se l'app **non** la accorcia
   (un «salvare le modifiche?») la pagina, dopo due fotogrammi, torna dov'era con la molla del ritorno.
   **Non viene chiamato se una pagina ha un `BackHandler` attivo**: il back confermato passa dal dispatcher, risponde il gestore abilitato registrato per ultimo (dettagli in `pagine-back-e-barra.md`).
+  **Un gesto vale per le due pagine che si vedono**: se prima della conferma quella sotto sparisce o diventa un'altra (`[A, B]` che diventa `[B]` col dito giù) il gesto si annulla, la cima torna a posto e `onBack` non parte. Se cambia
+  solo ciò che sta più in basso, o una voce torna con la stessa chiave, continua. L'host conosce la pila nuova quando si ricompone: un'app che la cambia da sola controlli in `onBack` che sotto la cima ci sia una pagina.
 - **Input bloccato.** Durante una conferma (o un pop) la pagina che esce non prende tocchi; durante un push o un passo fra schede non li prende la pagina coperta (`pageInputGate`).
 - **Chi e' davanti.** `LocalFluidRouteFront` per ogni pagina passa di mano a meta' uscita (`FluidPageMotion.FrontHandoff` = 0,5), in AND con il davanti di chi contiene l'host: serve al vetro e alla chrome per rifrangere la pagina giusta.
   Mentre due pagine si muovono l'host «timbra» (`markMoving`) e il vetro scende alla qualita' di uno scorrimento veloce per quei fotogrammi (due pagine esistono insieme: due fondali, due serie di pannelli).

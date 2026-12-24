@@ -256,10 +256,14 @@ class FluidPageHostState internal constructor() {
   /** R37 · E-108 · Chi vuole sapere se l'host, davanti, ha una pagina da togliere: la chrome della finestra. */
   internal var backHolder: ((Boolean) -> Unit)? = null
 
-  /** R37 · E-108 · Il gestore del back è acceso solo davanti e con una pagina da togliere; lo sa anche la chrome. */
+  /**
+   * R37 · E-108 · Il gestore del back è acceso solo davanti e con una pagina da togliere; lo sa anche la chrome. Un gesto
+   * di sistema già cominciato lo tiene acceso fino alla sua fine: spento a metà, senza altri gestori il sistema chiuderebbe
+   * l'app al posto della pagina.
+   */
   internal fun refreshBackEnabled() {
     val handler = backHandler
-    val enabled = routeFront && stackSize > 1
+    val enabled = routeFront && (stackSize > 1 || (handler as? FluidPageBackHandler)?.inHand == true)
     handler?.isBackEnabled = enabled
     backHolder?.invoke(enabled && handler != null)
   }
@@ -335,7 +339,7 @@ class FluidPageHostState internal constructor() {
     return action
   }
   internal val canRetakeVertical: Boolean get() =
-    vertical && phase == Phase.VerticalSettling && upper == interactionPage
+    vertical && phase == Phase.VerticalSettling && upper == interactionPage && stackSize > 1
   /** A composed destination which paints its own backdrop can reveal the page underneath. */
   internal val ownPageBackground = androidx.compose.runtime.mutableStateMapOf<Any, androidx.compose.ui.graphics.Color>()
   /** Optional face policy for a destination that can prepare its ink while the source is in flight. */
@@ -609,11 +613,35 @@ class FluidPageHostState internal constructor() {
       return
     }
     when (change.kind) {
-      FluidStackChangeKind.None -> if (phase == Phase.Idle) settle()
+      FluidStackChangeKind.None -> if (phase == Phase.Idle) settle() else sameTop(old.getOrNull(old.size - 2))
       FluidStackChangeKind.Pop -> beginPop(change.from!!, change.to!!)
       FluidStackChangeKind.Push, FluidStackChangeKind.Replace -> beginPush(change.from!!, change.to!!)
       FluidStackChangeKind.Peer -> beginPeer(change.from!!, change.to!!, change.direction)
     }
+  }
+
+  /**
+   * La cima è la stessa, ma sotto può essere cambiato qualcosa: [before] era la pagina subito sotto. Un gesto indietro vale
+   * per le due pagine che la persona vede: se quella che si scopriva non c'è più, confermarlo ne aprirebbe un'altra o
+   * toglierebbe la radice. Si annulla: la cima torna a posto, il gettone del dito (e del sistema) non vale più e [onBack]
+   * non parte. Quello che cambia più in basso non conta, e una voce ricreata con la stessa chiave è già al suo posto
+   * ([adoptRestored]).
+   */
+  private fun sameTop(before: Any?) {
+    // Un'entrata copre quello che si vedeva, un'uscita ha già lasciato la pila: qui nessuno deve confermare niente.
+    if (phase == Phase.Pushing || phase == Phase.Peer || upper != processed.lastOrNull()) return
+    val below = processed.getOrNull(processed.size - 2)
+    if (below == before) return
+    val held = phase == Phase.Dragging
+    // Confermato, ma la pagina è ancora nella pila: in verticale [onBack] parte solo a corsa finita.
+    val leaving = phase == Phase.Committing || (phase == Phase.VerticalSettling && settlingOpen == false)
+    dragToken++
+    isInteractive = false
+    // Da qui si scopre la pagina che c'è adesso. Se non ce n'è, resta quella di prima finché la cima non la ricopre.
+    lower = (below ?: lower)?.takeIf(renderable)
+    if (kind == FluidPageMove.Push) show(kind, from = lower, to = to) else show(kind, from = from, to = lower)
+    if (below != null) onTransitionStart(listOfNotNull(upper, below))
+    if (held || leaving) cancelGesture(if (held) 0f else velocityPx)
   }
 
   /**
@@ -1231,6 +1259,9 @@ class FluidPageHostState internal constructor() {
   }
 
   internal fun isDragging(token: Int): Boolean = phase == Phase.Dragging && dragToken == token
+
+  /** Falso quando il gesto [token] l'ha preso un altro dito, o gli sono cambiate le pagine ([sameTop]). */
+  internal fun isCurrent(token: Int): Boolean = dragToken == token
 
   internal val isHorizontalDrag get() = phase == Phase.Dragging && !vertical
 

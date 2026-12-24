@@ -37,7 +37,7 @@ class FrammentoTest {
     val imports = lines.filter { it.startsWith("import ") }
     assertEquals(imports.joinToString("\n"), data.imports)
     assertEquals(source.substringAfter(imports.last() + "\n").trim(), data.code)
-    assertTrue("righe lunghe per un telefono", data.code.lines().all { it.length <= 44 })
+    assertTrue("righe lunghe per un telefono", data.code.lines().all { it.length <= 34 })
     assertEquals(data.imports + "\n\n" + data.code + "\n", data.snippet)
     assertTrue("nel pacchetto del frammento non c'e' niente che si usi senza importarlo", File("src/main/kotlin/dev/antigravity/fluidglass/engine/frammento").list()!!.contentEquals(arrayOf("BarraOra.kt")))
   }

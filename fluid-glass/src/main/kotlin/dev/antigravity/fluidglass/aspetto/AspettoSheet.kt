@@ -17,7 +17,6 @@ import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.net.EngineHttp
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassPreference
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassSheet
-import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidUpdateController
 import dev.antigravity.fluidengine.ui.fluid.fluidAppearanceSection
 import dev.antigravity.fluidengine.ui.fluid.fluidLicensesSection
@@ -46,7 +45,6 @@ internal fun AspettoSheet(visible: Boolean, onDismiss: () -> Unit, settings: Eng
   val updates = remember { lazy { data.value?.let { FluidUpdateController(updater(context, it.updates), run, BuildConfig.VERSION_NAME) } } }
   val title = stringResource(R.string.aspetto_title)
   val licencesTitle = stringResource(R.string.aspetto_licenses)
-  val updatesTitle = stringResource(R.string.aspetto_updates)
 
   FluidGlassSheet(visible, onDismiss, paneTitle = title) {
     val licences = remember(resources) { appLicences(resources, data.value?.repository.orEmpty()) }
@@ -59,7 +57,7 @@ internal fun AspettoSheet(visible: Boolean, onDismiss: () -> Unit, settings: Eng
         onGlassPreferenceChange = { onSettingsChange(settings.copy(glassPreference = it)) },
       )
       if (controller != null) {
-        item(key = "aggiornamenti") { FluidSectionHeader(title = updatesTitle) }
+        // Il titolo lo mette la sezione stessa.
         fluidUpdateSection(
           controller.state, onCheck = controller::check, onInstall = controller::install, currentVersion = BuildConfig.VERSION_NAME,
           lastCheckedAtMillis = controller.lastCheckedAtMillis, supported = supported,

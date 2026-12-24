@@ -95,7 +95,6 @@
   <string name="aspetto_open">Appearance, licenses and updates</string>
   <string name="aspetto_title">Appearance</string>
   <string name="aspetto_licenses">Licenses and credits</string>
-  <string name="aspetto_updates">Updates</string>
   <string name="licence_engine_role">The engine of this app. The app is distributed under GPL-3.0.</string>
   <string name="licence_gabarito_role">The typeface of the name, the headings and the hours.</string>
   <string name="licence_liquidglass_role">Design reference for the motion of some of the glass controls. No code was taken.</string>

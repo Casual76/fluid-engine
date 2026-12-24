@@ -22,10 +22,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.em
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassRole
+import dev.antigravity.fluidengine.ui.fluid.GlassTint
+import dev.antigravity.fluidengine.ui.fluid.GlassTintMode
 import dev.antigravity.fluidengine.ui.fluid.currentGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
@@ -42,12 +45,25 @@ internal fun Stage.dp(value: Float): Dp = with(density) { px(value).toDp() }
 internal fun Stage.round(radius: Float): Shape = RoundedCornerShape(dp(radius))
 
 /**
+ * La pellicola dei pannelli della fine. Stanno su sabbia chiara anche col tema scuro, e il velo che il materiale sceglie da se' li fa
+ * grigi: col tema scuro le scritte non si leggevano. Qui e' detta: crema sul chiaro, bruna e fitta sullo scuro. Col contrasto alzato
+ * l'engine mette la sua pellicola piena, e resta quella.
+ */
+@Composable
+private fun panelTint(): GlassTint {
+  val engine = GlassDefaults.contentTint()
+  if (engine.mode != GlassTintMode.Neutral) return engine
+  return if (GlassDefaults.isDarkSurface()) GlassTint(Color(0xD6241B15), Color(0xF5241B15), Color.White.copy(alpha = .18f))
+  else GlassTint(Color(0x99FFF8E8), Color(0xF7FFF8E8), Color.Black.copy(alpha = .12f))
+}
+
+/**
  * Un pannello di vetro del contenitore della fine. E' un **grande**: non gira col fondo ma segue il tema, sul chiaro chiaro e sul tema
  * scuro scuro (e' come il tema arriva nella fine, design 7).
  */
 @Composable
 internal fun Modifier.panel(shape: Shape): Modifier =
-  fluidGlassPanel(currentGlassBackdrop(), GlassDefaults.contentTint(), shape, GlassRole.Content, large = true)
+  fluidGlassPanel(currentGlassBackdrop(), panelTint(), shape, GlassRole.Content, large = true)
 
 /** Un pannello che si tocca, tutto intero. */
 @Composable
@@ -111,9 +127,13 @@ internal fun LinkButtons(stage: Stage, github: String, docs: String, height: Flo
     Box(one.heightIn(min = stage.dp(height)).pressablePanel(shape, onClick).padding(horizontal = stage.dp(12f), vertical = stage.dp(10f)), Alignment.Center) {
       PanelText(text, stage, 17f, weight = FontWeight.Bold)
     }
+  // Affiancati si dividono la riga secondo quanto sono lunghi: a meta' e meta' «Documentazione» andava a capo a meta' parola.
+  val measurer = rememberTextMeasurer()
+  val word = TextStyle(fontSize = stage.type(17f), fontWeight = FontWeight.Bold, fontFamily = MaterialTheme.typography.bodyLarge.fontFamily)
+  fun share(text: String) = measurer.measure(text, word).size.width + stage.px(40f)
   if (stage.largeText) Column(modifier, verticalArrangement = Arrangement.spacedBy(stage.dp(12f))) {
     One(github, onGithub, Modifier.fillMaxWidth()); One(docs, onDocs, Modifier.fillMaxWidth())
   } else Row(modifier, horizontalArrangement = Arrangement.spacedBy(stage.dp(14f))) {
-    One(github, onGithub, Modifier.weight(1f)); One(docs, onDocs, Modifier.weight(1f))
+    One(github, onGithub, Modifier.weight(share(github))); One(docs, onDocs, Modifier.weight(share(docs)))
   }
 }

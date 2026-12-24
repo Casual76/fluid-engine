@@ -16,7 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -52,6 +55,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import dev.antigravity.fluidengine.ui.fluid.FluidGlass
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassNested
+import dev.antigravity.fluidengine.ui.fluid.FluidSystemContrast
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidSurfaceSide
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidSystemContrast
+import dev.antigravity.fluidengine.ui.fluid.currentFluidReduceTransparency
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidGlass
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
@@ -118,7 +125,7 @@ internal fun StepScope.PhotoCard(
         val c = SandPalette.veil(SandPlace.of(story.place), story.hour)
         val shade = Color(c[0].coerceIn(0f, 1f).pow(1f / 2.2f), c[1].coerceIn(0f, 1f).pow(1f / 2.2f), c[2].coerceIn(0f, 1f).pow(1f / 2.2f))
         val a = presence
-        drawRoundRect(Brush.verticalGradient(0f to shade.copy(alpha = .66f * a), (s.px(if (two) 92f else 84f) / size.height).coerceIn(.01f, .49f) to shade.copy(alpha = 0f), 1f to shade.copy(alpha = 0f)), cornerRadius = CornerRadius(corner))
+        drawRoundRect(Brush.verticalGradient(0f to shade.copy(alpha = FineGeometry.NameShade * a), (s.px(FineGeometry.NameVeil) / size.height).coerceIn(.01f, .49f) to shade.copy(alpha = 0f), 1f to shade.copy(alpha = 0f)), cornerRadius = CornerRadius(corner))
         drawRoundRect(Brush.verticalGradient(0f to Color.Transparent, (1f - s.px(if (two) 130f else 120f) / size.height).coerceIn(.5f, .99f) to Color.Transparent, 1f to shade.copy(alpha = .6f * a)), cornerRadius = CornerRadius(corner))
       }
     },
@@ -152,7 +159,10 @@ internal fun StepScope.PhotoCard(
     })
 
     // Il comando e il tasto sono vetri loro: fuori dal contenitore dei pannelli, che leggerebbe il luogo scuro e scurirebbe tutto.
-    FluidGlassNested {
+    // Dove il vetro e' pieno (Android 11 e prima, trasparenza ridotta, contrasto alto) sarebbe chiaro, e l'ora bianca sparirebbe.
+    val solid = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || currentFluidReduceTransparency() ||
+      LocalFluidSystemContrast.current > FluidSystemContrast.Standard
+    OnPhoto(solid) { FluidGlassNested {
       Control(
         Modifier.layout { measurable, _ ->
           val from = controlAtCollect(s).translate(-card.topLeft)
@@ -185,7 +195,17 @@ internal fun StepScope.PhotoCard(
       ) {
         Box(Modifier.matchParentSize().drawBehind { drawCircle(Color.White, size.minDimension / 2f - s.px(9f)) })
       }
-    }
+    } }
+  }
+}
+
+/** Sopra la foto, che e' scura: con [solid] il tema di chi sta qui e' quello scuro, con l'accento dell'app. */
+@Composable
+private fun OnPhoto(solid: Boolean, content: @Composable () -> Unit) {
+  val scheme = MaterialTheme.colorScheme
+  val dark = remember(scheme) { darkColorScheme(primary = scheme.primary, onPrimary = scheme.onPrimary, surface = Color(0xFF1C1512)) }
+  CompositionLocalProvider(LocalFluidSurfaceSide provides if (solid) true else LocalFluidSurfaceSide.current) {
+    MaterialTheme(colorScheme = if (solid) dark else scheme, content = content)
   }
 }
 

@@ -78,7 +78,6 @@
   <string name="aspetto_open">Aspetto, licenze e aggiornamenti</string>
   <string name="aspetto_title">Aspetto</string>
   <string name="aspetto_licenses">Licenze e crediti</string>
-  <string name="aspetto_updates">Aggiornamenti</string>
   <string name="licence_engine_role">Il motore di quest’app. L’app è distribuita sotto GPL-3.0.</string>
   <string name="licence_gabarito_role">Il carattere del nome, dei titoli e delle ore.</string>
   <string name="licence_liquidglass_role">Riferimento di design per il moto di alcuni comandi di vetro. Nessun codice preso.</string>

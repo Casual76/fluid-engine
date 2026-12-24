@@ -61,7 +61,9 @@ class SovrapposizioniTest {
     val all = pieces()
     for (i in all.indices) for (j in 0 until i) {
       val (a, ra) = all[i]; val (b, rb) = all[j]
-      if (ra.overlaps(rb) && !ra.holds(rb) && !rb.holds(ra)) wrong += "$where: «$a» $ra tocca «$b» $rb"
+      // Due scritte nello stesso identico posto sono una sopra l'altra, anche se l'una «sta dentro» l'altra.
+      val twice = ra == rb && a == b
+      if (ra.overlaps(rb) && (twice || !ra.holds(rb) && !rb.holds(ra))) wrong += "$where: «$a» $ra tocca «$b» $rb"
     }
     if (fine.journey.input.scroll != 0f) return
     val stage = fine.stage

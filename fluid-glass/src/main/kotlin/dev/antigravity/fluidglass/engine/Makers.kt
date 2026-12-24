@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
@@ -31,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -61,8 +64,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassNested
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
@@ -106,8 +115,12 @@ internal fun MakersTabs(stage: Stage, state: MakersState, modifier: Modifier = M
     stringResource(R.string.fine_tab_code), stringResource(R.string.fine_tab_install),
     stringResource(R.string.fine_tab_list), stringResource(R.string.fine_tab_measure),
   )
-  if (!stage.largeText) FluidSegmentedControl(listOf(0, 1, 2, 3), state.tab, { state.tab = it }, modifier) { names[it] }
-  else Column(modifier.panel(stage.round(28f)).padding(stage.dp(8f)), verticalArrangement = Arrangement.spacedBy(stage.dp(8f))) {
+  // Il comando ha un pannello suo: sulla sabbia col tema scuro le parole chiare non si vedevano.
+  if (!stage.largeText) Box(modifier.panel(RoundedCornerShape(percent = 50))) {
+    FluidGlassNested {
+      FluidSegmentedControl(listOf(0, 1, 2, 3), state.tab, { state.tab = it }, content = { option, selected -> SegmentWord(names[option], selected) }) { names[it] }
+    }
+  } else Column(modifier.panel(stage.round(28f)).padding(stage.dp(8f)), verticalArrangement = Arrangement.spacedBy(stage.dp(8f))) {
     for (row in listOf(listOf(0, 1), listOf(2, 3))) Row(horizontalArrangement = Arrangement.spacedBy(stage.dp(8f))) {
       for (i in row) FluidButton(
         names[i], { state.tab = i }, Modifier.weight(1f).semantics { selected = state.tab == i },
@@ -115,6 +128,26 @@ internal fun MakersTabs(stage: Stage, state: MakersState, modifier: Modifier = M
       )
     }
   }
+}
+
+/**
+ * La parola di un segmento, disegnata e non scritta. Il comando compone ogni segmento due volte (la seconda e' la copia che legge la
+ * goccia): con un testo vero la parola starebbe due volte nello stesso posto anche per chi legge lo schermo. Al lettore la dice il
+ * segmento, che con un contenuto suo ha la descrizione.
+ */
+@Composable
+private fun SegmentWord(text: String, selected: Boolean) {
+  val measurer = rememberTextMeasurer()
+  val style = MaterialTheme.typography.bodySmall.copy(
+    color = MaterialTheme.colorScheme.onSurface, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+  )
+  Box(
+    Modifier.fillMaxSize().drawBehind {
+      val room = (size.width - 8.dp.toPx()).roundToInt().coerceAtLeast(0)
+      val word = measurer.measure(text, style, TextOverflow.Ellipsis, softWrap = false, maxLines = 1, constraints = Constraints(maxWidth = room))
+      drawText(word, topLeft = Offset((size.width - word.size.width) / 2f, (size.height - word.size.height) / 2f))
+    },
+  )
 }
 
 /** Il pannello della scheda scelta. [bounded] e' vero con due colonne: l'altezza e' fissa e il contenuto scorre dentro. */

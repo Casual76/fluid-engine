@@ -18,23 +18,32 @@ fun BarraOra() {
   var ora by remember {
     mutableFloatStateOf(17.4f)
   }
+  val barra = Modifier
+    .fluidGlass(FluidGlass.Clear)
+    .padding(horizontal = 20.dp)
   Row(
-    Modifier.fluidGlass(FluidGlass.Clear)
-      .padding(horizontal = 20.dp),
+    barra,
     verticalAlignment =
       Alignment.CenterVertically,
   ) {
     FluidSlider(ora, { ora = it },
       Modifier.weight(1f),
       valueRange = 0f..23.98f)
-    Text(orario(ora),
-      Modifier.padding(start = 14.dp),
+    Text(
+      orario(ora),
+      Modifier.padding(
+        start = 14.dp),
       Color.White,
-      fontWeight = FontWeight.Bold)
+      fontWeight =
+        FontWeight.Bold,
+    )
   }
 }
 
-private fun orario(h: Float): String {
+private fun orario(
+  h: Float,
+): String {
   val m = (h * 60 + .01f).toInt()
-  return "%02d:%02d".format(m / 60, m % 60)
+  return "%02d:%02d"
+    .format(m / 60, m % 60)
 }

@@ -97,6 +97,9 @@ internal class FineGeometry(val stage: Stage) {
   private fun scaled(dp: Float) = Stage.scaledType(dp, fontScale)
 
   companion object {
+    /** Il velo sotto il nome del luogo, in alto nella scheda: quanto e' alto e quanto scurisce. Con meno, sulla costa il nome non si legge. */
+    const val NameVeil = 112f
+    const val NameShade = .78f
     const val CardCorner = 30f
     private const val MaxColumn = 560f
     private const val MinCard = 240f

@@ -7,16 +7,21 @@ import android.graphics.Color
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.font.FontWeight
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidglass.contract.Stage
+import dev.antigravity.fluidglass.guide.ChromePlaces
 import dev.antigravity.fluidglass.op1.Banco
 import dev.antigravity.fluidglass.op1.DispositivoDiProva
 import dev.antigravity.fluidglass.op1.MemoriaDiProva
@@ -69,16 +74,30 @@ class ContrastoTest {
     val w = shot.width; val h = shot.height
     val pixels = IntArray(w * h); shot.getPixels(pixels, 0, w, 0, 0, w, h)
     val stage = fine.stage
-    // Sotto la barra di stato le scritte scorse sfumano apposta: non si contano li'.
-    val top = if (fine.journey.input.scroll > 0f) stage.px(70f).toInt() else 0
+    // Sotto la barra di stato e i tasti le scritte scorse sfumano apposta: non si contano li'.
+    val top = if (fine.journey.input.scroll > 0f) stage.px(ChromePlaces(stage).backY + ChromePlaces.Radius + 22f).toInt() else 0
+    fun inside(box: Rect) = box.width >= 4f && box.top >= top && box.bottom <= h && box.left >= 0f && box.right <= w
+    val words = ArrayList<Word>()
     for ((node, layout) in fine.texts()) {
       val text = layout.layoutInput.text
       val style = layout.layoutInput.style
       val box = node.boundsInRoot
-      if (text.text.isBlank() || box.width < 4f || box.top < top || box.bottom > h || box.left < 0f || box.right > w) continue
-      if (box.height < layout.size.height * .95f) continue
+      if (text.text.isBlank() || !inside(box) || box.height < layout.size.height * .95f) continue
       val inks = (text.spanStyles.map { it.item.color } + style.color).filter { it.isSpecified && it.alpha > .99f }.map { it.toArgb() }.distinct()
-      if (inks.isEmpty()) continue
+      if (inks.isNotEmpty()) words += Word(text.text, box, inks, with(stage.density) { style.fontSize.toPx() } / stage.unit, (style.fontWeight ?: FontWeight.Normal).weight)
+    }
+    // Le parole dei segmenti sono disegnate: l'inchiostro e' il punto del segmento piu' lontano dal fondo.
+    for (node in fine.nodes()) {
+      if (node.config.getOrNull(SemanticsProperties.Role) != Role.Tab) continue
+      val name = node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString() ?: continue
+      val box = node.boundsInRoot
+      if (!inside(box)) continue
+      val here = ArrayList<Int>()
+      for (y in box.top.toInt() + 4 until box.bottom.toInt() - 4) for (x in box.left.toInt() + 8 until box.right.toInt() - 8) here += pixels[y * w + x]
+      val middle = here.map { light(it) }.sorted()[here.size / 2]
+      words += Word(name, box, listOf(here.maxBy { ratio(light(it), middle) }), 12f, 500)
+    }
+    for ((text, box, inks, dp, weight) in words) {
       val x0 = (box.left.toInt() - 4).coerceAtLeast(0); val y0 = (box.top.toInt() - 4).coerceAtLeast(0)
       val x1 = (box.right.toInt() + 4).coerceAtMost(w - 1); val y1 = (box.bottom.toInt() + 4).coerceAtMost(h - 1)
       val bw = x1 - x0 + 1; val bh = y1 - y0 + 1
@@ -105,14 +124,15 @@ class ContrastoTest {
         }
       }
       if (low == 99f) continue
-      val dp = with(stage.density) { style.fontSize.toPx() } / stage.unit
-      val big = dp >= 24f || dp >= 18.66f && (style.fontWeight ?: FontWeight.Normal).weight >= 700
+      val big = dp >= 24f || dp >= 18.66f && weight >= 700
       val need = if (big) 3f else 4.5f
-      val key = "$where · " + text.text.replace('\n', ' ').take(36)
+      val key = "$where · " + text.replace('\n', ' ').take(36)
       worst[key] = low to need
     }
     shot.recycle()
   }
+
+  private data class Word(val text: String, val box: Rect, val inks: List<Int>, val dp: Float, val weight: Int)
 
   private fun report(name: String) {
     val sorted = worst.entries.sortedBy { it.value.first / it.value.second }
@@ -156,7 +176,7 @@ class ContrastoTest {
     show(17.4f); walk("scuro"); report("scuro")
   }
 
-  @Test @Config(qualifiers = "it-w1205dp-h753dp-land-mdpi") fun `tablet sdraiato`() {
+  @Test @Config(qualifiers = "it-w1205dp-h753dp-land-xhdpi") fun `tablet sdraiato`() {
     show(12f)
     measure("tablet")
     for (tab in listOf("Installa", "Elenco", "Misura")) { fine.click(tab, exact = true); fine.frames(10); measure("tablet $tab") }

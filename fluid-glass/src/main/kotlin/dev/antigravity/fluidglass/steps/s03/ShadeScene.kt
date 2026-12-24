@@ -33,7 +33,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
@@ -183,8 +182,9 @@ internal class ShadeScene : StepScene {
     }
     val icon = with(density) { (px * fit * IconShare).toDp() }
     // Larga quanto le serve, non quanto il pezzo: il riquadro ha la misura del pezzo **d'arrivo**, che lasciando il passo e' una goccia stretta,
-    // e la scritta che sta svanendo si tagliava («Al sol»).
-    Row(Modifier.wrapContentWidth(unbounded = true).clearAndSetSemantics { testTag = WordsTag }, verticalAlignment = Alignment.CenterVertically) {
+    // e la scritta che sta svanendo si tagliava («Al sol»). La scritta resta testo vero: la leggono il lettore di schermo e le prove della regola
+    // «niente si sovrappone».
+    Row(Modifier.wrapContentWidth(unbounded = true).semantics { testTag = WordsTag }, verticalAlignment = Alignment.CenterVertically) {
       FluidIcon(if (dark) StepIcons.Moon else StepIcons.Sun, null, size = icon)
       Spacer(Modifier.width(with(density) { stage.px(Gap).toDp() }))
       BasicText(if (dark) shady else sunny, style = style.copy(color = LocalContentColor.current, fontSize = base * fit), maxLines = 1, softWrap = false)

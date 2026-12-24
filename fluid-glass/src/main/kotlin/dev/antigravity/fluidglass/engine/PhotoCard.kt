@@ -148,8 +148,7 @@ internal fun StepScope.PhotoCard(
 
     // Il comando e il tasto sono vetri loro: fuori dal contenitore dei pannelli, che leggerebbe il luogo scuro e scurirebbe tutto.
     FluidGlassNested {
-      HourControl(
-        story.hour, { story.hour = it; input.hour = it },
+      Control(
         Modifier.layout { measurable, _ ->
           val from = controlAtCollect(s).translate(-card.topLeft)
           val e = travel(sinceArrival)
@@ -184,6 +183,10 @@ internal fun StepScope.PhotoCard(
     }
   }
 }
+
+/** Il comando legge l'ora qui e non nella scheda: trascinandolo si ricompone solo lui, non le foto e il tasto, a ogni fotogramma. */
+@Composable
+private fun StepScope.Control(modifier: Modifier) = HourControl(story.hour, { story.hour = it; input.hour = it }, modifier)
 
 @Composable
 private fun StepScope.Polaroid(photo: Photo, width: Float, time: TextStyle, from: Offset, still: Boolean) {

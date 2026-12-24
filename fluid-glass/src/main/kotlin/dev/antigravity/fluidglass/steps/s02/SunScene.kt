@@ -5,7 +5,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -19,9 +21,13 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -37,7 +43,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntSize
-import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.FluidHaptics
@@ -52,7 +57,11 @@ import dev.antigravity.fluidglass.contract.StepScene
 import dev.antigravity.fluidglass.contract.StepScope
 import dev.antigravity.fluidglass.contract.Story
 import dev.antigravity.fluidglass.control.clockText
+import dev.antigravity.fluidglass.guide.DarkInk
+import dev.antigravity.fluidglass.guide.LightInk
+import dev.antigravity.fluidglass.guide.SandInk
 import dev.antigravity.fluidglass.guide.StepIcons
+import dev.antigravity.fluidglass.guide.stiffnessOf
 import dev.antigravity.fluidglass.world.SandLayout
 import dev.antigravity.fluidglass.world.SandPalette
 import kotlin.coroutines.coroutineContext
@@ -110,7 +119,7 @@ internal class SunScene : StepScene {
     LaunchedEffect(stage.size) { sun.forgetOffset() }
     Box(Modifier.fillMaxSize().pointerInput(stage) { drags(scope) })
     Slider(scope)
-    if (icon) OnGlass(0, Modifier) { SunIcon(stage, reduced) }
+    if (icon) SunMark(reduced)
   }
 
   // --- il tempo
@@ -240,19 +249,38 @@ internal class SunScene : StepScene {
 
   // --- quello che si vede sul vetro
 
-  /** Sole di giorno, luna di notte: si scambiano girando, e da fermo non si muove niente. */
+  /**
+   * Il sole di giorno, la luna di notte: si scambiano girando, e da fermo non si muove niente.
+   *
+   * Non passa da `OnGlass`: la goccia limpida non ha un corpo suo, sotto il simbolo si vede la sabbia. L'engine tiene l'inchiostro di prima finche'
+   * lo sfondo non passa la sua seconda soglia (alle 7 il sole era bianco sul corallo chiaro, 1,7:1) e nel giro lo fa svanire. Qui il colore e'
+   * quello che la sabbia da' alle scritte, come la frase e il numero: chiaro sulla sabbia scura, scuro su quella chiara.
+   */
   @Composable
-  private fun SunIcon(stage: Stage, reduced: Boolean) {
+  private fun StepScope.SunMark(reduced: Boolean) {
     val night by remember { derivedStateOf { !SandPalette.isDay(shownHour) } }
+    val light by remember { derivedStateOf { LightByMinute[(SandPalette.wrap(shownHour) * 60f).toInt().coerceIn(0, LightByMinute.lastIndex)] } }
     val turn = remember { Animatable(if (night) 1f else 0f) }
+    val tone = remember { Animatable(if (light) 1f else 0f) }
     LaunchedEffect(night, reduced) {
       val to = if (night) 1f else 0f
       if (reduced) turn.snapTo(to) else turn.animateTo(to, spring(.7f, 380f))
     }
+    LaunchedEffect(light, reduced) {
+      val to = if (light) 1f else 0f
+      if (reduced) tone.snapTo(to) else tone.animateTo(to, spring(1f, stiffnessOf(.24f)))
+    }
+    val sunny = rememberVectorPainter(StepIcons.Sun); val moon = rememberVectorPainter(StepIcons.Moon)
     val side = with(stage.density) { stage.px(stage.sand.sunRadius * .92f).toDp() }
-    Box(contentAlignment = Alignment.Center) {
-      FluidIcon(StepIcons.Sun, null, Modifier.graphicsLayer { val t = turn.value; alpha = (1f - t).coerceIn(0f, 1f); rotationZ = t * 90f; scaleX = 1f - .4f * t; scaleY = scaleX; compositingStrategy = CompositingStrategy.ModulateAlpha }, size = side)
-      FluidIcon(StepIcons.Moon, null, Modifier.graphicsLayer { val t = turn.value; alpha = t.coerceIn(0f, 1f); rotationZ = (t - 1f) * 90f; scaleX = .6f + .4f * t; scaleY = scaleX; compositingStrategy = CompositingStrategy.ModulateAlpha }, size = side)
+    Box(Modifier.onPiece(0).arriving(), Alignment.Center) {
+      Spacer(
+        Modifier.size(side).drawBehind {
+          val t = turn.value
+          val ink = ColorFilter.tint(lerp(DarkInk, LightInk, tone.value.coerceIn(0f, 1f)))
+          if (t < 1f) rotate(t * 90f) { scale(1f - .4f * t) { with(sunny) { draw(size, (1f - t).coerceIn(0f, 1f), ink) } } }
+          if (t > 0f) rotate((t - 1f) * 90f) { scale(.6f + .4f * t) { with(moon) { draw(size, t.coerceIn(0f, 1f), ink) } } }
+        },
+      )
     }
   }
 
@@ -266,6 +294,8 @@ internal class SunScene : StepScene {
   }.also { gesture = it }
 
   internal companion object {
+    /** A quali minuti del giorno la sabbia e' scura, e il simbolo chiaro: contati una volta, non a ogni fotogramma. */
+    private val LightByMinute by lazy { BooleanArray(24 * 60) { SandInk.of(Step.Sun, it / 60f).phrase } }
     /** Si parte dalle 7 e 30, sul corallo: cosi' il passo 3 arriva con un colore diverso. */
     const val Morning = 7.5f
     /** Dopo quattro ore di strada il gesto e' riuscito. */

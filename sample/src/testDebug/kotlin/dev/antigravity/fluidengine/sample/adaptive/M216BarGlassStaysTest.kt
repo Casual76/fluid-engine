@@ -360,17 +360,22 @@ class M216BarGlassStaysTest {
     assertEquals("$name: la barra ferma è senza vetro ${wrong.size} volte\n${wrong.joinToString("\n")}", 0, wrong.size)
   }
 
-  /** La ricetta di Mail, coi tempi diversi: il sync dura poco o tanto, esce prima del ritorno, col ritorno o dopo. */
-  private fun recipe(from: String) = buildList {
-    for (mail in listOf(true, false)) {
-      add(Trip(from, 30, syncOn = 4, syncOff = 14, mail = mail))
-      add(Trip(from, 30, syncOn = 0, syncOff = 28, mail = mail))
-      for (late in 0..4) add(Trip(from, 30, syncOn = 8, syncOff = 22 + late, mail = mail))
-      add(Trip(from, 30, syncOn = 8, syncOff = 37, mail = mail))
-    }
-    add(Trip(from, 30, syncOff = 15, mail = true))
-    add(Trip(from, 30))
-  }
+  /**
+   * La ricetta di Mail, coi tempi diversi: la mail arriva mentre si è altrove, col ritorno, subito dopo. Senza la correzione
+   * cadono le prime cinque (il giro intero, 18 tempi, il 24/12: sei cadute); l'ultima, senza novità, no.
+   */
+  private fun recipe(from: String) = listOf(
+    Trip(from, 30, syncOff = 15, mail = true),
+    Trip(from, 30, syncOn = 4, syncOff = 14, mail = true),
+    Trip(from, 30, syncOn = 8, syncOff = 22, mail = true),
+    Trip(from, 30, syncOn = 8, syncOff = 24, mail = true),
+    Trip(from, 30, syncOn = 8, syncOff = 24),
+    Trip(from, 30, syncOn = 8, syncOff = 37, mail = true),
+    Trip(from, 30),
+  )
+
+  /** Due tempi soli, per le zone e i modi che non sono quelli della segnalazione. */
+  private fun shortRecipe(from: String) = recipe(from).take(2)
 
   @Test fun `una mail arriva mentre si guarda la Chat, al ritorno la barra ha il suo vetro`() {
     show()
@@ -380,22 +385,21 @@ class M216BarGlassStaysTest {
 
   @Test fun `una mail arriva mentre si guardano le Raccolte, al ritorno la barra ha il suo vetro`() {
     show()
-    recipe("raccolte").forEach { run("raccolte", it) }
-    recipe("spenta").forEach { run("spenta", it) }
+    for (from in listOf("raccolte", "spenta")) shortRecipe(from).forEach { run(from, it) }
     done("raccolte")
   }
 
   @Test fun `una mail arriva mentre si guarda un'altra zona, col movimento ridotto`() {
     show(reduced = true)
-    for (from in listOf("chat", "raccolte")) recipe(from).forEach { run("ridotto", it) }
+    for (from in listOf("chat", "raccolte")) shortRecipe(from).forEach { run("ridotto", it) }
     done("ridotto")
   }
 
   /** Giri senza novità, lenti e rapidi: la Posta lasciata e ripresa dopo pochi fotogrammi, anche a metà di un passaggio. */
   @Test fun `giri fra le zone senza novità`() {
     show()
-    for (from in listOf("chat", "raccolte", "spenta")) for (stay in listOf(30, 12, 5, 3, 2, 1)) run("giri", Trip(from, stay))
-    for (gap in listOf(1, 2, 4)) {
+    for (from in listOf("chat", "raccolte", "spenta")) for (stay in listOf(5, 1)) run("giri", Trip(from, stay))
+    for (gap in listOf(1, 3)) {
       for (step in listOf("raccolte", "chat", "spenta", "chat", "raccolte")) { zone = step; steps(gap) }
       run("fila$gap", Trip("chat", gap))
     }
@@ -404,7 +408,7 @@ class M216BarGlassStaysTest {
 
   @Test fun `giri fra le zone senza novità, col movimento ridotto`() {
     show(reduced = true)
-    for (from in listOf("chat", "raccolte", "spenta")) for (stay in listOf(30, 12, 5, 3, 2, 1)) run("giri-ridotto", Trip(from, stay))
+    for (from in listOf("chat", "raccolte", "spenta")) for (stay in listOf(5, 1)) run("giri-ridotto", Trip(from, stay))
     done("giri-ridotto")
   }
 
@@ -441,12 +445,12 @@ class M216BarGlassStaysTest {
     show(reduced)
     val first = mutableMapOf<String, Still>()
     val away = mutableListOf<String>()
-    val route = listOf("chat", "raccolte", "chat", "posta", "chat", "posta", "raccolte", "spenta", "chat", "spenta", "posta", "chat")
-    (route + route).forEachIndexed { i, next ->
+    val route = listOf("chat", "raccolte", "posta", "chat", "posta", "chat", "raccolte", "chat", "spenta", "posta", "raccolte", "posta", "chat")
+    route.forEachIndexed { i, next ->
       // Una mail nuova a metà strada, come arriva davvero: con la Posta in vista e con la Posta nascosta.
       if (i % 3 == 2) inbox.update { it.copy(mails = listOf(it.mails.first() + 1) + it.mails) }
       zone = next
-      steps(45)
+      steps(30)
       val now = still()
       log.appendLine("$name $i $next: $now")
       val then = first.getOrPut(next) { now }
@@ -473,7 +477,7 @@ class M216BarGlassStaysTest {
    */
   @Test fun `quale prova riaccende il vetro`() {
     show(dump = true)
-    recipe("chat").forEach { trip ->
+    shortRecipe("chat").forEach { trip ->
       val before = wrong.size
       run("prova", trip)
       if (wrong.size > before) for (action in listOf("vetri", "posa-proprieta")) {

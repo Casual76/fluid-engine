@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
+import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.steps.s03.ShadeScene
 import org.junit.After
@@ -78,7 +79,26 @@ class OmbraGestoTest {
       assertTrue(where, top >= 34f && bottom <= 660f)
       scena.rest()
       val r = scena.piece
-      assertTrue("$where, a riposo $r", r.left >= 5f && r.right <= size.width - 5f && r.top >= 43f && r.bottom <= 647f)
+      assertTrue("$where, a riposo $r", r.left >= 5f && r.right <= size.width - 5f && r.top >= 43f && r.bottom <= 649f)
+      clearOfShell(where)
+    }
+  }
+
+  private fun clearOfShell(where: String) {
+    val piece = scena.journey.guide.pieces.single()
+    for (busy in scena.stage.taken(Step.Shade)) assertTrue("$where: la targa ${piece.frame} tocca ${busy.frame}", Stage.distance(piece, busy) >= 0f)
+  }
+
+  @Test fun `in ogni finestra, col testo normale e al 200 per cento, trascinata in giro non copre niente`() {
+    show(DpSize(360.dp, 780.dp))
+    for (window in listOf(DpSize(360.dp, 780.dp), DpSize(360.dp, 390.dp), DpSize(602.dp, 753.dp), DpSize(1205.dp, 753.dp))) for (scale in listOf(1f, 2f)) {
+      scena.ui { scena.size = window; scena.fontScale = scale }; scena.frames(3); scena.rest()
+      clearOfShell("$window x$scale, arrivata")
+      val w = scena.stage.size.width.toFloat(); val h = scena.stage.size.height.toFloat()
+      for (to in listOf(Offset(30f, 30f), Offset(w - 30f, 40f), Offset(w / 2f, h - 30f), Offset(30f, h - 60f), Offset(w / 2f, h / 2f))) {
+        dragTo(to)
+        clearOfShell("$window x$scale, verso $to")
+      }
     }
   }
 

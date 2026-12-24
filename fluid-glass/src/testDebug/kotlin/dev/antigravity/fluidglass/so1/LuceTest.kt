@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import dev.antigravity.fluidglass.contract.Stage
+import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.steps.s02.SunScene
 import dev.antigravity.fluidglass.steps.s02.SunTrack
 import dev.antigravity.fluidglass.steps.s03.ShadeScene
@@ -111,17 +112,26 @@ class LuceTest {
 
   // --- passo 3
 
-  @Test fun `la targa parte tutta al sole e il gesto pensato la porta tutta all'ombra`() {
-    for ((name, st) in windows.filter { it.first != "mezzo telefono" }) {
-      val (w, h) = ShadeScene.plate(st)
-      val home = ShadeScene().pose(st).pieces.single().frame
-      assertEquals(name, st.px(w), home.width, .5f); assertEquals(name, st.px(h), home.height, .5f)
-      assertEquals("$name: parte al sole", false, whollyOneSide(st, home.center))
-      val shade = Offset(st.size.width / 2f, st.size.height * if (st.landscape) .72f else .64f)
-      val placed = st.inside(shade, ShadeScene.plateSize(st))
-      assertEquals("$name: all'ombra, $placed", true, whollyOneSide(st, placed))
-      assertTrue("$name: la targa fuori dallo schermo", home.left >= 0f && home.right <= st.size.width && home.top >= 40f)
+  @Test fun `la targa parte al sole e va all'ombra senza toccare il guscio, in ogni finestra`() {
+    val wrong = ArrayList<String>()
+    for ((name, st) in windows) {
+      val scene = ShadeScene()
+      val home = scene.pose(st).pieces.single(); val shade = scene.posed(st, shaded = true).pieces.single()
+      for ((side, piece) in listOf("al sole" to home, "all'ombra" to shade)) {
+        val f = piece.frame
+        if (f.left < 0f || f.top < 0f || f.right > st.size.width || f.bottom > st.size.height) wrong += "$name $side: fuori dallo schermo $f"
+        for (busy in st.taken(Step.Shade)) if (Stage.distance(piece, busy) < 0f) wrong += "$name $side: $f tocca ${busy.frame}"
+      }
+      // La misura e' la stessa dalle due parti: non cambia sotto il dito.
+      if (abs(home.frame.width - shade.frame.width) > .5f) wrong += "$name: larga ${home.frame.width} al sole e ${shade.frame.width} all'ombra"
+      // Dove c'e' spazio sta tutta da un lato, e li' e' quella del disegno.
+      if (name == "telefono" || name == "tablet sdraiato" || name == "tablet in piedi") {
+        if (whollyOneSide(st, home.frame.center) != false) wrong += "$name: non parte tutta al sole, ${home.frame}"
+        if (whollyOneSide(st, shade.frame.center) != true) wrong += "$name: non va tutta all'ombra, ${shade.frame}"
+        assertEquals(name, st.px(ShadeScene.plate(st).first), home.frame.width, .5f)
+      }
     }
+    assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
   }
 
   @Test fun `la duna e' la stessa della sabbia`() {

@@ -1,9 +1,13 @@
 package dev.antigravity.fluidglass.so1
 
+import android.content.Context
 import android.graphics.PathMeasure
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import androidx.test.core.app.ApplicationProvider
 import dev.antigravity.fluidglass.contract.Stage
+import dev.antigravity.fluidglass.contract.Step
+import dev.antigravity.fluidglass.guide.measureWords
 import dev.antigravity.fluidglass.steps.s02.SunTrack
 import dev.antigravity.fluidglass.world.ClockFace
 import dev.antigravity.fluidglass.world.SandTables
@@ -38,6 +42,29 @@ class CifreTest {
       } while (measure.nextContour())
       points
     }
+  }
+
+  /** La regola di tutta l'app (piano, 4.3): niente tocca niente. Il sole gira, quindi si guarda a ogni ora, con le frasi misurate nelle due lingue. */
+  @Test fun `girando, il sole non tocca mai indietro, il numero, la frase o avanti`() = clear()
+  @Test @Config(qualifiers = "it") fun `girando, il sole non tocca il guscio nemmeno in italiano`() = clear()
+
+  private fun clear() {
+    val resources = ApplicationProvider.getApplicationContext<Context>().resources
+    val wrong = ArrayList<String>()
+    for ((name, w, h) in listOf(Triple("telefono", 360, 780), Triple("mezzo telefono", 360, 390), Triple("mezzo tablet", 602, 753), Triple("tablet sdraiato", 1205, 753), Triple("tablet in piedi", 753, 1205))) {
+      for (scale in floatArrayOf(1f, 2f)) {
+        val bare = stage(w, h, scale); val st = bare.copy(words = measureWords(resources, bare)); val s = st.sand
+        var hour = 0f
+        while (hour < 24f) {
+          val a = SunTrack.angleOf(hour)
+          val drop = st.circle(s.orbitX + cos(a) * s.orbitA, s.orbitY + sin(a) * s.orbitB, s.sunRadius)
+          val hit = st.taken(Step.Sun).firstOrNull { Stage.distance(drop, it) < 0f }
+          if (hit != null) { wrong += "$name, testo $scale, alle $hour: goccia ${drop.frame} su ${hit.frame}"; break }
+          hour += .1f
+        }
+      }
+    }
+    assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
   }
 
   @Test fun `sole e luna non toccano le cifre, a nessuna ora, anche alle 6 e alle 23 e 58`() {

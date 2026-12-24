@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -87,6 +89,7 @@ internal class Scena(private val compose: AndroidComposeTestRule<*, ComponentAct
   var settings by mutableStateOf(EngineSettings())
   var solid by mutableStateOf(false)
   var keyboard by mutableStateOf(false)
+  var fontScale by mutableStateOf(1f)
   private val mode = object : InputModeManager {
     override val inputMode get() = if (keyboard) InputMode.Keyboard else InputMode.Touch
     override fun requestInputMode(inputMode: InputMode) = false
@@ -105,7 +108,8 @@ internal class Scena(private val compose: AndroidComposeTestRule<*, ComponentAct
       val context = LocalContext.current
       val w = size
       val app = @Composable {
-        CompositionLocalProvider(LocalFluidReduceTransparency provides solid, LocalInputModeManager provides mode) {
+        val base = LocalDensity.current; val density = remember(fontScale) { Density(base.density, fontScale) }
+        CompositionLocalProvider(LocalFluidReduceTransparency provides solid, LocalInputModeManager provides mode, LocalDensity provides density) {
           JourneyApp(remember { JourneyPrefs(context) }, world, RegiaStart(step), watch = { journey = it })
         }
       }

@@ -692,6 +692,10 @@ private fun <K : Any> PageLayer(
   val hiddenFromAccessibility = (entering && !isUpper) || state.blocksInput(page) ||
     (!isUpper && (state.phase == FluidPageHostState.Phase.Dragging || state.phase == FluidPageHostState.Phase.Cancelling))
   val coveredState = rememberUpdatedState(covered)
+  // M-215: il fuoco è della cima della pila. Nella sua prima composizione può già chiederlo: lo stato la conosce solo dopo.
+  val pageFocus = rememberPageFocus(covered = !isUpper && state.interactionPage != page) {
+    state.interactionPage == page || (isUpper && (entering || !state.initialized))
+  }
   // Il ruolo si legge dallo stato, non dalla composizione: vedi [pageLayer].
   val front = remember(state, page, parentFront) {
     derivedStateOf {
@@ -753,6 +757,7 @@ private fun <K : Any> PageLayer(
       .zoomCrossfade(state, page, pageColor)
       .then(if (pageColor.isSpecified && page !in state.ownPageBackground) Modifier.background(pageColor) else Modifier)
       .pageInputGate(state, page)
+      .then(pageFocus.modifier)
       .then(when {
         covered -> Modifier.clearAndSetSemantics { }
         hiddenFromAccessibility -> Modifier.clearAndSetSemantics { hideFromAccessibility() }
@@ -763,6 +768,7 @@ private fun <K : Any> PageLayer(
     CompositionLocalProvider(
       LocalCoveredGlassView provides (if (covered) LocalView.current else LocalCoveredGlassView.current),
       LocalSharedPage provides sharedSpace,
+      LocalPageFocus provides pageFocus,
       // Revisione della R37 · M-147: una pagina ha la sua transizione, che copre il primo fotogramma dei vetri che nascono
       // con lei; la zona di un pannello che contiene l'host (`FluidListDetailScaffold`) vale per lei solo dopo ([pageRegion]).
       LocalFluidGlassBirthRegion provides pageRegion,

@@ -30,6 +30,7 @@ import dev.antigravity.fluidglass.world.SandWorld
 import kotlin.math.abs
 import kotlin.math.pow
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -90,10 +91,12 @@ class ContrastoTest {
     for (node in fine.nodes()) {
       if (node.config.getOrNull(SemanticsProperties.Role) != Role.Tab) continue
       val name = node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString() ?: continue
-      val box = node.boundsInRoot
-      if (!inside(box)) continue
+      // Solo il mezzo del segmento: agli angoli dei due segmenti estremi c'e' la sabbia fuori dalla capsula, chiara come le parole.
+      val all = node.boundsInRoot
+      val box = Rect(all.left + all.height * .4f, all.top + all.height * .2f, all.right - all.height * .4f, all.bottom - all.height * .2f)
+      if (!inside(all)) continue
       val here = ArrayList<Int>()
-      for (y in box.top.toInt() + 4 until box.bottom.toInt() - 4) for (x in box.left.toInt() + 8 until box.right.toInt() - 8) here += pixels[y * w + x]
+      for (y in box.top.toInt() until box.bottom.toInt()) for (x in box.left.toInt() until box.right.toInt()) here += pixels[y * w + x]
       val middle = here.map { light(it) }.sorted()[here.size / 2]
       words += Word(name, box, listOf(here.maxBy { ratio(light(it), middle) }), 12f, 500)
     }
@@ -168,6 +171,20 @@ class ContrastoTest {
     println("CONTRASTO scheda:\n" + worst.entries.joinToString("\n") { "  %.2f / %.1f  %s".format(java.util.Locale.ROOT, it.value.first, it.value.second, it.key) })
     assertTrue("sotto soglia: $under", under.isEmpty())
   }
+
+  /** Senza la lente il comando sulla foto ha un altro vetro: il nome e l'ora si misurano anche li'. */
+  private fun card(where: String) {
+    show(17.4f); measure(where)
+    worst.keys.retainAll { it.endsWith("· Cratere") || it.endsWith("· 17:24") }
+    println("CONTRASTO $where: " + worst.entries.joinToString { "%.2f/%.1f %s".format(java.util.Locale.ROOT, it.value.first, it.value.second, it.key) })
+    assertEquals(worst.keys.toString(), 2, worst.size)
+    val under = worst.entries.filter { it.value.first < it.value.second }
+    assertTrue("sotto soglia: $under", under.isEmpty())
+  }
+
+  @Test @Config(sdk = [32]) fun `su Android 12 il nome e l'ora si leggono`() = card("android 12")
+
+  @Test @Config(sdk = [28]) fun `su Android 9 il nome e l'ora si leggono`() = card("android 9")
 
   @Test fun `chiaro, la pagina scorsa`() { show(17.4f); walk("chiaro"); report("chiaro") }
 

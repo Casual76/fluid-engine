@@ -172,5 +172,6 @@ class FotoFineTest {
     val frames = ArrayList<Bitmap>()
     for (i in 0..56) { fine.frame(); if (i % 8 == 0) frames += Banco.shot(compose.activity.window) }
     Banco.strip(frames, "passaggio/8-fine-tablet.png", 500); frames.forEach { it.recycle() }
+    fine.settle(Step.Engine); save("passaggio/fine-arrivata-tablet.png")
   }
 }

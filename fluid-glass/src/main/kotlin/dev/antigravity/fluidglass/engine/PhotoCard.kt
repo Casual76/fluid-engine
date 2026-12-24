@@ -159,8 +159,8 @@ internal fun StepScope.PhotoCard(
     })
 
     // Il comando e il tasto sono vetri loro: fuori dal contenitore dei pannelli, che leggerebbe il luogo scuro e scurirebbe tutto.
-    // Dove il vetro e' pieno (Android 11 e prima, trasparenza ridotta, contrasto alto) sarebbe chiaro, e l'ora bianca sparirebbe.
-    val solid = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || currentFluidReduceTransparency() ||
+    // Senza la lente (Android 12 e prima) o col vetro pieno (trasparenza ridotta, contrasto alto) sarebbe chiaro, e l'ora bianca sparirebbe.
+    val solid = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || currentFluidReduceTransparency() ||
       LocalFluidSystemContrast.current > FluidSystemContrast.Standard
     OnPhoto(solid) { FluidGlassNested {
       Control(

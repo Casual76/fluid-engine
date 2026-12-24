@@ -267,11 +267,14 @@ l'account qui?**
 
 - **La copia locale non invita nessuno.** Dice com'era l'ultima volta, e nel frattempo lo Store può aver chiuso: può averla
   scritta un'app che non conosceva `accountOpen`, o uno Store che allora era aperto. Un campo che manca vuol dire «come
-  prima» solo in una risposta viva. Quindi per chi è fuori la riga arriva un attimo dopo l'avvio del processo, anche con lo
-  Store 1.9.1: meglio così che una promessa ritirata.
-- **Dal primo fotogramma.** Chi era dentro lo è da subito, col suo nome (letto da un file piccolo, `pampa_account_hint`, che
-  si svuota all'uscita), e senza Store si sa già. Unica eccezione: al primo avvio dopo il passaggio alla R39.4 il nome arriva
-  con la copia locale, un attimo dopo; fino ad allora non c'è niente, mai un invito.
+  prima» solo in una risposta viva.
+- **Chi è fuori aspetta a ogni avvio dell'app**, non solo al primo: ogni processo nuovo parte da falso e la riga torna quando
+  lo Store risponde, anche se è aperto e anche con la 1.9.1. Di solito è un attimo; se lo Store risponde `unavailable` dura
+  fino alla prossima rilettura riuscita. Meglio così che una promessa ritirata.
+- **Dal primo fotogramma.** Senza Store si sa già. Chi era dentro lo è da subito, col suo nome, **da quando il file piccolo
+  `pampa_account_hint` è stato scritto una volta**: lo scrive la prima lettura riuscita con la R39.4, e all'uscita il nome si
+  toglie. Al primo avvio dopo l'aggiornamento il file non c'è ancora e il nome arriva con la copia locale, un attimo dopo;
+  fino ad allora la riga non c'è e la voce di menu dice «Pampa Store», mai un invito.
 - **Dal vivo.** Lo Store manda l'avviso `state`, l'app rilegge e il valore cambia senza riavviare niente. Una chiamata
   fallita non lo cambia. Se l'avviso si perde vale quello di prima fino alla prossima rilettura (`refresh`, al ritorno in
   primo piano).

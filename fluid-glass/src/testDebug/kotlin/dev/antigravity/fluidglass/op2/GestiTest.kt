@@ -379,17 +379,19 @@ class GestiTest {
   }
 
   @Test fun `la riga sotto il nome non tocca ne' la goccia ne' la frase, e manca solo dove non ci sta`() {
-    p.show(Step.Sun); val missing = ArrayList<String>(); val wrong = ArrayList<String>()
+    p.show(Step.Sun); val wrong = ArrayList<String>()
+    fun shown() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(Apart), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull { it.layoutInfo.isPlaced && it.boundsInRoot.height > 0f }?.boundsInRoot
     for (window in Prova.Windows) for (text in listOf(1f, 2f)) {
       if (p.journey.step != Step.Sun) p.go(Step.Sun)
       p.window(window, text); p.go(Step.Drop); val where = "${window.width.value.toInt()}x${window.height.value.toInt()}, testo $text"
-      val line = compose.onAllNodes(SemanticsMatcher.keyIsDefined(Apart), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull { it.layoutInfo.isPlaced && it.boundsInRoot.height > 0f }?.boundsInRoot
-      if (line == null) { missing += where; continue }
+      val line = shown(); if (line == null) { wrong += "$where: non c'e'"; continue }
       val box = FluidForm.Slab(line, FluidCornerRadii.all(0f), 0f)
       for (other in p.stage.taken(Step.Drop) + p.guide.pieces) if (Stage.distance(box, other) < 0f) wrong += "$where: $line e ${other.frame}"
       if (line.right > p.stage.size.width) wrong += "$where: $line esce"
     }
-    assertEquals("", wrong.joinToString("\n")); assertEquals(listOf("360x390, testo 2.0"), missing)
+    assertEquals("", wrong.joinToString("\n"))
+    // Cosi' stretta la riga ne prende tre, e nemmeno a ridosso della goccia ci sta: meglio senza che sulla frase.
+    p.window(DpSize(240.dp, 390.dp), 2f); assertNull(shown())
   }
 
   @Test fun `trascinata, se la finestra cambia torna sul nome`() {

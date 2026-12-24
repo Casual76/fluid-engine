@@ -18,7 +18,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -43,14 +45,20 @@ object PampaAccount {
   @Volatile private var client: PampaAccountClient? = null
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private var stopWatchingStore: (() -> Unit)? = null
+  /** R39.4 · [accountVisible] di questo processo, e «si sa che è chiuso» ([accountHidden]). Li scrive solo [showAccount]. */
+  private val _accountVisible = MutableStateFlow(false)
+  private val _accountHidden = MutableStateFlow(false)
 
   /** La configurazione, prima del primo uso: i pacchetti dello Store (R8: chi ricompila mette i suoi). */
   fun configure(config: AccountClientConfig) = synchronized(this) {
     stopWatchingStore?.invoke()
     stopWatchingStore = null
+    client?.onAccountVisible = null
     client?.close()
     this.config = config
     client = null
+    _accountVisible.value = false
+    _accountHidden.value = false
   }
 
   /** Il cliente di questo processo; alla prima chiamata rimette la copia locale e rilegge dallo Store. */
@@ -76,6 +84,13 @@ object PampaAccount {
       val dev = cfg.devBuild ?: StoreLocator.isDebuggable(app)
       val locator = StoreLocator(cfg, dev, StoreLocator.systemProbe(app))
       val created = PampaAccountClient(locator::locate, AccountTransport.system(app), DataStoreAccountCache.of(app))
+      // R39.4 · Prima del primo fotogramma: l'ultimo valore noto; se non c'è, senza Store si sa già (niente da nascondere).
+      val known = AccountVisibleHint.read(app) ?: if (locator.locate() == null) true else null
+      if (known != null) showAccount(known)
+      created.onAccountVisible = { visible ->
+        showAccount(visible)
+        AccountVisibleHint.write(app, visible)
+      }
       val clientScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
       val receiver = watchStore(app, locator.candidates(), clientScope, created)
       stopWatchingStore = {
@@ -132,6 +147,39 @@ object PampaAccount {
    * Chiama [refresh] quando l'app torna in primo piano.
    */
   fun state(context: Context): StateFlow<AccountState> = client(context).state
+
+  /**
+   * R39.4 · **Ha senso mostrare l'Account Pampa in quest'app?** Vero se l'account è aperto, se la persona è già dentro, se
+   * lo Store non c'è o è vecchio e non dice niente: tutto come prima. Falso solo se Pampa Store ha detto che l'account è
+   * chiuso e nessuno è entrato. La riga e la voce di menu di `engine-account-ui` lo seguono da sé; un'app lo legge per
+   * togliere quello che ci sta intorno: il titolo e il riquadro nelle Impostazioni, il tasto con l'avatar.
+   *
+   * ```kotlin
+   * val showAccount by PampaAccount.accountVisible(context).collectAsState()
+   * if (showAccount) FluidListGroup { PampaAccountRow() }
+   * ```
+   *
+   * È giusto dal primo fotogramma: parte dall'ultimo valore noto, letto subito da un file piccolo, e senza Store si sa
+   * già. Al primo avvio in assoluto con uno Store che non ha ancora risposto è **falso**: meglio una riga che arriva un
+   * attimo dopo che una promessa ritirata. Cambia dal vivo, senza riavviare l'app. Non è una difesa: dice solo che cosa
+   * mostrare.
+   */
+  fun accountVisible(context: Context): StateFlow<Boolean> {
+    client(context)
+    return _accountVisible.asStateFlow()
+  }
+
+  /**
+   * R39.4 · Per `engine-account-ui`, non per le app: vero se si **sa** che [accountVisible] è falso. Non crea il cliente,
+   * così una riga con uno stato passato dall'app (un'anteprima, una prova) non va a cercare lo Store.
+   */
+  @PampaAccountInternalApi
+  val accountHidden: StateFlow<Boolean> = _accountHidden.asStateFlow()
+
+  private fun showAccount(visible: Boolean) {
+    _accountHidden.value = !visible
+    _accountVisible.value = visible
+  }
 
   /** Rilegge dallo Store (una chiamata locale, meno di un millisecondo di lavoro nello Store). */
   suspend fun refresh(context: Context): AccountState = client(context).refresh()
@@ -254,6 +302,31 @@ class PampaAccountChangedReceiver : BroadcastReceiver() {
     val pending: PendingResult? = goAsync()
     PampaAccount.onChanged(context, what, sender) { pending?.finish() }
   }
+}
+
+/** R39.4 · Un pezzo di `engine-account` che serve solo agli altri moduli dell'engine: può cambiare senza avviso. */
+@RequiresOptIn(message = "Serve solo ai moduli dell'engine: un'app usa PampaAccount.accountVisible", level = RequiresOptIn.Level.ERROR)
+@Retention(AnnotationRetention.BINARY)
+annotation class PampaAccountInternalApi
+
+/**
+ * R39.4 · L'ultimo [PampaAccount.accountVisible] noto, in un file di preferenze minuscolo letto in modo sincrono (come il
+ * suggerimento del tema, F8.72): la copia su DataStore arriva dopo il primo fotogramma. Un file che non si legge vale
+ * «non si sa».
+ */
+internal object AccountVisibleHint {
+  private const val FILE = "pampa_account_hint"
+  private const val VISIBLE = "accountVisible"
+
+  fun read(context: Context): Boolean? = runCatching {
+    prefs(context).let { if (it.contains(VISIBLE)) it.getBoolean(VISIBLE, true) else null }
+  }.getOrNull()
+
+  fun write(context: Context, visible: Boolean) {
+    if (read(context) != visible) runCatching { prefs(context).edit().putBoolean(VISIBLE, visible).apply() }
+  }
+
+  private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 }
 
 /** La copia locale su DataStore, un file per processo (`pampa_account.preferences_pb`). */

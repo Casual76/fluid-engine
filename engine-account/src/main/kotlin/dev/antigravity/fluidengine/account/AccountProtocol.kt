@@ -54,6 +54,14 @@ object AccountProtocol {
     dev.antigravity.fluidengine.account.crypto.PampaBase64.encode(
       dev.antigravity.fluidengine.account.crypto.PampaCrypto.sha256(token.toByteArray(Charsets.UTF_8)),
     )
+
+  /**
+   * R39.4 · Nella risposta di `state` quando nessuno è entrato: l'Account Pampa è **aperto** a chi vuole entrare o
+   * crearne uno? Solo un `false` vero chiude, e le app nascondono gli inviti ([PampaAccount.accountVisible]). Un campo che
+   * manca (lo Store fino alla 1.9.1) o un valore storto valgono «aperto», cioè le app come prima. Non è una difesa: dice
+   * solo che cosa mostrare, e chi può entrare lo decidono lo Store e il server.
+   */
+  const val KEY_ACCOUNT_OPEN = "accountOpen"
   const val METHOD_GOOGLE = "google"
   const val METHOD_GRANTS = "grants"
   const val METHOD_APPEARANCE = "appearance"

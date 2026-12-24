@@ -125,7 +125,10 @@ internal fun StepScope.PhotoCard(
         val c = SandPalette.veil(SandPlace.of(story.place), story.hour)
         val shade = Color(c[0].coerceIn(0f, 1f).pow(1f / 2.2f), c[1].coerceIn(0f, 1f).pow(1f / 2.2f), c[2].coerceIn(0f, 1f).pow(1f / 2.2f))
         val a = presence
-        drawRoundRect(Brush.verticalGradient(0f to shade.copy(alpha = FineGeometry.NameShade * a), (s.px(FineGeometry.NameVeil) / size.height).coerceIn(.01f, .49f) to shade.copy(alpha = 0f), 1f to shade.copy(alpha = 0f)), cornerRadius = CornerRadius(corner))
+        // Come il velo della sabbia: pieno nel primo quarto, poi sfuma. Sfumando da subito il nome stava a 2,9:1.
+        val top = (s.px(FineGeometry.NameVeil) / size.height).coerceIn(.01f, .49f)
+        val name = shade.copy(alpha = FineGeometry.NameShade * a)
+        drawRoundRect(Brush.verticalGradient(0f to name, top * .25f to name, top to shade.copy(alpha = 0f), 1f to shade.copy(alpha = 0f)), cornerRadius = CornerRadius(corner))
         drawRoundRect(Brush.verticalGradient(0f to Color.Transparent, (1f - s.px(if (two) 130f else 120f) / size.height).coerceIn(.5f, .99f) to Color.Transparent, 1f to shade.copy(alpha = .6f * a)), cornerRadius = CornerRadius(corner))
       }
     },

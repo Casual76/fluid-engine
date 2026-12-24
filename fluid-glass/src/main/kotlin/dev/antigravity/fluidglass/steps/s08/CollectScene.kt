@@ -157,7 +157,7 @@ internal class CollectScene : StepScene {
           val f = guide.pieces.firstOrNull()?.frame
           if (collected && f != null) p.place((f.center.x - p.width / 2f).roundToInt(), (f.center.y + min(f.width, f.height) / 2f * ControlDown - p.height / 2f).roundToInt())
         }
-      },
+      }.then(if (collected) Modifier.apart() else Modifier),
       // Non piu' grande della goccia che lo porta: mentre lei cresce lui cresce con lei, e se ne va col passo.
       born = { val f = guide.pieces.firstOrNull()?.frame; if (f == null || !collected) 0f else born * min(1f, min(f.width, f.height) / shape.small.frame.width) * if (isActive) 1f else presence },
     )

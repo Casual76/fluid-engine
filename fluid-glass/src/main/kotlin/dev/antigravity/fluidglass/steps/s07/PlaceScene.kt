@@ -247,10 +247,7 @@ internal class PlaceScene : StepScene {
         if (tapped) openAt(i)
       }
     })
-    Spacer(Modifier.fillMaxSize().drawBehind {
-      val a = presence * names(); if (a <= .01f) return@drawBehind
-      for (l in labels.all) drawText(l.text, Color.White, l.at, alpha = a)
-    })
+    for (l in labels.all) Spacer(Modifier.over(l.box).apart().drawBehind { val a = presence * names(); if (a > .01f) drawText(l.text, Color.White, alpha = a) })
     if (chosen < 0) PlaceKeys.forEachIndexed { i, _ ->
       val said = stringResource(R.string.action_place, words[i])
       // Goccia e nome insieme. Il lettore di schermo dice il nome, e che cosa succede a toccarlo.
@@ -273,7 +270,7 @@ internal class PlaceScene : StepScene {
 
   /** I nomi gia' misurati, dove si scrivono, e i bersagli. Si rifanno solo quando cambia la finestra. */
   private class Labels(stage: Stage, val spots: PlaceSpots, words: List<String>, measurer: TextMeasurer) {
-    class Label(val text: TextLayoutResult, val at: Offset)
+    class Label(val text: TextLayoutResult, val box: Rect)
     val all: List<Label>; val targets: List<Rect>
     /** Il nome del luogo aperto, al posto della frase. */
     val phrases: List<PhraseLine>
@@ -282,7 +279,7 @@ internal class PlaceScene : StepScene {
       fun written(word: String, px: Float) = measurer.measure(word, TextStyle(fontFamily = Gabarito, fontWeight = FontWeight.ExtraBold, fontSize = with(stage.density) { px.toSp() }, letterSpacing = (-.028f).em), density = stage.density)
       val size = spots.nameSize(words.maxOf { written(it, 100f).size.width } / 100f)
       val texts = words.map { written(it, size) }
-      all = texts.mapIndexed { i, t -> Label(t, spots.nameAt(i, t.size.width.toFloat(), size).let { Offset(it.x, it.y - t.firstBaseline) }) }
+      all = texts.mapIndexed { i, t -> Label(t, spots.nameAt(i, t.size.width.toFloat(), size).let { Rect(Offset(it.x, it.y - t.firstBaseline), Size(t.size.width.toFloat(), t.size.height.toFloat())) }) }
       targets = texts.mapIndexed { i, t -> spots.target(i, Size(t.size.width.toFloat(), t.size.height.toFloat()), size) }
       // RIPIEGO: la frase del guscio lascia posto alla freccia, che in questo passo non c'e', e a 360 dp «Cratere» andrebbe a capo a meta' parola.
       // Quando il guscio dara' tutta la riga a PhraseSize.Place, qui resta PhraseSize.Place e basta.

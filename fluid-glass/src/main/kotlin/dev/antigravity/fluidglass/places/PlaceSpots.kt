@@ -4,10 +4,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.unit.IntRect
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
 import dev.antigravity.fluidglass.contract.Stage
-import dev.antigravity.fluidglass.guide.ChromePlaces
+import dev.antigravity.fluidglass.contract.Step
 import kotlin.math.max
 import kotlin.math.min
 
@@ -15,7 +14,8 @@ import kotlin.math.min
  * Dove stanno le tre gocce del passo 7, i loro nomi e i loro bersagli. Solo geometria: stessa finestra, stessi numeri.
  *
  * Sul telefono e sul tablet sono le misure della pagina: a zig-zag in piedi, in fila da sdraiato. Dove la finestra e' piu' bassa (testo al 200%,
- * schermo diviso, telefono sdraiato) le gocce si stringono fra il tasto Indietro e la frase: non si toccano mai, ne' fra loro ne' con le scritte.
+ * schermo diviso, telefono sdraiato) le gocce si stringono fra il tasto Indietro e la frase, che dove stanno lo dice [Stage.taken]: non si toccano mai,
+ * ne' fra loro ne' con le scritte. [Stage.fit] qui non basta, perche' non sa dei nomi.
  */
 @Immutable
 internal class PlaceSpots(private val stage: Stage) {
@@ -30,8 +30,8 @@ internal class PlaceSpots(private val stage: Stage) {
 
   init {
     val w = stage.width; val h = stage.height; val m = stage.margin
-    val bare = stage.copy(insets = IntRect.Zero); val words = wordsTop(stage)
-    val back = ChromePlaces(bare).backY + ChromePlaces.Radius
+    // Il guscio, nell'ordine: indietro, numero, frase. La freccia in questo passo non c'e'.
+    val phrase = stage.taken(Step.Place)[2].frame; val words = phrase.top / stage.unit; val back = stage.backY + Stage.ButtonRadius
     fun row(left: Float, right: Float, top: Float, bottom: Float, gap: Float, share: Float): List<FloatArray> {
       // Il nome sotto prende poco piu' di mezzo raggio.
       val r = min((right - left - 2 * gap) / 6f, (bottom - top) / (2f + share)).coerceAtLeast(12f); val step = (right - left - 2 * r) / 2f; val y = top + (bottom - top - (2f + share) * r) / 2f + r
@@ -42,7 +42,7 @@ internal class PlaceSpots(private val stage: Stage) {
       below = true
       if (y + r + 16f + name + 10f <= words) { circles = List(3) { floatArrayOf(w / 2f + (it - 1) * w * .292f, y, r) }; wanted = name; drop = 54f }
       // Un telefono sdraiato: la frase prende la parte sinistra, le gocce il resto.
-      else { circles = row(m + stage.phraseSize * 4.6f, w - m, max(back, 100f) + 4f, h - 24f, 24f, .8f); wanted = circles[0][2] * .5f; drop = null }
+      else { circles = row(phrase.right / stage.unit + 32f, w - m, back + 8f, h - 24f - stage.lift, 24f, .8f); wanted = circles[0][2] * .5f; drop = null }
     } else {
       val r = min(92f * w / 360f, h * .125f); val top = h * .252f - r; val bottom = h * .690f + r * .94f
       drop = null
@@ -53,7 +53,7 @@ internal class PlaceSpots(private val stage: Stage) {
         circles = listOf(floatArrayOf(m + s, y(.252f), s), floatArrayOf(w - m - s, y(.474f), s), floatArrayOf(m + s * .94f, y(.690f), s * .94f))
       } else {
         // In mezzo schermo col testo grande c'e' piu' posto sotto la frase che sopra: qui la freccia non c'e'.
-        below = true; circles = maxOf(row(m, w - m, back + 8f, words - 10f, 20f, .8f), row(m, w - m, bare.phraseY + 12f, h - 34f, 20f, .8f), compareBy<List<FloatArray>> { it[0][2] }); wanted = circles[0][2] * .5f
+        below = true; circles = maxOf(row(m, w - m, back + 8f, words - 10f, 20f, .8f), row(m, w - m, phrase.bottom / stage.unit + 12f, h - 34f - stage.lift, 20f, .8f), compareBy<List<FloatArray>> { it[0][2] }); wanted = circles[0][2] * .5f
       }
     }
   }
@@ -95,11 +95,6 @@ internal class PlaceSpots(private val stage: Stage) {
   }
 
   internal companion object {
-    /**
-     * Dove comincia, dall'alto, il posto della frase: due righe, in dp della sabbia. Le barre di sistema spostano scritte e tasti, non il vetro:
-     * si conta sempre la barra dei tre tasti, che alza la frase di 20 dp.
-     */
-    fun wordsTop(stage: Stage): Float = stage.copy(insets = IntRect.Zero).let { it.phraseY - 20f - 1.74f * it.phraseSize }
     private const val NameGap = 16f
     /** Sotto questo raggio il luogo non si riconosce: meglio in fila. */
     private const val SmallestDrop = 56f

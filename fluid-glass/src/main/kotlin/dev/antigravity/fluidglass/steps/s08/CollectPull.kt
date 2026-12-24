@@ -8,11 +8,12 @@ import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
 import dev.antigravity.fluidglass.contract.GuideMaterial
 import dev.antigravity.fluidglass.contract.GuidePose
 import dev.antigravity.fluidglass.contract.Stage
+import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.guide.smooth
-import dev.antigravity.fluidglass.places.PlaceSpots
 import dev.antigravity.fluidglass.places.openPlace
 import kotlin.math.asin
 import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
@@ -27,15 +28,17 @@ internal class CollectShape(private val stage: Stage) {
 
   /** Raggio della goccia posata, in dp della sabbia. */
   val radius: Float
-  /** La goccia posata. Su un telefono sdraiato sta a destra della frase; col testo grande si tiene sopra. */
+  /** La goccia posata. Su un telefono sdraiato sta a destra della frase; col testo grande si tiene sopra. Nelle finestre minuscole decide [Stage.fit]. */
   val small: FluidForm.Slab
 
   init {
-    val low = stage.landscape && stage.height < 520f; val floor = PlaceSpots.wordsTop(stage) - 8f
+    // Il guscio, nell'ordine: indietro, numero, frase, avanti.
+    val low = stage.landscape && stage.height < 520f; val floor = stage.taken(Step.Collect)[2].frame.top / stage.unit - 8f
     val r = if (stage.landscape) stage.height * .27f else min(stage.width * .434f, stage.height * .235f)
-    radius = if (low) r else min(r, (floor - 44f) / 2f)
+    val fits = if (low) r else min(r, (floor - max(44f, stage.insets.top / stage.unit + 8f)) / 2f)
     val y = stage.height * if (low) .46f else if (stage.landscape) .375f else .415f
-    small = stage.circle(stage.width * if (low) .64f else .5f, if (low) y else min(y, floor - radius), radius)
+    small = stage.fit(Step.Collect, pose(stage.circle(stage.width * if (low) .64f else .5f, if (low) y else min(y, floor - fits), fits))).pieces.single()
+    radius = small.frame.width / 2f / stage.unit
   }
 
   /** Il luogo tirato di [t] (0 aperto, 1 tutto nella goccia) col dito in [finger]. */

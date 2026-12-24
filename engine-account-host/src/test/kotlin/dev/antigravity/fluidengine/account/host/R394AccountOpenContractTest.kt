@@ -7,7 +7,13 @@ import dev.antigravity.fluidengine.account.AccountProtocol
 import dev.antigravity.fluidengine.account.AccountState
 import dev.antigravity.fluidengine.account.CallResult
 import dev.antigravity.fluidengine.account.PampaAccountClient
+import dev.antigravity.fluidengine.account.PeopleCalls
+import dev.antigravity.fluidengine.account.PeopleRowKind
+import dev.antigravity.fluidengine.account.PlacesAccess
+import dev.antigravity.fluidengine.account.ShareKind
+import dev.antigravity.fluidengine.account.ShareResult
 import dev.antigravity.fluidengine.account.StoreHost
+import dev.antigravity.fluidengine.account.host.backup.ServerBackupDirectory
 import dev.antigravity.fluidengine.account.host.custody.CustodyKeyring
 import dev.antigravity.fluidengine.account.host.server.AccountServerClient
 import dev.antigravity.fluidengine.account.host.server.SessionStore
@@ -22,8 +28,13 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -82,6 +93,37 @@ class R394AccountOpenContractTest {
     var open = false
     val old = AccountProtocolHandler(session, custody, policy, places, appearance, { emptyList() }, "1.9.1")
     val new = AccountProtocolHandler(session, custody, policy, places, appearance, { emptyList() }, "2.0.0", accountOpen = { open })
+
+    /** I metodi arrivati al gestore delle persone. */
+    val asked = ArrayList<String>()
+
+    /**
+     * Lo Store con le persone e l'elenco vero dei backup. Il gestore delle persone risponderebbe sempre: se nessuno è
+     * entrato a fermarsi è il provider.
+     */
+    val peopled = AccountProtocolHandler(
+      session, custody, policy, places, appearance, ServerBackupDirectory(session, client), "2.0.0",
+      people = AccountPeopleMethods { _, method, _ ->
+        asked += method
+        buildJsonObject {
+          put("ok", true)
+          putJsonArray("row") {
+            addJsonObject { put("id", "d"); put("kind", "devices"); put("name", "") }
+            addJsonObject { put("id", "p1"); put("kind", "person"); put("name", "Grace Hopper") }
+          }
+          putJsonArray("items") {
+            addJsonObject {
+              put("id", "i1")
+              putJsonObject("from") { put("id", "p1"); put("kind", "person"); put("name", "Grace Hopper") }
+              put("kind", "copy")
+              put("title", "Vienna")
+              put("at", 1_000L)
+            }
+          }
+        }
+      },
+      accountOpen = { open },
+    )
 
     fun signIn() = session.adopt(fake.login(deviceKey.publicJwk), "Ada Lovelace", "com.pampa.store")
   }
@@ -157,6 +199,35 @@ class R394AccountOpenContractTest {
     assertEquals("Ada Lovelace", state.profile.displayName)
     assertTrue(app.accountVisible.value)
     assertFalse(AccountProtocol.KEY_ACCOUNT_OPEN in store.new.state())
+  }
+
+  /**
+   * Chiesto da Weather: le superfici che un'app monta senza pensarci, con l'account chiuso e nessuno dentro. Persone,
+   * «Condivisi con te» e ripristino sono vuoti da soli; il permesso dei luoghi no, perché i luoghi stanno sul telefono e non
+   * chiedono un account.
+   */
+  @Test
+  fun `nessuno dentro - persone, condivisi e ripristino vuoti da soli, i luoghi li nasconde l'app`() = runBlocking {
+    val store = Store()
+    val app = store.peopled.app()
+    for (open in listOf(false, true)) {
+      store.open = open
+      assertEquals(AccountState.SignedOut, app.refresh())
+      assertTrue("lo Store sa delle persone", "people" in app.storeCapabilities)
+      assertEquals("la fila, aperto: $open", emptyList<Any>(), PeopleCalls.row(app))
+      assertEquals("Condivisi con te, aperto: $open", emptyList<Any>(), PeopleCalls.received(app, 0))
+      assertEquals(ShareResult.SignedOut, PeopleCalls.send(app, "p1", ShareKind.COPY, "Vienna", "{}"))
+      assertEquals(ShareResult.SignedOut, PeopleCalls.devices(app, "fluid://vienna", "Vienna"))
+      assertEquals("il ripristino, aperto: $open", emptyList<Any>(), app.availableBackups())
+      assertEquals(PlacesAccess.NOT_ASKED, app.placesAccess())
+    }
+    assertEquals("al gestore delle persone non arriva niente", emptyList<String>(), store.asked)
+
+    store.open = false
+    store.signIn()
+    app.refresh()
+    assertEquals("dentro la fila c'e', anche da chiuso", listOf(PeopleRowKind.DEVICES, PeopleRowKind.PERSON), PeopleCalls.row(app).map { it.kind })
+    assertEquals(listOf("Vienna"), PeopleCalls.received(app, 0).map { it.title })
   }
 
   @Test

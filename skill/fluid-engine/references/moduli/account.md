@@ -307,6 +307,15 @@ FluidScreen(title = "Posta", toolbar = {
 
 Se lo stesso tasto apre anche altro (Impostazioni, Informazioni) resta: la voce dell'account diventa «Pampa Store».
 
+**Le altre superfici dell'account**, con l'account chiuso (o aperto) e nessuno dentro:
+
+| superficie | che cosa succede |
+|---|---|
+| la fila delle persone in `FluidShareSheet` (`PampaPeople.row`, «I tuoi dispositivi») | si nasconde da sola: lo Store risponde `signed_out` e la fila è vuota. Del foglio restano solo 12 dp di spazio, che spariscono con `people = null` |
+| «Condivisi con te» (`PampaPeople.received`, `FluidSharedWithYou`) e la notifica di `onReceived` | si nasconde da sola. Se l'app tiene una sua copia di ciò che ha ricevuto, la nasconde l'app |
+| il ripristino al primo avvio (`PampaAccount.availableBackups`) | si nasconde da solo: l'elenco è vuoto |
+| la richiesta dei luoghi (`placesAccess`, `placesRequestIntent`) | **la nasconde l'app**, sotto `if (showAccount)`: i luoghi stanno sul telefono, quindi `placesAccess` dice `NOT_ASKED` anche senza account. Un permesso già dato continua a valere |
+
 `PampaAccountClient.accountVisible` è lo stesso valore per un cliente proprio (le prove sopra uno Store finto): parte da
 falso e segue `restoreCache()` e `refresh()`. `PampaAccount.accountHidden` è per i moduli dell'engine
 (`@PampaAccountInternalApi`), non per le app. Che cosa deve fare lo Store: [account-host](account-host.md). Prove:

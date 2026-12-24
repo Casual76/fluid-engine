@@ -19,12 +19,18 @@ import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -39,12 +45,19 @@ import dev.antigravity.fluidengine.account.AccountSections
 import dev.antigravity.fluidengine.account.AccountState
 import dev.antigravity.fluidengine.account.CallResult
 import dev.antigravity.fluidengine.account.PampaAccount
+import dev.antigravity.fluidengine.account.PampaPeople
+import dev.antigravity.fluidengine.account.SharedItem
 import dev.antigravity.fluidengine.account.testing.FakeAccountStore
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareItem
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareSheet
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -278,6 +291,42 @@ class R394AccountClosedUiTest {
     assertTrue(shows("Ada Lovelace"))
   }
 
+  /** Chiesto da Weather: il foglio di condivisione vero, con la fila delle persone vera, e «Condivisi con te» sotto. */
+  @Test
+  fun `condividere - chiuso e nessuno dentro niente persone, dentro la fila c'e'`() {
+    known(open = false)
+    var item by mutableStateOf<FluidShareItem?>(null)
+    show {
+      val host = rememberFluidGlassModalHostState()
+      CompositionLocalProvider(LocalFluidGlassModalHostState provides host) {
+        Box(Modifier.fillMaxSize()) {
+          val context = LocalContext.current
+          val received by produceState(emptyList<SharedItem>(), item) { value = PampaPeople.received(context) }
+          FluidSharedWithYou(received, onOpen = {})
+          FluidShareSheet(item = item, onDismissRequest = { item = null }) { _, _ -> FluidPeopleRow(rememberPampaPeopleRow(), onPick = {}) }
+          FluidGlassModalHost(state = host, backdrop = null)
+        }
+      }
+    }
+    item = FluidShareItem.text("Domani 21 gradi", title = "Previsioni di Vienna")
+    awaitShown("Previsioni di Vienna", true)
+    // Tutte e due le domande sono arrivate allo Store: il vuoto e' la sua risposta, non un'attesa.
+    compose.waitUntil(5_000) { peopleCalls.containsAll(listOf(AccountProtocol.METHOD_PEOPLE_ROW, AccountProtocol.METHOD_SHARE_RECEIVED)) }
+    compose.waitForIdle()
+    for (word in listOf("I tuoi dispositivi", "Grace Hopper", "Condivisi con te", INVITE)) assertFalse(word, shows(word))
+
+    item = null
+    awaitShown("Previsioni di Vienna", false)
+    store.signIn("acc_1", "Ada Lovelace")
+    item = FluidShareItem.text("Domani 21 gradi", title = "Previsioni di Vienna")
+    awaitShown("I tuoi dispositivi", true)
+    awaitShown("Condivisi con te", true)
+    assertTrue(shows("Grace Hopper"))
+  }
+
+  /** I metodi delle persone arrivati allo Store. */
+  private val peopleCalls: MutableList<String> = java.util.Collections.synchronizedList(ArrayList())
+
   private fun installStore() {
     val pm = shadowOf(app.packageManager)
     fun pkg(name: String) = ApplicationInfo().apply {
@@ -303,15 +352,26 @@ class R394AccountClosedUiTest {
       applicationInfo = info
       metaData = Bundle().apply { putInt(AccountProtocol.META_HOST, 1) }
     })
-    ShadowContentResolver.registerProviderInternal(authority, StoreProvider(store))
+    ShadowContentResolver.registerProviderInternal(authority, StoreProvider(store, peopleCalls))
   }
 
-  private class StoreProvider(private val store: FakeAccountStore) : ContentProvider() {
+  /** Lo Store finto dietro il provider. Le persone le aggiunge qui, con la regola dello Store vero: `signed_out` a chi non è entrato. */
+  private class StoreProvider(private val store: FakeAccountStore, private val peopleCalls: MutableList<String>) : ContentProvider() {
     override fun onCreate() = true
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
       val request = AccountProtocol.parse(extras?.getString(AccountProtocol.KEY_JSON)) ?: return null
-      val reply = store.call("", method, request) as? CallResult.Ok ?: return null
-      return Bundle().apply { putString(AccountProtocol.KEY_JSON, reply.json.toString()) }
+      val reply = (store.call("", method, request) as? CallResult.Ok ?: return null).json.toString()
+      return Bundle().apply { putString(AccountProtocol.KEY_JSON, people(method) ?: reply.replace("\"open\"]", "\"open\",\"people\",\"share\",\"devices\"]")) }
+    }
+
+    private fun people(method: String): String? {
+      val grace = """{"id":"p1","kind":"person","name":"Grace Hopper"}"""
+      val reply = when (method) {
+        AccountProtocol.METHOD_PEOPLE_ROW -> """{"ok":true,"row":[{"id":"d","kind":"devices","name":""},$grace]}"""
+        AccountProtocol.METHOD_SHARE_RECEIVED -> """{"ok":true,"items":[{"id":"i1","from":$grace,"kind":"copy","title":"Vienna","at":1000}]}"""
+        else -> return null
+      }
+      return (if (store.accountId == null) """{"ok":false,"reason":"signed_out"}""" else reply).also { peopleCalls += method }
     }
     override fun getType(uri: Uri): String? = null
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null

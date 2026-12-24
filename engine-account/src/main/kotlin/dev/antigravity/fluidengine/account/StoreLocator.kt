@@ -47,6 +47,12 @@ class StoreLocator(private val config: AccountClientConfig, private val devBuild
   /** I pacchetti dello Store da provare, nell'ordine (M9). */
   fun candidates(): List<String> = if (devBuild) listOf(config.devStorePackage, config.storePackage) else listOf(config.storePackage)
 
+  /**
+   * R39.4 · Vero se sul telefono non c'è nessuno Store: una domanda sola al sistema per pacchetto, senza firma né
+   * versione. Falso non vuol dire che ci si può fidare: quello lo dice [locate].
+   */
+  internal fun absent(): Boolean = candidates().none { probe.provider(it, it + AccountProtocol.AUTHORITY_SUFFIX) != null }
+
   /** Lo Store di cui fidarsi, o `null`. */
   fun locate(): StoreHost? {
     for (pkg in candidates()) {

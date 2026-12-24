@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +66,8 @@ import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -113,6 +117,11 @@ class R394AccountClosedUiTest {
 
   /** Il cliente del processo riparte da zero; la copia locale resta, come sul telefono. */
   private fun restartProcess() = PampaAccount.configure(AccountClientConfig(devBuild = false))
+
+  /** L'app di prima della R39.4 non scriveva il file del primo fotogramma: c'è solo la copia su DataStore. */
+  private fun forgetHint() {
+    app.getSharedPreferences("pampa_account_hint", Context.MODE_PRIVATE).edit().clear().commit()
+  }
 
   /** Lo Store ha già risposto almeno una volta. */
   private fun known(open: Boolean?) {
@@ -250,14 +259,109 @@ class R394AccountClosedUiTest {
     compose.waitUntil(5_000) { compose.onAllNodesWithText(INVITE, useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
   }
 
+  /** Riga collegata, riga con lo stato dell'app e voce di menu, insieme. [drawn] ha la voce di ogni composizione. */
+  private val drawn: MutableList<FluidContextAction> = java.util.Collections.synchronizedList(ArrayList())
+  private lateinit var entry: () -> FluidContextAction
+
+  private fun showEverything() = show {
+    val state by PampaAccount.state(LocalContext.current).collectAsState()
+    entry = rememberPampaAccountMenuAction()
+    SideEffect { drawn += entry() }
+    Column(Modifier.fillMaxWidth()) {
+      FluidListGroup { PampaAccountRow() }
+      FluidListGroup { PampaAccountRow(state, onAction = {}) }
+    }
+  }
+
+  /**
+   * Un fotogramma alla volta finché [done], poi altri dieci: a ognuno le righe, la voce e il suo tocco non invitano a
+   * entrare, e non mandano a scaricare uno Store che c'è.
+   */
+  private fun everyFrameWithoutInvite(what: String, done: () -> Boolean) {
+    val deadline = System.nanoTime() + 5_000_000_000L
+    var after = 0
+    while (after < 10) {
+      for (word in listOf(INVITE, DOWNLOAD, "Account Pampa")) assertFalse("$what: $word", shows(word))
+      assertEquals(what, "Pampa Store", entry().label)
+      compose.runOnIdle { entry().onClick() }
+      val started = shadowOf(compose.activity).nextStartedActivity
+      assertTrue("$what: il tocco apre $started", started == null || started.action == Intent.ACTION_MAIN)
+      if (done()) after++
+      assertTrue("$what: non e' mai arrivato", System.nanoTime() < deadline)
+      compose.mainClock.advanceTimeByFrame()
+      Thread.sleep(2)
+    }
+    assertEquals("$what, in ogni composizione", emptyList<String>(), drawn.map { it.label }.filter { it != "Pampa Store" })
+  }
+
+  /**
+   * La prova decisiva della revisione: l'app aggiornata con l'account chiuso. Sul telefono c'è la copia di prima ([copy]: senza
+   * `accountOpen`, come la scrivevano la R39.2 e la R39.3, o aperta), lo Store tace, poi risponde `unavailable`, poi «chiuso».
+   */
+  private fun updateWithTheAccountClosed(copy: Boolean?, hint: Boolean) {
+    known(open = copy)
+    if (!hint) forgetHint()
+    store.accountOpen = false
+    val gate = provider.hold()
+    restartProcess()
+    compose.mainClock.autoAdvance = false
+    try {
+      showEverything()
+      everyFrameWithoutInvite("lo Store tace") { PampaAccount.state(app).value is AccountState.SignedOut }
+      provider.instead = UNAVAILABLE
+    } finally {
+      gate.countDown()
+    }
+    everyFrameWithoutInvite("lo Store dice unavailable") { provider.unavailable >= 1 }
+    provider.instead = null
+    store.notify(AccountProtocol.What.STATE)
+    everyFrameWithoutInvite("lo Store dice chiuso") { true }
+    // Il controllo: quando riapre davvero, le stesse righe e la stessa voce invitano.
+    compose.mainClock.autoAdvance = true
+    store.accountOpen = true
+    store.notify(AccountProtocol.What.STATE)
+    compose.waitUntil(5_000) { compose.onAllNodesWithText(INVITE, useUnmergedTree = true).fetchSemanticsNodes().size == 2 && entry().subtitle == INVITE }
+  }
+
   @Test
-  fun `al riavvio la condizione e' giusta dal primo fotogramma`() {
-    for (open in listOf(false, true)) {
-      known(open)
-      restartProcess()
-      val first = PampaAccount.accountVisible(app).value
-      assertEquals("aperto: $open", open, first)
-      known(open)
+  fun `aggiornamento da chiuso - la copia della R39_2 non invita mai`() = updateWithTheAccountClosed(copy = null, hint = false)
+
+  @Test
+  fun `chiuso a processo spento - la copia aperta non invita mai`() = updateWithTheAccountClosed(copy = true, hint = true)
+
+  @Test
+  fun `lo Store tolto a processo spento - mai l'invito, poi la riga di sempre senza Store`() {
+    known(open = null)
+    shadowOf(app.packageManager).removePackage(FakeAccountStore.PACKAGE)
+    restartProcess()
+    showEverything()
+    compose.waitUntil(5_000) {
+      assertFalse(shows(INVITE))
+      shows(DOWNLOAD)
+    }
+    assertEquals("in ogni composizione", emptyList<String?>(), drawn.map { it.subtitle }.filter { it == INVITE })
+    assertEquals(DOWNLOAD, entry().subtitle)
+  }
+
+  @Test
+  fun `chi e' dentro lo e' dal primo fotogramma, col suo nome, anche da chiuso e con lo Store che tace`() {
+    store.accountOpen = false
+    store.signIn("acc_1", "Ada Lovelace")
+    runBlocking { PampaAccount.refresh(app) }
+    val gate = provider.hold()
+    restartProcess()
+    compose.mainClock.autoAdvance = false
+    try {
+      showEverything()
+      assertEquals("la prima composizione", "Ada Lovelace", drawn.first().label)
+      assertEquals(2, compose.onAllNodesWithText("Ada Lovelace", useUnmergedTree = true).fetchSemanticsNodes().size)
+      repeat(10) {
+        compose.mainClock.advanceTimeByFrame()
+        assertFalse(shows(INVITE) || shows(DOWNLOAD))
+      }
+      assertEquals(setOf("Ada Lovelace"), drawn.map { it.label }.toSet())
+    } finally {
+      gate.countDown()
     }
   }
 
@@ -353,6 +457,8 @@ class R394AccountClosedUiTest {
   /** I metodi delle persone arrivati allo Store. */
   private val peopleCalls: MutableList<String> = java.util.Collections.synchronizedList(ArrayList())
 
+  private lateinit var provider: StoreProvider
+
   private fun installStore() {
     val pm = shadowOf(app.packageManager)
     fun pkg(name: String) = ApplicationInfo().apply {
@@ -378,13 +484,31 @@ class R394AccountClosedUiTest {
       applicationInfo = info
       metaData = Bundle().apply { putInt(AccountProtocol.META_HOST, 1) }
     })
-    ShadowContentResolver.registerProviderInternal(authority, StoreProvider(store, peopleCalls))
+    provider = StoreProvider(store, peopleCalls)
+    ShadowContentResolver.registerProviderInternal(authority, provider)
   }
 
   /** Lo Store finto dietro il provider. Le persone le aggiunge qui, con la regola dello Store vero: `signed_out` a chi non è entrato. */
   private class StoreProvider(private val store: FakeAccountStore, private val peopleCalls: MutableList<String>) : ContentProvider() {
+    @Volatile private var gate = CountDownLatch(0)
+    /** La risposta a `state` al posto di quella dello Store. */
+    @Volatile var instead: String? = null
+    /** Quante volte [instead] è arrivata all'app. */
+    @Volatile var unavailable = 0
+      private set
+
+    /** `state` tace finché il cancello non si apre; il resto risponde. */
+    fun hold() = CountDownLatch(1).also { gate = it }
+
     override fun onCreate() = true
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+      if (method == AccountProtocol.METHOD_STATE) {
+        gate.await(20, TimeUnit.SECONDS)
+        instead?.let { reply ->
+          unavailable++
+          return Bundle().apply { putString(AccountProtocol.KEY_JSON, reply) }
+        }
+      }
       val request = AccountProtocol.parse(extras?.getString(AccountProtocol.KEY_JSON)) ?: return null
       val reply = (store.call("", method, request) as? CallResult.Ok ?: return null).json.toString()
       return Bundle().apply { putString(AccountProtocol.KEY_JSON, people(method) ?: reply.replace("\"open\"]", "\"open\",\"people\",\"share\",\"devices\"]")) }
@@ -408,6 +532,8 @@ class R394AccountClosedUiTest {
 
   private companion object {
     const val INVITE = "Accedi con Pampa Store"
+    const val DOWNLOAD = "L'Account Pampa si usa con Pampa Store"
+    const val UNAVAILABLE = """{"ok":false,"reason":"unavailable"}"""
 
     /** Quello che nella pagina resta sempre: un titolo di sezione, e le righe con i loro sottotitoli. */
     val REST = listOf("Aspetto", "Tema", "Chiaro", "Lingua", "Italiano")

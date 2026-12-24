@@ -45,7 +45,7 @@ object PampaAccount {
   @Volatile private var client: PampaAccountClient? = null
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private var stopWatchingStore: (() -> Unit)? = null
-  /** R39.4 · [accountVisible] di questo processo, e «si sa che è chiuso» ([accountHidden]). Li scrive solo [showAccount]. */
+  /** R39.4 · [accountVisible] di questo processo, e il suo contrario una volta che il cliente c'è ([accountHidden]). Li scrive solo [showAccount]. */
   private val _accountVisible = MutableStateFlow(false)
   private val _accountHidden = MutableStateFlow(false)
 
@@ -54,6 +54,7 @@ object PampaAccount {
     stopWatchingStore?.invoke()
     stopWatchingStore = null
     client?.onAccountVisible = null
+    client?.onAccountKnown = null
     client?.close()
     this.config = config
     client = null
@@ -84,13 +85,16 @@ object PampaAccount {
       val dev = cfg.devBuild ?: StoreLocator.isDebuggable(app)
       val locator = StoreLocator(cfg, dev, StoreLocator.systemProbe(app))
       val created = PampaAccountClient(locator::locate, AccountTransport.system(app), DataStoreAccountCache.of(app))
-      // R39.4 · Prima del primo fotogramma: l'ultimo valore noto; se non c'è, senza Store si sa già (niente da nascondere).
-      val known = AccountVisibleHint.read(app) ?: if (locator.locate() == null) true else null
-      if (known != null) showAccount(known)
-      created.onAccountVisible = { visible ->
-        showAccount(visible)
-        AccountVisibleHint.write(app, visible)
+      created.onAccountVisible = ::showAccount
+      // R39.4 · Prima del primo fotogramma: chi era dentro resta dentro, col suo nome; chi era fuori aspetta una risposta viva.
+      // Al sistema si chiede solo se dell'ultima volta non si sa niente, o se lo Store non c'era.
+      when (val last = AccountHint.read(app)) {
+        is AccountState.SignedIn -> created.startInside(last)
+        null -> if (locator.absent()) created.startWithoutStore()
+        else -> Unit
       }
+      showAccount(created.accountVisible.value)
+      created.onAccountKnown = { AccountHint.write(app, it) }
       val clientScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
       val receiver = watchStore(app, locator.candidates(), clientScope, created)
       stopWatchingStore = {
@@ -149,9 +153,9 @@ object PampaAccount {
   fun state(context: Context): StateFlow<AccountState> = client(context).state
 
   /**
-   * R39.4 · **Ha senso mostrare l'Account Pampa in quest'app?** Vero se l'account è aperto, se la persona è già dentro, se
-   * lo Store non c'è o è vecchio e non dice niente: tutto come prima. Falso solo se Pampa Store ha detto che l'account è
-   * chiuso e nessuno è entrato. La riga e la voce di menu di `engine-account-ui` lo seguono da sé; un'app lo legge per
+   * R39.4 · **Ha senso mostrare l'Account Pampa in quest'app?** Vero se la persona è già dentro, se lo Store non c'è, se
+   * l'account è aperto o se lo Store è vecchio e non dice niente: tutto come prima. Falso se Pampa Store dice che l'account
+   * è chiuso e nessuno è entrato, e, per chi è fuori, finché lo Store non ha risposto in questo processo. La riga e la voce di menu di `engine-account-ui` lo seguono da sé; un'app lo legge per
    * togliere quello che ci sta intorno: il titolo e il riquadro nelle Impostazioni, il tasto con l'avatar.
    *
    * ```kotlin
@@ -159,10 +163,10 @@ object PampaAccount {
    * if (showAccount) FluidListGroup { PampaAccountRow() }
    * ```
    *
-   * È giusto dal primo fotogramma: parte dall'ultimo valore noto, letto subito da un file piccolo, e senza Store si sa
-   * già. Al primo avvio in assoluto con uno Store che non ha ancora risposto è **falso**: meglio una riga che arriva un
-   * attimo dopo che una promessa ritirata. Cambia dal vivo, senza riavviare l'app. Non è una difesa: dice solo che cosa
-   * mostrare.
+   * È giusto dal primo fotogramma: chi era dentro lo è da subito, col suo nome, e senza Store si sa già. Chi è fuori non
+   * vede l'invito finché lo Store non risponde: quello che diceva l'ultima volta non basta, perché può aver chiuso. Meglio
+   * una riga che arriva un attimo dopo che una promessa ritirata. Cambia dal vivo, senza riavviare l'app. Non è una difesa:
+   * dice solo che cosa mostrare.
    */
   fun accountVisible(context: Context): StateFlow<Boolean> {
     client(context)
@@ -170,8 +174,8 @@ object PampaAccount {
   }
 
   /**
-   * R39.4 · Per `engine-account-ui`, non per le app: vero se si **sa** che [accountVisible] è falso. Non crea il cliente,
-   * così una riga con uno stato passato dall'app (un'anteprima, una prova) non va a cercare lo Store.
+   * R39.4 · Per `engine-account-ui`, non per le app: vero se il cliente di questo processo c'è e [accountVisible] è falso.
+   * Non crea il cliente, così una riga con uno stato passato dall'app (un'anteprima, una prova) non va a cercare lo Store.
    */
   @PampaAccountInternalApi
   val accountHidden: StateFlow<Boolean> = _accountHidden.asStateFlow()
@@ -310,20 +314,48 @@ class PampaAccountChangedReceiver : BroadcastReceiver() {
 annotation class PampaAccountInternalApi
 
 /**
- * R39.4 · L'ultimo [PampaAccount.accountVisible] noto, in un file di preferenze minuscolo letto in modo sincrono (come il
- * suggerimento del tema, F8.72): la copia su DataStore arriva dopo il primo fotogramma. Un file che non si legge vale
- * «non si sa».
+ * R39.4 · Chi c'era l'ultima volta, in un file di preferenze minuscolo letto in modo sincrono (come il suggerimento del
+ * tema, F8.72): la copia su DataStore arriva dopo il primo fotogramma. Dice chi era dentro ([AccountState.SignedIn]), o che
+ * lo Store c'era e dentro non c'era nessuno ([AccountState.SignedOut]). **Non dice mai che l'account è aperto**: quello lo
+ * sa solo una risposta viva. `null` se non si sa, se lo Store non c'era o se il file non si legge.
  */
-internal object AccountVisibleHint {
+internal object AccountHint {
   private const val FILE = "pampa_account_hint"
-  private const val VISIBLE = "accountVisible"
+  private const val INSIDE = "inside"
 
-  fun read(context: Context): Boolean? = runCatching {
-    prefs(context).let { if (it.contains(VISIBLE)) it.getBoolean(VISIBLE, true) else null }
+  fun read(context: Context): AccountState? = runCatching {
+    val p = prefs(context)
+    when {
+      !p.contains(INSIDE) -> null
+      !p.getBoolean(INSIDE, false) -> AccountState.SignedOut
+      else -> AccountState.SignedIn(
+        AccountProfile(
+          id = p.getString("id", null).orEmpty(),
+          displayName = p.getString("displayName", null).orEmpty(),
+          initials = p.getString("initials", null).orEmpty(),
+          recovery = p.getBoolean("recovery", false),
+          recoverySession = p.getBoolean("recoverySession", false),
+        ),
+      )
+    }
   }.getOrNull()
 
-  fun write(context: Context, visible: Boolean) {
-    if (read(context) != visible) runCatching { prefs(context).edit().putBoolean(VISIBLE, visible).apply() }
+  fun write(context: Context, state: AccountState) {
+    val next = state.takeIf { it is AccountState.SignedIn || it is AccountState.SignedOut }
+    if (read(context) == next) return
+    runCatching {
+      // Si riparte da vuoto: di chi è uscito non resta niente.
+      val editor = prefs(context).edit().clear()
+      if (next != null) editor.putBoolean(INSIDE, next is AccountState.SignedIn)
+      if (next is AccountState.SignedIn) {
+        editor.putString("id", next.profile.id)
+          .putString("displayName", next.profile.displayName)
+          .putString("initials", next.profile.initials)
+          .putBoolean("recovery", next.profile.recovery)
+          .putBoolean("recoverySession", next.profile.recoverySession)
+      }
+      editor.apply()
+    }
   }
 
   private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)

@@ -115,26 +115,53 @@ class R394AccountVisibleTest {
     assertTrue(c.accountVisible.value)
   }
 
+  /**
+   * La copia locale non invita nessuno. Fino al primo giro della R39.4 qui si chiedeva il contrario (la copia senza
+   * `accountOpen` valeva «aperto»): era sbagliato. Quella copia l'ha scritta l'app di prima con lo Store di prima, e il
+   * giorno dell'aggiornamento lo Store può aver già chiuso. Un campo che manca vuol dire «come prima» solo in una risposta viva.
+   */
   @Test
-  fun `la copia locale lo ricorda, un guasto non lo cambia, lo Store tolto lo dimentica`() = runBlocking {
-    val cache = MemoryCache()
-    client(Wire(CLOSED), cache).refresh()
+  fun `la copia locale non invita, neanche senza il campo o aperta, finche' lo Store non risponde`() = runBlocking {
+    val unavailable = CallResult.Ok(AccountProtocol.parse("""{"ok":false,"reason":"unavailable"}""")!!)
+    for (copy in listOf(OLD, OPEN, CLOSED)) {
+      val cache = MemoryCache().apply { map["state"] = copy }
+      val wire = Wire(CLOSED, broken = unavailable)
+      val c = client(wire, cache)
+      c.restoreCache()
+      assertEquals(copy, AccountState.SignedOut, c.state.value)
+      assertFalse("dalla copia $copy", c.accountVisible.value)
+      c.refresh()
+      assertFalse("lo Store non sa rispondere, $copy", c.accountVisible.value)
+      wire.broken = CallResult.Failed("occupato")
+      c.refresh()
+      assertFalse("una chiamata fallita, $copy", c.accountVisible.value)
+      wire.broken = null
+      c.refresh()
+      assertFalse("chiuso dal vivo, $copy", c.accountVisible.value)
+      wire.state = OLD
+      c.refresh()
+      assertTrue("uno Store che non lo dice, dal vivo: come prima", c.accountVisible.value)
+      wire.broken = unavailable
+      c.refresh()
+      assertTrue("la conferma viva resta", c.accountVisible.value)
+    }
+  }
+
+  @Test
+  fun `la copia locale di chi e' dentro lo tiene dentro, e lo Store tolto si vede`() = runBlocking {
+    val cache = MemoryCache().apply { map["state"] = INSIDE }
     var installed = true
-    val wire = Wire(CLOSED, broken = CallResult.Failed("occupato"))
+    val wire = Wire(CLOSED, broken = CallResult.Ok(AccountProtocol.parse("""{"ok":false,"reason":"unavailable"}""")!!))
     val c = client(wire, cache) { installed }
     c.restoreCache()
-    assertEquals(AccountState.SignedOut, c.state.value)
-    assertFalse("dalla copia locale, prima dello Store", c.accountVisible.value)
+    assertEquals("Ada", (c.state.value as AccountState.SignedIn).profile.displayName)
+    assertTrue(c.accountVisible.value)
     c.refresh()
-    assertFalse("una chiamata fallita non riporta l'invito", c.accountVisible.value)
+    assertEquals("Ada", (c.state.value as AccountState.SignedIn).profile.displayName)
+    assertTrue(c.accountVisible.value)
     installed = false
     assertEquals(AccountState.NoStore, c.refresh())
     assertTrue("senza Store tutto come prima", c.accountVisible.value)
-    // Una copia scritta prima della R39.4, senza il campo.
-    val old = MemoryCache().apply { map["state"] = OLD }
-    val upgraded = client(Wire(OLD), old)
-    upgraded.restoreCache()
-    assertTrue(upgraded.accountVisible.value)
   }
 
   @Test
@@ -164,40 +191,99 @@ class R394AccountVisibleTest {
     val gate = store.block()
     val visible = PampaAccount.accountVisible(app)
     assertFalse("non si sa ancora", visible.value)
-    assertFalse("e non si dice che e' chiuso", PampaAccount.accountHidden.value)
+    assertTrue("e una riga con lo stato dell'app aspetta anche lei", PampaAccount.accountHidden.value)
     gate.countDown()
     withTimeout(5_000) { visible.first { it } }
     assertEquals(AccountState.SignedOut, PampaAccount.state(app).value)
+    assertFalse(PampaAccount.accountHidden.value)
   }
 
   @Test
-  fun `nel processo, il valore noto e' giusto dal primo fotogramma, chiuso e aperto`() = runBlocking {
+  fun `nel processo, il primo fotogramma - dentro col suo nome, fuori mai un invito, neanche se era aperto`() = runBlocking {
     val store = install(CLOSED)
-    for ((json, expected) in listOf(CLOSED to false, OPEN to true, CLOSED to false, INSIDE to true)) {
+    for (json in listOf(CLOSED, OPEN, OLD, INSIDE, OPEN)) {
+      val inside = json == INSIDE
       store.state = json
       PampaAccount.configure(config)
-      val now = PampaAccount.accountVisible(app)
+      val live = PampaAccount.accountVisible(app)
       PampaAccount.refresh(app)
-      assertEquals(json, expected, now.value)
-      // Il processo riparte e lo Store non ha ancora risposto: il valore si legge subito, senza aspettare niente.
+      assertEquals("dal vivo, $json", json != CLOSED, live.value)
+      // Il processo riparte e lo Store non ha ancora risposto: quello che si legge subito, senza aspettare niente.
       val gate = store.block()
       PampaAccount.configure(config)
-      val restarted = PampaAccount.accountVisible(app).value
+      val state = PampaAccount.state(app).value
+      val visible = PampaAccount.accountVisible(app).value
       val hidden = PampaAccount.accountHidden.value
       gate.countDown()
-      assertEquals("al primo fotogramma, $json", expected, restarted)
-      assertEquals("al primo fotogramma, $json", !expected, hidden)
+      assertEquals("al primo fotogramma, $json", inside, visible)
+      assertEquals("al primo fotogramma, $json", !inside, hidden)
+      if (inside) assertEquals("acc_1" to "Ada", (state as AccountState.SignedIn).profile.let { it.id to it.displayName })
       // Il cliente di questo giro finisce prima che lo Store cambi ancora.
       PampaAccount.refresh(app)
     }
   }
 
+  /** Tutte le coppie (stato, visibile) che un'app può vedere mentre il processo riparte, dalla prima all'ultima. */
+  private fun watchRestart(until: (AccountState, Boolean) -> Boolean): List<Pair<AccountState, Boolean>> = runBlocking {
+    PampaAccount.configure(config)
+    val seen = java.util.Collections.synchronizedList(ArrayList<Pair<AccountState, Boolean>>())
+    val visible = PampaAccount.accountVisible(app)
+    val state = PampaAccount.state(app)
+    val watcher = CoroutineScope(Dispatchers.Unconfined)
+    watcher.launch { state.collect { seen += it to visible.value } }
+    watcher.launch { visible.collect { seen += state.value to it } }
+    withTimeout(5_000) { while (!until(state.value, visible.value)) kotlinx.coroutines.delay(2) }
+    PampaAccount.refresh(app)
+    watcher.cancel()
+    seen.toList()
+  }
+
   @Test
-  fun `il file del suggerimento rovinato vale non si sa`() {
+  fun `nel processo, lo Store tolto a processo spento non fa comparire l'invito della copia vecchia`() {
+    // La copia di chi era fuori: scritta dall'app di prima (senza il file sincrono) e da questa.
+    for (upgraded in listOf(true, false)) {
+      install(OLD)
+      runBlocking { PampaAccount.refresh(app) }
+      if (upgraded) forgetHint()
+      shadowOf(app.packageManager).removePackage(config.storePackage)
+      val seen = watchRestart { state, visible -> state is AccountState.NoStore && visible }
+      assertFalse("l'invito non c'e' mai, $upgraded: $seen", AccountState.SignedOut to true in seen)
+      if (upgraded) assertEquals("senza Store si sa subito", AccountState.NoStore to true, seen.first())
+      assertEquals(AccountState.NoStore to true, seen.last())
+    }
+  }
+
+  @Test
+  fun `nel processo, chi aggiorna l'app ed e' dentro non vede il comando per scaricare lo Store`() {
+    install(INSIDE)
+    runBlocking { PampaAccount.refresh(app) }
+    forgetHint()
+    val seen = watchRestart { state, visible -> state is AccountState.SignedIn && visible }
+    assertFalse("$seen", seen.any { (state, visible) -> visible && state !is AccountState.SignedIn })
+  }
+
+  @Test
+  fun `chi esce non lascia il suo nome nel file del primo fotogramma`() = runBlocking {
+    val store = install(INSIDE)
+    PampaAccount.refresh(app)
+    val file = app.getSharedPreferences("pampa_account_hint", Context.MODE_PRIVATE)
+    assertTrue("Ada" in file.all.values)
+    store.state = CLOSED
+    PampaAccount.refresh(app)
+    assertEquals(mapOf("inside" to false), file.all)
+  }
+
+  @Test
+  fun `il file del primo fotogramma rovinato vale non si sa`() {
     install(OLD).block()
-    app.getSharedPreferences("pampa_account_hint", Context.MODE_PRIVATE).edit().putString("accountVisible", "forse").commit()
+    app.getSharedPreferences("pampa_account_hint", Context.MODE_PRIVATE).edit().putString("inside", "forse").commit()
     assertFalse(PampaAccount.accountVisible(app).value)
-    assertFalse(PampaAccount.accountHidden.value)
+    assertEquals(AccountState.NoStore, PampaAccount.state(app).value)
+  }
+
+  /** L'app di prima della R39.4 non scriveva questo file: c'è solo la copia su DataStore. */
+  private fun forgetHint() {
+    app.getSharedPreferences("pampa_account_hint", Context.MODE_PRIVATE).edit().clear().commit()
   }
 
   private fun install(state: String): StoreProvider {

@@ -212,8 +212,9 @@ fun PampaAccountRow(
 }
 
 /**
- * R39.4 · Con uno [state] passato dall'app: vero se si sa che l'account è chiuso e nessuno è entrato. Lo dice il cliente di
- * questo processo, che parla con lo stesso Store; qui non si crea, così un'anteprima resta com'è.
+ * R39.4 · Con uno [state] passato dall'app: vero se nessuno è entrato e l'account è chiuso, o lo Store non ha ancora
+ * risposto. Lo dice il cliente di questo processo, che parla con lo stesso Store; qui non si crea, così un'anteprima resta
+ * com'è.
  */
 @OptIn(PampaAccountInternalApi::class)
 @Composable

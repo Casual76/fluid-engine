@@ -191,16 +191,28 @@ class PampaAccountClient(
   val state: StateFlow<AccountState> = _state.asStateFlow()
 
   /**
-   * R39.4 · Ha senso mostrare l'Account Pampa in quest'app? Vero se l'account è aperto, se qualcuno è dentro, se lo Store
-   * non c'è o è vecchio e non lo dice: tutto come prima. Falso **solo** se lo Store ha detto che è chiuso
-   * ([AccountProtocol.KEY_ACCOUNT_OPEN] `false`) e nessuno è entrato, e finché non si sa ancora (né la copia locale né una
-   * risposta dello Store). Una chiamata fallita non lo cambia. Per il cliente di questo processo c'è
-   * [PampaAccount.accountVisible], che parte dall'ultimo valore noto.
+   * R39.4 · Ha senso mostrare l'Account Pampa in quest'app? Vero se qualcuno è dentro, se lo Store non c'è, e se una
+   * risposta **viva** dello Store non dice che l'account è chiuso (`true`, o niente, come la 1.9.1: tutto come prima). Falso
+   * se dice che è chiuso ([AccountProtocol.KEY_ACCOUNT_OPEN] `false`) e nessuno è entrato, e finché non ha risposto: la copia
+   * locale rimette chi è dentro, ma non invita chi è fuori, neanche se la sua ultima risposta era «aperto». Una chiamata
+   * fallita non lo cambia. Per il cliente di questo processo c'è [PampaAccount.accountVisible].
    */
   val accountVisible: StateFlow<Boolean> = _accountVisible.asStateFlow()
 
   /** R39.4 · Chi tiene la copia di processo ([PampaAccount]): si avvisa qui, senza un collettore che arrivi tardi. */
   @Volatile internal var onAccountVisible: ((Boolean) -> Unit)? = null
+
+  /** R39.4 · Chi ricorda l'ultimo stato saputo per il prossimo avvio ([PampaAccount]). Un guasto che passa non arriva qui. */
+  @Volatile internal var onAccountKnown: ((AccountState) -> Unit)? = null
+
+  /** R39.4 · Prima di ogni lettura, dall'ultimo avvio: chi era dentro resta dentro, col suo nome. */
+  internal fun startInside(inside: AccountState.SignedIn) = setState(inside, visible = true)
+
+  /** R39.4 · Prima di ogni lettura: lo Store non c'è, e la copia locale di quando c'era non conta. */
+  internal fun startWithoutStore() {
+    stateLoaded = true
+    setState(AccountState.NoStore, visible = true)
+  }
 
   /**
    * R39.4 · Lo stato e [accountVisible] insieme; [visible] `null` lascia quello che si sapeva. «Nascosto» si scrive prima
@@ -211,6 +223,7 @@ class PampaAccountClient(
     if (visible == false) setVisible(false)
     _state.value = state
     if (visible == true) setVisible(true)
+    if (visible != null) onAccountKnown?.invoke(state)
   }
 
   private fun setVisible(visible: Boolean) {
@@ -280,7 +293,12 @@ class PampaAccountClient(
     if (inWipeHandler()) return
     sessionLock.withLock {
       if (!stateLoaded) {
-        c.read(CACHE_STATE)?.let(AccountProtocol::parse)?.let { setState(stateFrom(it), visibleFrom(it)) }
+        c.read(CACHE_STATE)?.let(AccountProtocol::parse)?.let { copy ->
+          val kept = stateFrom(copy)
+          // R39.4 · La copia dice com'era, non com'è: può averla scritta un'app che non conosceva `accountOpen`, o uno Store
+          // che nel frattempo ha chiuso. Chi era dentro resta dentro; chi era fuori non si invita finché lo Store non risponde.
+          setState(kept, visible = kept is AccountState.SignedIn)
+        }
         stateLoaded = true
       }
       if (!appearanceLoaded) {
@@ -978,7 +996,7 @@ class PampaAccountClient(
     }
 
     /**
-     * R39.4 · [accountVisible] da una risposta di `state`. Falso solo con nessuno dentro e un `false` JSON vero: un campo
+     * R39.4 · [accountVisible] da una risposta **viva** di `state`, mai dalla copia locale. Falso solo con nessuno dentro e un `false` JSON vero: un campo
      * che manca, un `null` o una stringa lasciano tutto com'era.
      */
     internal fun visibleFrom(s: JsonObject): Boolean =

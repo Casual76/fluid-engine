@@ -224,6 +224,39 @@ class FluidPageBackPairTest {
     assertComesHome("B", null)
   }
 
+  /** La pagina in cima se ne va con la sua corsa, senza tornare indietro, e sotto resta [top]. */
+  private fun assertLeaves(top: Any, calls: Int) {
+    var last = state.travelPx
+    toRest {
+      if (!state.isMoving) return@toRest
+      assertTrue("continua a uscire: ${state.travelPx} dopo $last", state.travelPx >= last - 0.001f)
+      last = state.travelPx
+    }
+    assertEquals(top, state.upper)
+    assertEquals("onBack", calls, backs)
+    assertEquals("a riposo una volta", 1, settled)
+  }
+
+  @Test fun `una pila riordinata dall app toglie la cima senza chiamare l app`() {
+    for (returning in listOf(false, true)) {
+      val token = hold("A", "B")
+      if (returning) state.release(token, 0f, decided = false)
+      state.onStack(listOf("B", "A"))
+      assertEquals("B adesso è la radice: ritorno $returning", 0, backs)
+      state.release(token, 5000f)
+      state.systemCommit(token, 5000f)
+      assertLeaves("A", calls = 0)
+    }
+    // La stessa risposta a un gesto confermato: una chiamata, e la pagina che esce non torna a farsi vedere.
+    val token = hold("A", "B")
+    state.onBack = {
+      backs++
+      state.onStack(listOf("B", "A"))
+    }
+    state.release(token, 5000f)
+    assertLeaves("A", calls = 1)
+  }
+
   @Test fun `la pagina scoperta al posto di un altra si prepara come le altre`() {
     hold("A", "B")
     assertEquals(listOf(listOf<Any>("B", "A")), separated)
@@ -429,6 +462,74 @@ class FluidPageBackPairTest {
     system.dispose()
   }
 
+  @Test fun `un gesto di sistema cominciato durante un uscita non chiude la pagina aperta dopo`() {
+    for (after in listOf(listOf("B", "D"), listOf("A", "B", "D"), listOf("A", "D"))) {
+      restOn("A", "B", "C")
+      hostStack("A", "B")
+      assertEquals(Phase.Popping, state.phase)
+      val system = SystemGesture()
+      system.start(10f)
+      system.move(300f, 0.3f)
+      hostStack(*after.toTypedArray())
+      system.complete()
+      assertEquals("$after", 0, backs)
+      assertEquals(0, closedTheApp)
+      // Finito quel gesto, l'indietro che viene dopo è di nuovo della pagina davanti.
+      system.complete()
+      assertEquals("$after", 1, backs)
+      system.dispose()
+    }
+  }
+
+  @Test fun `due indietro di fila tolgono due pagine come sempre`() {
+    // Il secondo comincia mentre la prima pagina esce, e l'app può averla tolta un momento dopo.
+    for (late in listOf(false, true)) {
+      restOn("A", "B", "C")
+      val system = SystemGesture()
+      system.start(10f)
+      system.move(600f, 0.6f)
+      system.complete()
+      assertEquals(1, backs)
+      if (!late) hostStack("A", "B")
+      system.start(10f)
+      system.move(300f, 0.3f)
+      if (late) hostStack("A", "B")
+      system.complete()
+      assertEquals("tolta tardi: $late", 2, backs)
+      system.dispose()
+    }
+  }
+
+  @Test fun `annullato e posato lo stesso dito non riprende altre pagine`() {
+    for (reduced in listOf(true, false)) {
+      for ((before, after) in listOf(
+        listOf("A", "B") to listOf("C", "B"),
+        listOf("A", "B") to listOf("A", "B", "D"),
+        listOf("Z", "A", "B") to listOf("Z", "A"),
+      )) {
+        state.reducedMotion = reduced
+        restOn(*before.toTypedArray())
+        val system = SystemGesture()
+        system.start(10f)
+        system.move(600f, 0.6f)
+        for (progress in listOf(0.5f, 0.4f, 0.3f)) system.move(600f, progress)
+        toRest()
+        assertEquals("annullo dedotto e posato", Phase.Idle, state.phase)
+        hostStack(*after.toTypedArray())
+        state.pendingPlacement?.let(state::pagePlaced)
+        toRest()
+        system.move(700f, 0.7f)
+        system.move(800f, 0.8f)
+        assertFalse("$before poi $after, ridotto $reduced", state.isInteractive)
+        system.complete()
+        assertEquals("$before poi $after, ridotto $reduced", 0, backs)
+        assertEquals(after.last(), state.upper)
+        assertEquals(0, closedTheApp)
+        system.dispose()
+      }
+    }
+  }
+
   // --- In verticale --------------------------------------------------------------------------------
 
   private fun pull(vararg pages: Any, travel: Float = 900f): Int {
@@ -466,6 +567,30 @@ class FluidPageBackPairTest {
     assertEquals("B", state.upper)
     assertEquals(0, backs)
     assertEquals(1, settled)
+  }
+
+  @Test fun `una pila riordinata durante la chiusura verticale non chiama l app`() {
+    for (released in listOf(false, true)) {
+      val token = pull("A", "B")
+      if (released) state.releaseVertical(token, 2000f)
+      state.onStack(listOf("B", "A"))
+      state.releaseVertical(token, 9000f)
+      assertLeaves("A", calls = 0)
+    }
+  }
+
+  @Test fun `una chiusura verticale rilasciata vale anche se la voce viene ricreata`() {
+    state.keyOf = { page -> (page as Entry).id }
+    val a = Entry("a")
+    val token = pull(a, Entry("b"))
+    state.releaseVertical(token, 2000f)
+    repeat(3) { frame() }
+    state.onStack(listOf(a, Entry("b")))
+    state.onBack = {
+      backs++
+      state.onStack(listOf(a))
+    }
+    assertLeaves(a, calls = 1)
   }
 
   @Test fun `la chiusura verticale continua se cambia piu in basso`() {

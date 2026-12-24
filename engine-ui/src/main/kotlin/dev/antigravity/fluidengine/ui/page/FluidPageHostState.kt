@@ -292,6 +292,10 @@ class FluidPageHostState internal constructor() {
 
   /** Cambia a ogni presa del dito: un riconoscitore che tiene un gettone vecchio ha perso la pagina. */
   private var dragToken = 0
+
+  /** Quante pagine nuove sono arrivate in cima. Un indietro cominciato prima di una di loro non la toglie. */
+  internal var arrivals = 0
+    private set
   private var processed by mutableStateOf<List<Any>>(emptyList())
   private var job: Job? = null
   private var touchClock: Job? = null
@@ -604,6 +608,7 @@ class FluidPageHostState internal constructor() {
       settle()
       return
     }
+    if (processed.lastOrNull() !in old) arrivals++
     val change = FluidPageMotion.classifyStackChange(old, processed, peerOf)
     val request = pendingOpen
     pendingOpen = null
@@ -612,6 +617,8 @@ class FluidPageHostState internal constructor() {
       beginPush(request.from, processed.last(), request)
       return
     }
+    // Un gesto vale per le due pagine con cui è cominciato: cambiata una, il suo gettone è scaduto, anche se era già a riposo.
+    if (old.takeLast(2) != processed.takeLast(2)) dragToken++
     when (change.kind) {
       FluidStackChangeKind.None -> if (phase == Phase.Idle) settle() else sameTop(old.getOrNull(old.size - 2))
       FluidStackChangeKind.Pop -> beginPop(change.from!!, change.to!!)
@@ -635,7 +642,6 @@ class FluidPageHostState internal constructor() {
     val held = phase == Phase.Dragging
     // Confermato, ma la pagina è ancora nella pila: in verticale [onBack] parte solo a corsa finita.
     val leaving = phase == Phase.Committing || (phase == Phase.VerticalSettling && settlingOpen == false)
-    dragToken++
     isInteractive = false
     // Da qui si scopre la pagina che c'è adesso. Se non ce n'è, resta quella di prima finché la cima non la ricopre.
     lower = (below ?: lower)?.takeIf(renderable)
@@ -1185,7 +1191,7 @@ class FluidPageHostState internal constructor() {
         settle()
       } else {
         phase = Phase.Committing
-        if (departing != null && departing in processed) onBack()
+        if (isTop(departing)) onBack()
         finishCommit(departing)
       }
     }
@@ -1354,9 +1360,15 @@ class FluidPageHostState internal constructor() {
     aimZoom(exitTravel(), departing?.let(::zoomSourceShape))
     // Prima onBack, poi la molla: la pila si accorcia mentre la pagina vola, e [beginPop] riconosce
     // il pop come il proprio invece di ricominciare.
-    if (departing != null && departing in processed) onBack()
+    if (isTop(departing)) onBack()
     animateTravel(exitTravel(), zoomSpring(), velocity) { finishCommit(departing) }
   }
+
+  /**
+   * Se [page] è ancora la cima, cioè la pagina che [onBack] toglierebbe. Che sia nella pila non basta: riordinata dall'app, chi
+   * esce può essere la radice. Conta la chiave, perché la voce può essere stata ricreata mentre usciva.
+   */
+  private fun isTop(page: Any?): Boolean = page != null && processed.lastOrNull()?.let(keyOf) == keyOf(page)
 
   /**
    * La molla della corsa: quella dello zoom misurata su Apple se una sagoma viaggia fra la sorgente e la pagina (push,
@@ -1375,7 +1387,7 @@ class FluidPageHostState internal constructor() {
    * la pagina e' ancora li', l'app non l'ha tolta (un "salvare le modifiche?") e torna dov'era.
    */
   private fun finishCommit(departing: Any?) {
-    if (departing == null || departing !in processed) {
+    if (!isTop(departing)) {
       settle()
       return
     }
@@ -1386,7 +1398,7 @@ class FluidPageHostState internal constructor() {
     job = scope.launch {
       repeat(2) { withFrameNanos { } }
       job = null
-      if (departing in processed) {
+      if (isTop(departing)) {
         if (vertical) verticalEndpoint(open = true, velocity = 0f)
         else {
           phase = Phase.Cancelling

@@ -147,6 +147,15 @@ class FluidPageBackPairUiTest {
     assertHome("C", "B")
   }
 
+  @Test fun `la pila riordinata sotto il dito resta come l ha messa l app`() {
+    show()
+    swipe()
+    replace(listOf("B", "A"))
+    assertHome("B", "A")
+    fling()
+    assertHome("B", "A")
+  }
+
   @Test fun `quello che cambia piu in basso non ferma il dito`() {
     stack = listOf("Z", "A", "B")
     show()

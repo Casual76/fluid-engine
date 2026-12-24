@@ -44,6 +44,8 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import org.junit.After
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -66,6 +68,8 @@ class StrisceTest {
   private var overlay by mutableStateOf<InviteGesture?>(null)
   private val out = File(Banco.out, "so2")
 
+  /** Come le foto di `FotoTest`: costano piu' di venti minuti, si fanno solo con `-Pfg4Out=<cartella>`. */
+  @Before fun asked() = assumeTrue("strisce non chieste", System.getProperty("fg4.out") != null)
   @After fun stop() { glass?.close(); FluidGlassDiagnostics.resetForTesting() }
 
   private fun show(step: Step) {

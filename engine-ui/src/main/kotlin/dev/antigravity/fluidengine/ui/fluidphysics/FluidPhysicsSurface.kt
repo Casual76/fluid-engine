@@ -64,6 +64,7 @@ import dev.antigravity.fluidengine.ui.fluid.GlassInk
 import dev.antigravity.fluidengine.ui.fluid.GlassAdaptiveState
 import dev.antigravity.fluidengine.ui.fluid.GlassTintMode
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassAdaptiveHost
+import dev.antigravity.fluidengine.ui.fluid.fluidLayerFromRest
 import dev.antigravity.fluidengine.ui.fluid.glassTintLiquidMode
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassAdaptiveState
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassMaterialAccessibility
@@ -493,10 +494,12 @@ internal fun Modifier.fluidPhysicsSurfaceInked(
         onDrawLight = surface.onDrawLight,
       )
       .then(if (gel == null) Modifier else Modifier.graphicsLayer {
+        val extent = size
         val bounds = state.ensurePlan().bounds
         val pose = gel.pose(bounds.width, bounds.height, density)
-        if (size.width > 0f && size.height > 0f) transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
-          bounds.center.x / size.width, bounds.center.y / size.height)
+        fluidLayerFromRest() // M-216: dopo la sagoma, che passa dagli stati derivati del campo.
+        if (extent.width > 0f && extent.height > 0f) transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
+          bounds.center.x / extent.width, bounds.center.y / extent.height)
         scaleX = pose.scaleX
         scaleY = pose.scaleY
         translationX = pose.drift.x

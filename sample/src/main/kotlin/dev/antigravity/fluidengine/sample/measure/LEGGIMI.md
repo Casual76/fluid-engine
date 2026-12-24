@@ -135,7 +135,7 @@ chiave in logcat dice con che cosa la scena è partita davvero.
 | `flip` | ogni quanti millisecondi il fondale sotto le sonde passa da bianco a nero (`0`: mai; almeno `100`) | `0` | `probe` |
 | `steps` | la sequenza, separata da virgole: `body1` `body2` `body4` `body8`, `light1`…`light8`, `edge` (striscia in alto), `edge2` (in basso); anche ripetuti, al più 12; `engine` (una `glassSurface` vera del materiale nuovo, una volta sola: F1A.9) | la sequenza di S1 | `compile` |
 | `tier` | `auto` `full` `balanced` `lite` | `auto` | `physics` |
-| `journey` | `square` (cerchio ↔ quadrato) · `panel` (capsula ↔ pannello) · `pieces` (due tondi ↔ pannello) | `square` | `physics` |
+| `journey` | `square` (cerchio ↔ quadrato) · `panel` (capsula ↔ pannello) · `pieces` (due tondi ↔ pannello) · `drops` (gocce `restFused`, una trascinata; quante lo dice `pieces`: 3, 5 o 8) | `square` | `physics` |
 | `seconds` | durata di una finestra | `8` | tutte tranne `compile` |
 | `warmup` | attesa prima della prima finestra | `2` (`compile`: `3`) | tutte |
 | `runs` | numero di finestre | `3` | tutte tranne `compile` |
@@ -232,6 +232,9 @@ for w in off on; do
   GALLERIA="--es gallery.model classic --es gallery.warmup $w" misura compile steps engine,body1 warmup 3
   sleep 10
 done
+
+# (h) Gocce fuse da ferme, programma di prima contro raggio per coppia (R40 · E2): un comando solo, con la tabella alla fine
+bash tools/qa/ponte-tre-gocce.sh -s <seriale> -o <cartella>
 
 # (h) Fluid-physics, Full contro Balanced
 for journey in square panel pieces; do

@@ -505,6 +505,9 @@ internal enum class GlassBodyKernel {
   /** Fino a otto lastre fuse: `GlassBody8`. Gruppi, viaggi fra lastre, e ogni lastra di Fluid-physics. */
   Eight,
 
+  /** Da tre a otto lastre fuse con un raggio per coppia: `GlassBodyPairs8`. Solo i gruppi `restFused` (R40 · E2). */
+  Pairs,
+
   /** Una sagoma ad anello: `GlassBodyRing`. La goccia in viaggio e le sagome libere. */
   Ring,
 }
@@ -821,6 +824,12 @@ internal object GlassCostLevers {
   val travel = enabled("FluidF73NoSample")
   val light = enabled("FluidF73NoLight")
   val shadows = enabled("FluidF73NoShare")
+
+  /**
+   * R40 · E2: il raggio per coppia dei gruppi `restFused` con tre pezzi o più ([GlassFieldKernelPairs]). Spento, la fusione
+   * uno alla volta di prima: solo per misurare quanto costa (`tools/qa/ponte-tre-gocce`).
+   */
+  val pairs = enabled("FluidR40NoPairs")
 }
 
 /**
@@ -1149,6 +1158,14 @@ private fun RuntimeShader.setGlassField(plan: GlassFieldPlan, offsetX: Float, of
   if (plan.pieces > 1) setFloatUniform("pieceSoft", plan.soft)
 }
 
+/** Gli uniform che ha solo il nucleo a coppie ([GlassFieldKernelPairs]), dopo quelli di [setGlassField]. */
+private fun RuntimeShader.setGlassPairs(plan: GlassFieldPlan) {
+  setFloatUniform("pairBlend", plan.pairBlend)
+  setFloatUniform("pairWide", plan.pairWide)
+  setFloatUniform("pairReach", plan.pairReach)
+  setFloatUniform("pairFold", plan.pairFold)
+}
+
 /**
  * La catena del corpo di una superficie `Liquid`, al posto di `colorControls` + `blur` + `lens` di oggi:
  * saturazione, sfocatura, mescola a monte, e lo shader del corpo come ultimo anello. **Un layer solo.** Il
@@ -1217,6 +1234,7 @@ internal fun BackdropEffectScope.glassBody(inputs: GlassDrawInputs, chain: Glass
   val shader = filmShader ?: when (inputs.kernel) {
     GlassBodyKernel.One -> obtainEngineShader("GlassBody1", GlassShaderSources.Body1)
     GlassBodyKernel.Eight -> obtainEngineShader("GlassBody8", GlassShaderSources.Body8)
+    GlassBodyKernel.Pairs -> obtainEngineShader("GlassBodyPairs8", GlassShaderSources.BodyPairs8)
     GlassBodyKernel.Ring -> obtainEngineShader("GlassBodyRing", GlassShaderSources.BodyRing)
   }
   val bodyFilms = if (filmShader == null) null else films
@@ -1241,11 +1259,12 @@ private val FilmUniformNames = Array(GlassFieldMaxPieces) { "film$it" }
 private val AfterDraw = android.os.Handler(android.os.Looper.getMainLooper())
 
 /** Lo stesso elenco alimenta la chiave e il programma Android, inclusi gli array mutabili. */
-private fun RuntimeShader.setGlassBodyUniforms(inputs: GlassDrawInputs, films: List<GlassTint>?) {
+internal fun RuntimeShader.setGlassBodyUniforms(inputs: GlassDrawInputs, films: List<GlassTint>?) {
   if (inputs.kernel == GlassBodyKernel.Ring) {
     setGlassRing(inputs.ring, inputs.bodyOffsetX, inputs.bodyOffsetY, inputs)
   } else {
     setGlassField(inputs.body, inputs.bodyOffsetX, inputs.bodyOffsetY, inputs.bodyGel, inputs.gelCenter)
+    if (inputs.kernel == GlassBodyKernel.Pairs) setGlassPairs(inputs.body)
   }
   setFloatUniform("thickness", inputs.thickness)
   setFloatUniform("refraction", inputs.refraction)

@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.ui.glass.field
 
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -25,11 +26,25 @@ internal class GlassFieldSample {
   /** Il centro del pezzo a cui il punto appartiene, mescolato nella zona di fusione. */
   var centerX: Float = 0f
   var centerY: Float = 0f
+
+  /** Gli appoggi del nucleo a coppie, uno per pezzo. Nascono alla prima domanda: chi non ha coppie non li ha. */
+  internal val pairs: GlassPairScratch by lazy(LazyThreadSafetyMode.NONE) { GlassPairScratch() }
+}
+
+/** Gli array locali di `GlassFieldKernelPairs`, con gli stessi nomi. */
+internal class GlassPairScratch {
+  val slabD = FloatArray(GlassFieldMaxPieces)
+  val slabX = FloatArray(GlassFieldMaxPieces)
+  val slabY = FloatArray(GlassFieldMaxPieces)
+  val share = FloatArray(GlassFieldMaxPieces)
+  val wide = FloatArray(GlassFieldMaxPieces)
+  val pull = FloatArray(GlassFieldMaxPieces)
+  val widePull = FloatArray(GlassFieldMaxPieces)
 }
 
 /**
  * Gli specchi in Kotlin puro del nucleo AGSL ([GlassFieldSlabBlock], [GlassFieldPointBlock],
- * [GlassFieldKernel1], [GlassFieldKernel8]): le stesse formule, riga per riga, negli stessi `Float`.
+ * [GlassFieldKernel1], [GlassFieldKernel8], [GlassFieldKernelPairs]): le stesse formule, riga per riga, negli stessi `Float`.
  *
  * Esistono per due motivi. Uno shader non si prova su JVM, e una formula che decide la sagoma di ogni vetro
  * dell'engine non può restare senza test: i test esercitano questi, e lo shader è la copia carbone. E chi
@@ -349,6 +364,196 @@ internal object GlassFieldGeometry {
     out.normalY = normalY
     out.centerX = centerX
     out.centerY = centerY
+  }
+
+  /**
+   * Il campo di [plan] con la legge del programma che lo disegna: un raggio per coppia se [GlassFieldPlan.paired], se no
+   * la fusione uno alla volta. È la domanda giusta per chi ha un piano in mano (il tocco, le prove).
+   */
+  fun field(plan: GlassFieldPlan, x: Float, y: Float, out: GlassFieldSample) {
+    if (plan.paired) {
+      pairField(plan, x, y, out)
+    } else {
+      field(plan.count, plan.rects, plan.radii, plan.blend, plan.smooth, x, y, out)
+    }
+  }
+
+  /** Solo la distanza di [field] per [plan]. Alloca. */
+  fun distance(plan: GlassFieldPlan, x: Float, y: Float): Float {
+    val sample = GlassFieldSample()
+    field(plan, x, y, sample)
+    return sample.distance
+  }
+
+  /**
+   * Lo specchio di [GlassFieldKernelPairs] e del suo blocco [GlassPairDistanceBlock], riga per riga. Non alloca, dopo la
+   * prima volta su [out].
+   */
+  private fun pairField(plan: GlassFieldPlan, x: Float, y: Float, out: GlassFieldSample) {
+    val count = min(plan.count, GlassFieldMaxPieces)
+    val rects = plan.rects
+    val scratch = out.pairs
+    val slabD = scratch.slabD
+    val slabX = scratch.slabX
+    val slabY = scratch.slabY
+    var d = Empty
+    var next = Empty
+    var normalX = 0f
+    var normalY = 0f
+    var centerX = 0f
+    var centerY = 0f
+    for (i in 0 until count) {
+      val at = i * FloatsPerPiece
+      slab(x - rects[at], y - rects[at + 1], rects[at + 2], rects[at + 3], plan.radii, at, plan.smooth[i], out)
+      slabD[i] = out.distance
+      slabX[i] = out.normalX
+      slabY[i] = out.normalY
+      next = min(next, max(slabD[i], d))
+      if (slabD[i] < d) {
+        d = slabD[i]
+        normalX = slabX[i]
+        normalY = slabY[i]
+        centerX = rects[at]
+        centerY = rects[at + 1]
+      }
+    }
+    if (next - d < plan.pairReach) {
+      val share = scratch.share
+      val wide = scratch.wide
+      val base = 1e-16f * plan.pairReach * plan.pairReach
+      for (i in 0 until count) {
+        share[i] = if (slabD[i] <= d) base else 0f
+        wide[i] = share[i]
+      }
+      var best = d
+      var crowd = 0
+      var span = 0f
+      var wideSpan = 0f
+      for (i in 1 until count) for (j in 0 until i) {
+        val pair = glassPairIndex(i, j)
+        val reach = plan.pairWide[pair]
+        if (!(reach > 0f)) continue
+        val apart = slabD[i] - slabD[j]
+        val above = min(slabD[i], slabD[j]) - d
+        var near = max(1f - abs(apart) / reach, 0f)
+        var dip = max(0.25f * reach * near * near - above, 0f)
+        var part = dip * dip
+        var h = 0.5f + 0.5f * (apart / reach).coerceIn(-1f, 1f)
+        wide[j] += part * h
+        wide[i] += part * (1f - h)
+        wideSpan += part * reach
+        if (dip > 0f) crowd++
+        val k = plan.pairBlend[pair]
+        if (k > 0f) {
+          near = max(1f - abs(apart) / k, 0f)
+          dip = max(0.25f * k * near * near - above, 0f)
+          part = dip * dip
+          h = 0.5f + 0.5f * (apart / k).coerceIn(-1f, 1f)
+          share[j] += part * h
+          share[i] += part * (1f - h)
+          span += part * k
+          best = min(best, d - dip)
+        }
+      }
+      var total = 0f
+      var wideTotal = 0f
+      for (i in 0 until count) {
+        total += share[i]
+        wideTotal += wide[i]
+      }
+      if (crowd > 1) {
+        val pull = scratch.pull
+        val widePull = scratch.widePull
+        for (i in 0 until count) {
+          pull[i] = slabD[i] - d
+          widePull[i] = pull[i]
+          for (j in 0 until i) {
+            val k = plan.pairBlend[glassPairIndex(i, j)]
+            val reach = plan.pairWide[glassPairIndex(i, j)]
+            pull[i] -= k * share[j] / total
+            pull[j] -= k * share[i] / total
+            widePull[i] -= reach * wide[j] / wideTotal
+            widePull[j] -= reach * wide[i] / wideTotal
+          }
+        }
+        var mean = 0f
+        var wideMean = 0f
+        for (i in 0 until count) {
+          mean += share[i] / total * pull[i]
+          wideMean += wide[i] / wideTotal * widePull[i]
+        }
+        val pace = GlassPairStep * max(span / total, 0.001f * plan.pairReach)
+        val widePace = GlassPairStep * max(wideSpan / wideTotal, 0.001f * plan.pairReach)
+        total = 0f
+        wideTotal = 0f
+        for (i in 0 until count) {
+          share[i] *= exp(((mean - pull[i]) / pace).coerceIn(-8f, 8f))
+          wide[i] *= exp(((wideMean - widePull[i]) / widePace).coerceIn(-8f, 8f))
+          total += share[i]
+          wideTotal += wide[i]
+        }
+      }
+      var value = d
+      var filled = 0f
+      normalX = 0f
+      normalY = 0f
+      centerX = 0f
+      centerY = 0f
+      for (i in 0 until count) {
+        value += share[i] / total * (slabD[i] - d)
+        for (j in 0 until i) {
+          val k = plan.pairBlend[glassPairIndex(i, j)]
+          if (!(k > 0f)) continue
+          val dent = k * (share[i] / total) * (share[j] / total)
+          value -= dent
+          filled += dent * smoothstep(k, -max(slabD[i], slabD[j]))
+        }
+        val weight = wide[i] / wideTotal
+        normalX += weight * slabX[i]
+        normalY += weight * slabY[i]
+        centerX += weight * rects[i * FloatsPerPiece]
+        centerY += weight * rects[i * FloatsPerPiece + 1]
+      }
+      d = min(best, value) + filled
+      val fold = plan.pairFold
+      if (fold > 0f) {
+        var old = slabD[0]
+        var oldX = slabX[0]
+        var oldY = slabY[0]
+        var oldCenterX = rects[0]
+        var oldCenterY = rects[1]
+        for (i in 1 until count) {
+          val at = i * FloatsPerPiece
+          val k = max(plan.blend[i], 0.0001f)
+          val h = fusionWeight(old, slabD[i], k)
+          var ka = max(k, plan.soft[i])
+          if (plan.soft[i] > 0f) ka = max(ka, 0.5f * min(rects[at + 2], rects[at + 3]) * smoothstep(1f, plan.soft[i]))
+          val ha = fusionWeight(old, slabD[i], ka)
+          val swell = 1f - smoothstep(k, -max(slabD[i], old))
+          old = slabD[i] + (old - slabD[i]) * h - k * h * (1f - h) * swell
+          oldX = slabX[i] + (oldX - slabX[i]) * ha
+          oldY = slabY[i] + (oldY - slabY[i]) * ha
+          oldCenterX = rects[at] + (oldCenterX - rects[at]) * ha
+          oldCenterY = rects[at + 1] + (oldCenterY - rects[at + 1]) * ha
+        }
+        d += (old - d) * fold
+        normalX += (oldX - normalX) * fold
+        normalY += (oldY - normalY) * fold
+        centerX += (oldCenterX - centerX) * fold
+        centerY += (oldCenterY - centerY) * fold
+      }
+    }
+    out.distance = d
+    out.normalX = normalX
+    out.normalY = normalY
+    out.centerX = centerX
+    out.centerY = centerY
+  }
+
+  /** `smoothstep(0, edge, x)`. */
+  private fun smoothstep(edge: Float, x: Float): Float {
+    val t = (x / edge).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
   }
 
   /** Solo la distanza di [field], per chi non vuole un contenitore. Alloca: non è per i cicli caldi. */

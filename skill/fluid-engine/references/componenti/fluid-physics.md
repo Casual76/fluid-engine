@@ -127,6 +127,12 @@ FluidFormPresets.fromFreehand(points, rounding = 6f)      // tratto a mano liber
   Dopo lo strappo il dito deve rientrare di un centesimo del raggio per riattaccarle. Bordo e ombra seguono
   la stessa sagoma. La posa non richiede altri fotogrammi. La scelta vale per il gruppo, senza cambiare
   i contenitori, il vetro `Classic` o il ripiego senza shader. Con `Group.fromDp` i pezzi restano in pixel.
+- **Con tre gocce o più, `restFused` dà la stessa sagoma in qualunque ordine siano elencate**: ferme, sotto il dito, in
+  viaggio e alla posa. Ogni coppia ha il suo ponte, uguale a quello che avrebbe da sola: una terza goccia che si avvicina
+  non lo assottiglia e non lo spezza. Una goccia appena strappata resta staccata anche se la lista cambia ordine in quel
+  momento, quindi l'app può portare in fondo quella che tocca. I pezzi restano al più otto. Il programma che le disegna si
+  prepara appena la superficie vede un gruppo `restFused`, anche di un pezzo solo: chi arriva a tre gocce sotto il dito
+  parta da lì, non da una lastra.
 - `blob` ha 12 vertici, `irregularity` 0..0,6; `star` ha `points` fra 3 e 32; `trapezoid` tiene l'inset fra 0 e 0,45.
 - `fromFreehand`: semplifica (Ramer–Douglas–Peucker, tolleranza 1,5% della diagonale), toglie il punto doppio se il dito
   è tornato entro il 5% della diagonale dalla partenza, chiude, ricampiona a `FluidFormPresets.FreehandVertices` (48)
@@ -721,6 +727,9 @@ sono provati via gli specchi Kotlin del campo di distanza, sul banco e, sul disp
   salti, materiale continuo, arrivo esatto. Dieci prove note e dichiarate (la goccia nel 24 ↔ 600 e verso un lato zero).
 
 - `R40E2RestFusedTest` copre posa, interruzione, strappo e riaggancio, cinque gocce, ombra e assenza di fotogrammi a riposo.
+- `R40E2ThreeDropsTest`: da tre a otto gocce, di taglie uguali e diverse, in ogni ordine della lista; nessun salto oltre 2 dp
+  con 0,02 dp di dito; nessun ponte perso; memoria dei distacchi; cambio di viaggio. `R40E2PairKernelTest`: gli altri vetri
+  hanno gli stessi programmi e gli stessi raggi di prima, e dove contano due gocce sole il campo è quello del nucleo a otto.
 - `RestStateDisciplineTest`, `FluidPhysicsCancelTest`: a riposo piano e `Shape` sono la **stessa istanza** a ogni fotogramma, in viaggio
   ogni progresso è un'istantanea nuova; gli estremi di un transito sono le forme; ogni viaggio, anche i duri via scalo, atterra senza eccezioni;
   un viaggio cancellato si ferma dove si trova.

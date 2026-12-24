@@ -245,7 +245,10 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
     val blend = maxOf(groupBlendOf(from), groupBlendOf(to))
     planeDrive = null
     externalDrive = ExternalWindowDrive(
-      transit = SlabTransit(matchSlabPairs(fromSlabs, toSlabs), blend).apply {
+      transit = SlabTransit(
+        if (needsPairs(from, to)) matchSlabPairs(fromSlabs.inPlaceOrder(), toSlabs.inPlaceOrder()) else matchSlabPairs(fromSlabs, toSlabs),
+        blend,
+      ).apply {
         configureFusion(from, to)
       },
       from = from,
@@ -382,8 +385,29 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
   // all'altro, anche fra l'ultimo passo di un viaggio e la posa o fra due snapTo del dito.
   private var detachedPairs = 0L
 
+  /** Dove stavano i pezzi a cui si riferiscono i [detachedPairs]: un distacco è della goccia, non del suo posto in lista. */
+  private val bridgeMemory = PhysicsBridgeMemory()
+
   private fun trackBridges(plan: PhysicsRenderPlan) {
-    detachedPairs = plan.trackDetachedPairs(detachedPairs)
+    detachedPairs = plan.trackDetachedPairs(bridgeMemory.carry(detachedPairs, plan))
+    bridgeMemory.remember(plan)
+  }
+
+  /**
+   * R40 · E2 · Come [heldNeck], per la legge con cui la forma ferma a metà viaggio tiene il suo ponte: un raggio per coppia
+   * ([SlabTransit.paired]) e quanto pesava ancora la fusione di prima ([SlabTransit.foldAt]). Falso e zero per ogni forma
+   * arrivata o posata con [snapTo].
+   */
+  private var heldPaired = false
+  private var heldFold = 0f
+
+  /**
+   * Vero se la forma, o la meta del viaggio, è un gruppo `restFused`, anche con un pezzo solo: la superficie prepara allora
+   * il programma a coppie (`GlassWarmFamily.RestFused`), prima che un terzo pezzo lo chieda sotto il dito.
+   */
+  internal val wantsPairs: Boolean by derivedStateOf {
+    val drive = externalDrive
+    drive != null && (drive.from.isRestFused || drive.to.isRestFused) || formState.isRestFused
   }
 
   /** Il piano della forma ferma che ancora oscilla (il corpo che si posa dopo l'arrivo). */
@@ -440,7 +464,20 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
     // La sagoma del campo che si vede adesso, prima di fotografare la forma (F3.3): vedi [SlabTransit.startField].
     val shownField = shownSlabField()
     val origin = currentForm()
-    val transit = buildTransit(origin, target)
+    // La legge con cui i ponti si vedono adesso (R40 · E2): un raggio per coppia, o la fusione uno alla volta di prima.
+    val shown = activeTransit
+    val shownPaired = if (shown != null) (shown as? SlabTransit)?.paired == true else heldPaired || origin.isRestFused
+    val shownFold = if (shown != null) (shown as? SlabTransit)?.foldAt(shown.progress.value) ?: 0f else heldFold
+    val shownNeck = if (shown != null) shown.neckAt(shown.progress.value) else heldNeck
+    val alive = shownNeck != null && shownNeck > -1f
+    // Verso un gruppo `restFused`, da un ponte ancora vivo con la fusione di prima: si parte da quella, e la si lascia.
+    val leavesFold = target.isRestFused && !shownPaired && alive && slabCountOf(origin) > 2
+    val keepsPairs = shownPaired && alive
+    val transit = buildTransit(origin, target, paired = keepsPairs, keepOrder = leavesFold || shownFold > 0f)
+    if (transit is SlabTransit) {
+      if (keepsPairs) transit.keepPairs(origin)
+      if (transit.paired) transit.foldStart = if (leavesFold) 1f else shownFold
+    }
     if (transit is SlabTransit && shownField != null) transit.inheritField(origin, shownField)
     // Il collo fra i pezzi non riparte da zero se questo viaggio ne interrompe un altro (4.0).
     transit.fusionStart = activeTransit?.let { it.fusionAt(it.progress.value) } ?: heldFusion
@@ -471,6 +508,8 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
     activeTransit = transit
     heldFusion = 0f
     heldNeck = null
+    heldPaired = false
+    heldFold = 0f
     transitPlanStamp = Float.NaN
     try {
       // Il viaggio sostituito è orfano: fermarlo libera la coroutine che lo stava animando, senza
@@ -493,6 +532,8 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
           formState = currentForm()
           heldFusion = transit.fusionAt(transit.progress.value)
           heldNeck = transit.neckAt(transit.progress.value)
+          heldPaired = (transit as? SlabTransit)?.paired == true
+          heldFold = (transit as? SlabTransit)?.foldAt(transit.progress.value) ?: 0f
         }
         activeTransit = null
         restPlanForm = null
@@ -507,6 +548,8 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
     formState = target
     heldFusion = 0f
     heldNeck = null
+    heldPaired = false
+    heldFold = 0f
     restPlanForm = null
   }
 
@@ -538,12 +581,21 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
     return transit.formAt(transit.progress.value)
   }
 
-  private fun buildTransit(origin: FluidForm, target: FluidForm): Transit {
+  /**
+   * @param paired il viaggio ne interrompe uno coi raggi per coppia, anche se nessuno dei due capi è `restFused`.
+   * @param keepOrder i pezzi restano nell'ordine di [origin]: la fusione uno alla volta che si vede dipende da lui.
+   */
+  private fun buildTransit(origin: FluidForm, target: FluidForm, paired: Boolean, keepOrder: Boolean): Transit {
     val capPx = MorphInflationCapDp * density
     val originSlabs = slabPiecesOf(origin)
     val targetSlabs = slabPiecesOf(target)
     val transit = if (originSlabs != null && targetSlabs != null) {
-      val pairs = matchSlabPairs(originSlabs, targetSlabs)
+      val pairs = if (needsPairs(origin, target, paired)) {
+        val matched = matchSlabPairs(originSlabs.inPlaceOrder(), targetSlabs.inPlaceOrder())
+        if (keepOrder) matched.sortedBy { (from, _) -> originSlabs.indexOfFirst { it === from } } else matched
+      } else {
+        matchSlabPairs(originSlabs, targetSlabs)
+      }
       val blend = maxOf(groupBlendOf(origin), groupBlendOf(target))
       SlabTransit(pairs, blend, overshootCapPx = capPx).also { it.configureFusion(origin, target) }
     } else {
@@ -700,7 +752,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
       }
       if (restPlanForm != form) {
         restPlan.clipToBounds = maskInShader
-        buildRestPlan(restPlan, form, heldNeck?.let(::physicsNeckEncode) ?: heldFusion)
+        buildRestPlan(restPlan, form, heldNeck?.let(::physicsNeckEncode) ?: heldFusion, heldPaired, heldFold)
         if (form is FluidForm.Group && form.restFused) trackBridges(restPlan) else detachedPairs = 0L
         restPlanForm = form
       }
@@ -1126,19 +1178,49 @@ internal class SlabTransit(
   var fusedTarget: FluidForm.Group? = null
     private set
 
+  /**
+   * R40 · E2 · Vero se i pezzi di questo viaggio si uniscono con un raggio per coppia: parte da un gruppo `restFused`, ci
+   * arriva, o ne interrompe uno col ponte ancora vivo. Conta da tre pezzi in su ([PhysicsRenderPlan.paired]).
+   */
+  var paired: Boolean = false
+    private set
+
+  /** Quanto pesa la fusione uno alla volta alla partenza: vedi [foldAt]. */
+  var foldStart: Float = 0f
+
+  /** Il raggio del ponte alla partenza, se è quello di un gruppo che si vedeva fuso; non finito, [blendRadius]. */
+  private var startBlend: Float = Float.NaN
+
   fun configureFusion(from: FluidForm, to: FluidForm) {
     if (from is FluidForm.Group && from.restFused) {
       origin = from
       neckStart = 1f // Ogni coppia è già limitata dal proprio varco.
+      keepPairs(from)
     }
     if (to is FluidForm.Group && to.restFused) {
       origin = from
       fusedTarget = to
+      paired = true
     }
   }
 
+  /**
+   * [shown] si vede col ponte vivo e un raggio per coppia: il viaggio tiene quella legge, e il raggio del ponte parte dal
+   * suo. Col più grande dei due fin dall'inizio, verso un gruppo separato con un ponte più largo la vita si gonfiava al
+   * primo fotogramma (da 6,8 a 18,4 dp, ponte da 22 a 44 dp).
+   */
+  fun keepPairs(shown: FluidForm) {
+    paired = true
+    if (shown is FluidForm.Group) startBlend = shown.blendRadius
+  }
+
+  /** Quanto pesa ancora la fusione uno alla volta a progresso [t]: [PhysicsRenderPlan.pairFold]. */
+  fun foldAt(t: Float): Float =
+    if (foldStart > 0f) physicsPairFoldAt(neckClock?.elapsed(t, progress.velocity) ?: t, foldStart) else 0f
+
   fun blendAt(t: Float): Float {
-    val target = fusedTarget ?: return blendRadius
+    val target = fusedTarget
+      ?: return if (startBlend.isFinite()) startBlend + (blendRadius - startBlend) * t.coerceIn(0f, 1f) else blendRadius
     val start = (origin as? FluidForm.Group)?.blendRadius ?: target.blendRadius
     if (t >= 1f) return target.blendRadius
     return start + (target.blendRadius - start) * t.coerceAtLeast(0f)
@@ -1262,6 +1344,33 @@ private fun slabPiecesOf(form: FluidForm): List<FluidForm.Slab>? = when (form) {
   is FluidForm.Poly -> null
 }
 
+private val FluidForm.isRestFused: Boolean get() = this is FluidForm.Group && restFused
+
+private fun slabCountOf(form: FluidForm): Int = when (form) {
+  is FluidForm.Slab -> 1
+  is FluidForm.Group -> form.pieces.size
+  is FluidForm.Poly -> 0
+}
+
+/** Vero se il viaggio fra [from] e [to] ha tre pezzi o più e un capo `restFused`: la sagoma non dipende dalla lista. */
+private fun needsPairs(from: FluidForm, to: FluidForm, paired: Boolean = false): Boolean =
+  (paired || from.isRestFused || to.isRestFused) && maxOf(slabCountOf(from), slabCountOf(to)) > 2
+
+/**
+ * Le stesse lastre nell'ordine di dove stanno: [matchSlabPairs] serve i pezzi nell'ordine in cui arrivano, e due liste con
+ * le stesse gocce in un altro ordine devono fare lo stesso viaggio.
+ */
+private fun List<FluidForm.Slab>.inPlaceOrder(): List<FluidForm.Slab> = sortedWith(
+  compareBy<FluidForm.Slab> { it.frame.center.x }
+    .thenBy { it.frame.center.y }
+    .thenBy { it.frame.width }
+    .thenBy { it.frame.height }
+    .thenBy { it.cornerRadii.topLeft }
+    .thenBy { it.cornerRadii.topRight }
+    .thenBy { it.cornerRadii.bottomRight }
+    .thenBy { it.cornerRadii.bottomLeft },
+)
+
 private fun groupBlendOf(form: FluidForm): Float = (form as? FluidForm.Group)?.blendRadius ?: 0f
 
 private fun matchSlabPairs(
@@ -1363,6 +1472,15 @@ internal class PhysicsRenderPlan {
 
   /** Le coppie che aspettano il riaggancio, solo per [FluidForm.Group.restFused]. */
   var detachedPairs: Long = 0L
+
+  /**
+   * R40 · E2 · Vero se i pezzi si uniscono con **un raggio per coppia** ([physicsPairNeckBlend]) invece che uno alla volta
+   * col già fuso: solo un gruppo `restFused` con tre pezzi o più, fermo o in viaggio. La sagoma non dipende dall'ordine.
+   */
+  var paired: Boolean = false
+
+  /** Con [paired], quanto pesa ancora la fusione uno alla volta, 0..1: vedi [SlabTransit.foldAt]. */
+  var pairFold: Float = 0f
 
   /**
    * Vero se il piano è del piano flottante ([buildPlanePlan], F3.2c): il raccordo di ogni pezzo è
@@ -1502,6 +1620,8 @@ private fun PhysicsRenderPlan.finishSlabs(count: Int, blend: Float) {
   mode = PlanModeSlabs
   pieceCount = count
   detachedPairs = 0L
+  paired = false
+  pairFold = 0f
   planeNeck = false
   neckPinch = PhysicsNeckPinchExponent
   pieceUnion.fill(-1)
@@ -1555,6 +1675,8 @@ private fun PhysicsRenderPlan.finishSlabs(count: Int, blend: Float) {
 private fun PhysicsRenderPlan.writeRing(ring: FloatArray, count: Int, smoothPath: Boolean = true) {
   mode = PlanModePoly
   pieceCount = 0
+  paired = false
+  pairFold = 0f
   nominalBlend = 0f
   planeNeck = false
   neckPinch = PhysicsNeckPinchExponent
@@ -1662,13 +1784,16 @@ internal fun buildTransitPlan(plan: PhysicsRenderPlan, transit: Transit, t: Floa
         buildSlabPlan(plan, pairs, transit.blendAt(t), minOf(t, 1f), fusion = 0f,
           startField = if (t > 1f) null else transit.startField)
         plan.fuseByDistance(transit.neckAt(t) ?: 1f)
+        plan.pairUp(transit.paired, transit.foldAt(t))
       }
     } else if (t > 1f) {
       buildSlabPlan(plan, transit.overshootPairs(t), transit.blendRadius, 1f, fusion = transit.neckAt(t)?.let(::physicsNeckEncode) ?: 0f)
+      plan.pairUp(transit.paired, transit.foldAt(t))
     } else {
       buildSlabPlan(
-        plan, transit.pairs, transit.blendRadius, t, fusion = transit.planFusionAt(t), startField = transit.startField,
+        plan, transit.pairs, transit.blendAt(t), t, fusion = transit.planFusionAt(t), startField = transit.startField,
       )
+      plan.pairUp(transit.paired, transit.foldAt(t))
     }
 
     is RingTransit -> {
@@ -1723,6 +1848,12 @@ internal fun buildSlabPlan(
   plan.fusion = if (pairs.size > 1) physicsNeckSanitize(fusion) else 0f
 }
 
+/** Accende il raggio per coppia ([PhysicsRenderPlan.paired]) se [paired] e i pezzi sono tre o più: con due è la stessa legge. */
+private fun PhysicsRenderPlan.pairUp(paired: Boolean, fold: Float) {
+  this.paired = paired && pieceCount > 2
+  pairFold = if (this.paired) fold else 0f
+}
+
 /** Le otto cifre di uno slab fermo: riquadro e raggi, questi tenuti fra zero e mezzo lato. */
 internal fun slabValues(slab: FluidForm.Slab): FloatArray {
   val f = slab.frame
@@ -1751,7 +1882,15 @@ internal fun lerpRect(from: Rect, to: Rect, t: Float): Rect = Rect(
  *   separati del tutto, salvo per [FluidForm.Group.restFused] o una forma fermata a meta' viaggio. Il vetro di
  *   prima non lo legge: il suo gruppo fermo resta fuso col raggio dichiarato, com'era.
  */
-internal fun buildRestPlan(plan: PhysicsRenderPlan, form: FluidForm, fusion: Float = 0f) {
+internal fun buildRestPlan(
+  plan: PhysicsRenderPlan,
+  form: FluidForm,
+  fusion: Float = 0f,
+  /** Una forma fermata a metà di un viaggio che aveva un raggio per coppia: vedi [SlabTransit.paired]. */
+  paired: Boolean = false,
+  /** Con [paired], o con un gruppo `restFused`, quanto pesava ancora la fusione uno alla volta. */
+  fold: Float = 0f,
+) {
   when (form) {
     is FluidForm.Slab -> {
       plan.silhouette.rewind()
@@ -1771,6 +1910,7 @@ internal fun buildRestPlan(plan: PhysicsRenderPlan, form: FluidForm, fusion: Flo
         // Una cancellazione durante la salita congela anche la parte di collo già nata.
         plan.fuseByDistance(if (physicsNeckIsTimed(fusion)) physicsNeckDecode(fusion) else 1f)
       }
+      plan.pairUp(paired || form.restFused, fold)
     }
 
     is FluidForm.Poly -> {

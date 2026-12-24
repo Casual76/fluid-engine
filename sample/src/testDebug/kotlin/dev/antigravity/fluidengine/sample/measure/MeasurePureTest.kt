@@ -201,6 +201,10 @@ class MeasurePureTest {
       "scene=physics backdrop=photo tier=auto journey=square",
       MeasureConfig.defaults(MeasureScene.Physics).key,
     )
+    assertEquals(
+      "scene=physics backdrop=photo tier=auto journey=drops pieces=8",
+      parse("measure.scene" to "physics", "measure.journey" to "drops", "measure.pieces" to "8")!!.key,
+    )
     // Un extra che la scena non legge non cambia la chiave: due righe uguali sono la stessa misura.
     assertEquals(
       MeasureConfig.defaults(MeasureScene.Base).key,

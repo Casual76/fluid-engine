@@ -216,7 +216,7 @@ private fun group(gap: Float, count: Int = 2, density: Float = 3f): FluidForm.Gr
 private fun field(plan: PhysicsRenderPlan) = physicsFieldPlan(plan, 1f, GlassFieldPlan())
 
 private fun GlassFieldPlan.distance(x: Float, y: Float) =
-  GlassFieldGeometry.fieldDistance(count, rects, radii, blend, smooth, x, y)
+  GlassFieldGeometry.distance(this, x, y)
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

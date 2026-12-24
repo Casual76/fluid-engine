@@ -383,6 +383,28 @@ internal class GlassFieldPlan(val pieces: Int = GlassFieldMaxPieces) {
    */
   val soft: FloatArray = FloatArray(pieces)
 
+  /**
+   * R40 · E2 · Vero se i pezzi si uniscono con un raggio **per coppia** ([pairBlend]) invece che uno alla volta: la sagoma
+   * non dipende dall'ordine in cui sono elencati. Lo accende solo un gruppo `restFused` con tre pezzi o più, e lo disegna
+   * il nucleo a coppie ([GlassFieldKernelPairs]). Falso, gli altri campi qui sotto non si leggono.
+   */
+  var paired: Boolean = false
+
+  /** `pairBlend`: il raggio di fusione di ogni coppia, nella casella [glassPairIndex]. Zero: quei due non si uniscono. */
+  val pairBlend: FloatArray = FloatArray(if (pieces > 1) GlassFieldMaxPairs else 0)
+
+  /** `pairWide`: il raggio su cui normale e centro della coppia si pesano. Mai sotto [pairBlend]. */
+  val pairWide: FloatArray = FloatArray(if (pieces > 1) GlassFieldMaxPairs else 0)
+
+  /** `pairReach`: oltre questa differenza fra il pezzo più vicino e il secondo, in quel punto c'è un pezzo solo. */
+  var pairReach: Float = 0f
+
+  /**
+   * `pairFold`: quanto pesa ancora la fusione uno alla volta ([blend]), 0..1. Sopra zero solo mentre un viaggio verso un
+   * gruppo `restFused` ne interrompe uno col ponte vivo: la sagoma passa da una legge all'altra senza scatti.
+   */
+  var pairFold: Float = 0f
+
   /** Una lastra sola, grande [width] x [height], con l'angolo in alto a sinistra nell'origine. */
   fun setSlab(width: Float, height: Float, geometry: GlassSlabGeometry): GlassFieldPlan {
     count = 1
@@ -397,6 +419,7 @@ internal class GlassFieldPlan(val pieces: Int = GlassFieldMaxPieces) {
     blend[0] = 0f
     smooth[0] = geometry.smoothing
     soft[0] = 0f
+    paired = false
     return this
   }
 
@@ -408,6 +431,11 @@ internal class GlassFieldPlan(val pieces: Int = GlassFieldMaxPieces) {
     blend.fill(0f)
     smooth.fill(0f)
     soft.fill(0f)
+    paired = false
+    pairBlend.fill(0f)
+    pairWide.fill(0f)
+    pairReach = 0f
+    pairFold = 0f
     return this
   }
 

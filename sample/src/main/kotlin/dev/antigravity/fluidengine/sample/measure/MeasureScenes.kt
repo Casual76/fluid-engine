@@ -1228,10 +1228,23 @@ private fun PhysicsScene(session: MeasureSession) {
         val width = constraints.maxWidth.toFloat()
         val height = constraints.maxHeight.toFloat()
         val dp = density.density
-        val forms = remember(width, height, dp, config.journey) { physicsForms(config.journey, width, height, dp) }
+        val forms = remember(width, height, dp, config.journey) {
+          if (config.journey == MeasureJourney.Drops) {
+            val still = physicsDrops(config.drops, width, height, dp, 0f)
+            still to still
+          } else {
+            physicsForms(config.journey, width, height, dp)
+          }
+        }
         val state = rememberFluidPhysicsState(forms.first)
         LaunchedEffect(forms) {
           state.snapTo(forms.first)
+          if (config.journey == MeasureJourney.Drops) {
+            val start = withFrameNanos { it }
+            while (true) {
+              withFrameNanos { state.snapTo(physicsDrops(config.drops, width, height, dp, (it - start) / 1_000_000_000f)) }
+            }
+          }
           while (true) {
             state.morphTo(forms.second)
             delay(260L)
@@ -1262,10 +1275,44 @@ private fun PhysicsScene(session: MeasureSession) {
       .entries.joinToString(",") { (name, error) -> "$name=${if (error == null) "ok" else "RIFIUTATO"}" }
     session.report.line(
       "FISICA tier_requested=${config.tier?.name?.lowercase() ?: "auto"} sdk=${Build.VERSION.SDK_INT}" +
+        (if (config.journey == MeasureJourney.Drops) physicsDropsLaw() else "") +
         " verdicts=${verdicts.ifEmpty { "none" }}",
     )
     runMeasureWindows(config, session.meter, session.report)
   }
+}
+
+/** Con quale programma si disegnano le gocce, e se il compilatore lo ha accettato: la riga che dice che si misura la cosa giusta. */
+private fun physicsDropsLaw(): String {
+  val off = android.util.Log.isLoggable("FluidR40NoPairs", android.util.Log.VERBOSE)
+  val verdicts = FluidGlassDiagnostics.shaderVerdicts
+  val name = "GlassBodyPairs8ShaderString"
+  val verdict = if (name !in verdicts) "non chiesto" else if (verdicts[name] == null) "ok" else "RIFIUTATO"
+  return " law=${if (off) "oggi" else "a"} pairs=${verdict.replace(' ', '-')}"
+}
+
+/** Centro e raggio di otto gocce, in dp dal centro del palco: le prime cinque sono quelle del passo 4 di Fluid Glass. */
+private val MeasureDropsDp = floatArrayOf(
+  -35f, -27f, 56f, 43f, -14f, 44f, 14f, 47f, 35f, -47f, 41f, 27f, 55f, 41f, 30f, -96f, 2f, 26f, -20f, 96f, 28f, 104f, 4f, 24f,
+)
+
+/**
+ * Le gocce a [seconds] dall'inizio: la seconda, come nel passo 4, fa 150 dp in 1,2 s e torna, un giro verso fuori e uno
+ * attraverso le altre. Dipende solo dal tempo: due lanci fanno lo stesso moto.
+ */
+private fun physicsDrops(count: Int, width: Float, height: Float, density: Float, seconds: Float): FluidForm {
+  val turn = seconds / 2.4f
+  val away = 150f * (0.5f - 0.5f * kotlin.math.cos(turn * 2f * Math.PI.toFloat()))
+  val angle = if (turn.toInt() % 2 == 0) -0.9f else 2.7f
+  return FluidForm.Group(
+    pieces = List(count) { i ->
+      val dx = MeasureDropsDp[i * 3] + if (i == 1) away * kotlin.math.cos(angle) else 0f
+      val dy = MeasureDropsDp[i * 3 + 1] + if (i == 1) away * kotlin.math.sin(angle) else 0f
+      FluidForm.circle(Offset(width / 2f + dx * density, height * 0.42f + dy * density), MeasureDropsDp[i * 3 + 2] * density)
+    },
+    blendRadius = 22f * density,
+    restFused = true,
+  )
 }
 
 /** Le due forme di un viaggio, in pixel del palco. */
@@ -1302,5 +1349,6 @@ private fun physicsForms(journey: MeasureJourney, width: Float, height: Float, d
         panelRadius,
       )
     }
+    MeasureJourney.Drops -> error("Le gocce non viaggiano fra due forme: vedi physicsDrops")
   }
 }

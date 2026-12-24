@@ -75,11 +75,13 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassAdaptiveMaterial
 import dev.antigravity.fluidengine.ui.glass.field.glassProbe
 import dev.antigravity.fluidengine.ui.glass.field.glassProbeAvailable
 import dev.antigravity.fluidengine.ui.glass.field.rememberGlassProbeState
+import dev.antigravity.fluidengine.ui.glass.field.GlassFieldHealth
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidOnDrawBackdrop
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidPanels
 import dev.antigravity.fluidengine.ui.glass.field.GlassMenuProbeRegion
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidProfile
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidVariant
+import dev.antigravity.fluidengine.ui.glass.field.GlassShaderSources
 import dev.antigravity.fluidengine.ui.glass.field.GlassWarmFamily
 import dev.antigravity.fluidengine.ui.glass.field.GlassWarmUp
 import dev.antigravity.fluidengine.ui.glass.field.glassSamplesLiquidPanel
@@ -370,6 +372,13 @@ internal fun Modifier.fluidPhysicsSurfaceInked(
     // La famiglia dei gruppi e della goccia si scalda quando una superficie che viaggia entra in scena.
     DisposableEffect(view) {
       GlassWarmUp.request(GlassWarmFamily.Group, view)
+      onDispose {}
+    }
+    // R40 · E2: il programma a coppie, appena si vede un gruppo `restFused`. Il verdetto si chiede qui e non nel disegno:
+    // la prima domanda compila la sorgente, e deve cadere prima del gesto che porta un terzo pezzo.
+    val restFused = state.wantsPairs
+    DisposableEffect(view, restFused) {
+      if (restFused && GlassFieldHealth.usable(GlassShaderSources.BodyPairs8)) GlassWarmUp.request(GlassWarmFamily.RestFused, view)
       onDispose {}
     }
     val published = exports?.layerBackdrop

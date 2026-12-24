@@ -182,6 +182,16 @@ internal fun physicsFusedRise(elapsed: Float, start: Float): Float {
 }
 
 /**
+ * In quanta parte del viaggio un gruppo passa dalla fusione uno alla volta a quella per coppie (R40 · E2), quando un viaggio
+ * verso un gruppo `restFused` ne interrompe uno col ponte vivo: un quarto, ~160 ms con la molla di serie.
+ */
+internal const val PhysicsPairFoldFade: Float = 0.25f
+
+/** Quanto pesa ancora la fusione uno alla volta a [elapsed] (0..1 del viaggio), partendo da [start]. A zero vale [start]. */
+internal fun physicsPairFoldAt(elapsed: Float, start: Float): Float =
+  if (start <= 0f || !elapsed.isFinite()) 0f else start * (1f - liquidSmoothstep(0f, PhysicsPairFoldFade, elapsed))
+
+/**
  * Il limite comune è quello dei due pezzi più vicini. [physicsNeckPairBlend] restringe poi
  * ogni altro collo sul suo varco, così tirare una goccia non stacca il resto del gruppo.
  */
@@ -220,6 +230,75 @@ internal fun PhysicsRenderPlan.trackDetachedPairs(previous: Long): Long {
   }
   detachedPairs = detached
   return detached
+}
+
+/**
+ * R40 · E2 · Di chi era ogni distacco: [PhysicsRenderPlan.trackDetachedPairs] tiene un bit per coppia **nell'ordine dei
+ * pezzi**, e quell'ordine cambia (l'app porta in fondo la goccia che tocca, un viaggio si posa su un gruppo elencato in un
+ * altro modo). Qui si ricorda dove stavano i pezzi, e i bit seguono la goccia, non il suo posto nella lista.
+ *
+ * Una goccia di adesso è quella di prima che le sta più vicina, per centro e taglia; a parità, quella con lo stesso posto.
+ * Se si è mosso tutto il gruppo insieme si confrontano le posizioni rispetto al centro comune: vince il confronto che torna
+ * meglio. Un errore su un salto grande non si vede: un bit conta solo nell'1% di varco attorno allo strappo.
+ *
+ * Non alloca.
+ */
+internal class PhysicsBridgeMemory {
+  private val rects = FloatArray(PhysicsMaxPieces * 4)
+  private var count = 0
+  private val still = IntArray(PhysicsMaxPieces)
+  private val moved = IntArray(PhysicsMaxPieces)
+
+  /** I distacchi [previous], presi coi pezzi di prima, nell'ordine dei pezzi di [plan]. */
+  fun carry(previous: Long, plan: PhysicsRenderPlan): Long {
+    if (previous == 0L || count < 2) return 0L
+    val now = plan.pieceRects
+    var owner = still
+    val away = match(plan, 0f, 0f, still)
+    if (away > 0f && plan.pieceCount == count) {
+      var x = 0f
+      var y = 0f
+      for (i in 0 until count) {
+        x += now[i * 4] - rects[i * 4]
+        y += now[i * 4 + 1] - rects[i * 4 + 1]
+      }
+      if (match(plan, x / count, y / count, moved) < away) owner = moved
+    }
+    var out = 0L
+    for (i in 1 until plan.pieceCount) for (j in 0 until i) {
+      val a = max(owner[i], owner[j])
+      val b = min(owner[i], owner[j])
+      if (a != b && previous and (1L shl (a * PhysicsMaxPieces + b)) != 0L) out = out or (1L shl (i * PhysicsMaxPieces + j))
+    }
+    return out
+  }
+
+  /** Ricorda i pezzi di [plan]: sono quelli a cui si riferiscono i bit appena calcolati. */
+  fun remember(plan: PhysicsRenderPlan) {
+    count = plan.pieceCount
+    plan.pieceRects.copyInto(rects, endIndex = count * 4)
+  }
+
+  /** Scrive in [out] il pezzo di prima di ogni pezzo di adesso, spostato di ([dx], [dy]); restituisce quanto non torna. */
+  private fun match(plan: PhysicsRenderPlan, dx: Float, dy: Float, out: IntArray): Float {
+    val now = plan.pieceRects
+    var total = 0f
+    for (i in 0 until plan.pieceCount) {
+      var best = Float.POSITIVE_INFINITY
+      for (step in 0 until count) {
+        // Si comincia dallo stesso posto: a parità di distanza vince lui.
+        val j = (i + step) % count
+        val away = abs(now[i * 4] - rects[j * 4] - dx) + abs(now[i * 4 + 1] - rects[j * 4 + 1] - dy) +
+          abs(now[i * 4 + 2] - rects[j * 4 + 2]) + abs(now[i * 4 + 3] - rects[j * 4 + 3])
+        if (away < best) {
+          best = away
+          out[i] = j
+        }
+      }
+      total += best
+    }
+    return total
+  }
 }
 
 /** Lo smoothstep di uno smoothstep: piano ai due capi, il doppio più ripido in mezzo (2,25 contro 1,5). */
@@ -514,6 +593,50 @@ internal fun physicsTimedNeckBlend(
     return min(blend, max(0f, -2f * best - 0.001f))
   }
   return blend
+}
+
+/** Di quanto si compenetrano i riquadri dei pezzi [i] e [j], lungo l'asse dove entrano meno: negativo, il varco. */
+private fun physicsPairDepth(plan: PhysicsRenderPlan, i: Int, j: Int): Float {
+  val at = i * 4
+  val bt = j * 4
+  val dx = abs(plan.pieceRects[at] - plan.pieceRects[bt])
+  val dy = abs(plan.pieceRects[at + 1] - plan.pieceRects[bt + 1])
+  return -max(dx - (plan.pieceRects[at + 2] + plan.pieceRects[bt + 2]), dy - (plan.pieceRects[at + 3] + plan.pieceRects[bt + 3]))
+}
+
+/**
+ * R40 · E2 · Il raccordo **della coppia** fra il pezzo [i] e il pezzo [j] (`j < i`), in pixel di layout: la stessa legge di
+ * due pezzi soli ([physicsNeckPairBlend]) e lo stesso strappo ([PhysicsRenderPlan.trackDetachedPairs]). Non guarda gli
+ * altri: per questo un terzo pezzo che si avvicina non lo cambia. Lo legge il nucleo a coppie
+ * ([PhysicsRenderPlan.paired]); gli altri piani restano a [physicsTimedNeckBlend].
+ */
+internal fun physicsPairNeckBlend(plan: PhysicsRenderPlan, i: Int, j: Int, neck: Float, pinch: Float): Float {
+  val nominal = plan.nominalBlend
+  if (!(nominal > 0f)) return 0f
+  val depth = physicsPairDepth(plan, i, j)
+  val blend = physicsNeckPairBlend(depth, physicsNeckCorner(plan, i) + physicsNeckCorner(plan, j), nominal, neck, pinch)
+  if (plan.detachedPairs != 0L && plan.detachedPairs and (1L shl (i * PhysicsMaxPieces + j)) != 0L) {
+    return min(blend, max(0f, -2f * depth - 0.001f))
+  }
+  return blend
+}
+
+/**
+ * Il raggio, in pixel di chi disegna, su cui si pesano normale e centro della coppia fra [i] e [j] col raccordo [blend] (già
+ * per [scale]): il `ka` di `GlassFieldKernel8`, preparato qui. Sopra [blend] solo dove i due si coprono: il raggio nominale
+ * per la sovrapposizione, come `physicsPieceSoft`, e almeno un quarto del lato corto del più piccolo dei due. Il più
+ * piccolo, e non l'ultimo della lista: così non dipende dall'ordine.
+ */
+internal fun physicsPairWide(plan: PhysicsRenderPlan, i: Int, j: Int, blend: Float, scale: Float): Float {
+  val nominal = plan.nominalBlend
+  val depth = physicsPairDepth(plan, i, j)
+  if (!(nominal > 0f) || !(depth > 0f)) return blend
+  val soft = nominal * liquidSmoothstep(0f, nominal, depth) * scale
+  val half = min(
+    min(plan.pieceRects[i * 4 + 2], plan.pieceRects[i * 4 + 3]),
+    min(plan.pieceRects[j * 4 + 2], plan.pieceRects[j * 4 + 3]),
+  ) * scale
+  return max(max(blend, soft), 0.5f * half * liquidSmoothstep(0f, 1f, soft))
 }
 
 /** Il raggio d'angolo medio del pezzo [index] nel campo: quanto sono tondi i suoi capi. */

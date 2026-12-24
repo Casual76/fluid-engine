@@ -14,6 +14,12 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   - Con la trasparenza ridotta o più contrasto torna il limpido di serie, che si copre come prima. Su Android 12 e precedenti è il vetro di prima.
   - Limite: senza scurimento, mentre il vetro sta a cavallo fra chiaro e scuro, la scritta sopra può non leggersi. Lì serve `FluidGlass.Regular`.
   - Prove: `R40E1ClearGlassTest`, `R40E1InkCrossingTest`, `R40E1PhysicsInkUiTest`. Schede `componenti/vetro.md` e `componenti/fluid-physics.md`.
+- R40 · E2, tre gocce o più (`engine-ui`) — **Con `restFused` la sagoma non dipende più dall'ordine della lista.** Prima una terza goccia poteva spezzare il ponte fra due gocce ferme, lo strappo cadeva fra 24 e 33 dp secondo l'ordine, e un ponte poteva comparire di colpo.
+  - **Ogni coppia ha il suo ponte**, quello che avrebbe da sola. Vale da ferme, sotto il dito, in viaggio e alla posa, da tre a otto gocce. A riposo un grappolo può cambiare di qualche dp rispetto a prima, dove l'ordine della lista decideva la forma.
+  - **Chi non ne è toccato:** due gocce, i gruppi senza `restFused`, contenitori e piano flottante. Stesso programma e stessi numeri.
+  - **Strappo:** una goccia staccata resta staccata anche se la lista cambia ordine in quel momento.
+  - **Da un gruppo fuso a uno separato** con un ponte più largo la vita non si gonfia più al primo fotogramma (anche con due gocce).
+  - Prove: `R40E2ThreeDropsTest`, `R40E2PairKernelTest`. Misura: `tools/qa/ponte-tre-gocce.sh`. Schede `componenti/fluid-physics.md` e `componenti/fluid-physics-motore.md`. **Nessuna rottura per le app.**
 - R40 · E2 (`engine-ui`) — `FluidForm.Group(restFused = true)` tiene unite le gocce vicine anche dopo la posa con `Liquid` a livello `Full`. Di serie restano separate. `FluidForm.Group.fromDp` accetta il raggio del ponte in dp. Restano disponibili le firme precedenti in pixel.
 - R39.4 · Account chiuso (`engine-account`, `engine-account-ui`, `engine-account-host`, `engine-account-testing`) — **Quando Pampa Store tiene chiuso l'Account Pampa, le altre app non invitano più a entrare.** Prima «Accedi con Pampa Store» restava e portava a un avviso «arriva presto».
   - **Contratto (solo un'aggiunta):** la risposta di `state` a chi non è entrato può portare `accountOpen`, un booleano. Solo `false` chiude; se manca, come con lo Store 1.9.1, tutto resta come prima. Chi è dentro riceve la risposta di prima. `AccountState` non cambia.

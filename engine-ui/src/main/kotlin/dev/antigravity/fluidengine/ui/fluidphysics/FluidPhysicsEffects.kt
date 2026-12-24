@@ -25,7 +25,9 @@ import dev.antigravity.fluidengine.ui.glass.backdrop.effects.runtimeShaderEffect
 import dev.antigravity.fluidengine.ui.glass.backdrop.isRuntimeShaderSupported
 import dev.antigravity.fluidengine.ui.glass.field.GlassBodyChain
 import dev.antigravity.fluidengine.ui.glass.field.GlassBodyKernel
+import dev.antigravity.fluidengine.ui.glass.field.GlassCostLevers
 import dev.antigravity.fluidengine.ui.glass.field.GlassDrawInputs
+import dev.antigravity.fluidengine.ui.glass.field.GlassFieldHealth
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldMaxPieces
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldRingVertices
@@ -35,10 +37,12 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidVariant
 import dev.antigravity.fluidengine.ui.glass.field.GlassMaterializeChannels
 import dev.antigravity.fluidengine.ui.glass.field.GlassRecipe
 import dev.antigravity.fluidengine.ui.glass.field.GlassRingField
+import dev.antigravity.fluidengine.ui.glass.field.GlassShaderSources
 import dev.antigravity.fluidengine.ui.glass.field.glassBody
 import dev.antigravity.fluidengine.ui.glass.field.glassLiquidLargeVeilGain
 import dev.antigravity.fluidengine.ui.glass.field.glassMaterializeRecipe
 import dev.antigravity.fluidengine.ui.glass.field.glassNodeClipCorner
+import dev.antigravity.fluidengine.ui.glass.field.glassPairIndex
 import dev.antigravity.fluidengine.ui.glass.field.glassPreferenceFrost
 import dev.antigravity.fluidengine.ui.glass.field.glassRecipe
 import dev.antigravity.fluidengine.ui.glass.field.glassSlabGeometry
@@ -619,7 +623,33 @@ internal fun physicsFieldPlan(
       smoothing = plan.fieldSmooth[i],
     )
   }
+  if (plan.paired && timed && count > 2 && GlassCostLevers.pairs && !GlassFieldHealth.refused(GlassShaderSources.BodyPairs8)) {
+    physicsPairPlan(plan, scale, neck, pinch, out)
+  }
   return out
+}
+
+/** I raggi di coppia di un gruppo `restFused` con tre pezzi o più ([GlassFieldPlan.paired]), nello spazio di chi disegna. */
+private fun physicsPairPlan(plan: PhysicsRenderPlan, scale: Float, neck: Float, pinch: Float, out: GlassFieldPlan) {
+  var reach = 0f
+  for (i in 1 until out.count) for (j in 0 until i) {
+    val at = glassPairIndex(i, j)
+    val blend = physicsPairNeckBlend(plan, i, j, neck, pinch) * scale
+    val wide = physicsPairWide(plan, i, j, blend, scale)
+    out.pairBlend[at] = blend
+    out.pairWide[at] = wide
+    reach = max(reach, wide)
+  }
+  if (plan.pairFold > 0f) {
+    // Finche' la fusione uno alla volta pesa, l'uscita anticipata del nucleo deve lasciar passare anche i suoi raggi.
+    for (i in 1 until out.count) {
+      val quarter = if (out.soft[i] > 0f) 0.5f * min(out.rects[i * 4 + 2], out.rects[i * 4 + 3]) else 0f
+      reach = max(reach, max(max(out.blend[i], out.soft[i]), quarter))
+    }
+  }
+  out.paired = true
+  out.pairReach = reach
+  out.pairFold = plan.pairFold
 }
 
 /**
@@ -1155,9 +1185,10 @@ internal fun physicsLiquidInputs(
       0f
     }
   } else {
-    out.kernel = GlassBodyKernel.Eight
     out.lightInBody = true
     physicsFieldPlan(plan, scale, out.body, neckPinch)
+    // Un gruppo `restFused` con tre pezzi o più ha un raggio per coppia (R40 · E2); tutti gli altri il nucleo di sempre.
+    out.kernel = if (out.body.paired) GlassBodyKernel.Pairs else GlassBodyKernel.Eight
     // La terza correzione di Haze (R3 cap. 2, F3.3): l'ottica non viene dalla taglia del layer. La ricetta è già quella
     // del pezzo col lato corto più grande ([physicsRecipeShortPx]), mai quella del palco; ma in un campo con pezzi di
     // taglie diverse (un tasto che entra in un pannello) la banda della lente e quella dell'ombreggiatura di un pannello

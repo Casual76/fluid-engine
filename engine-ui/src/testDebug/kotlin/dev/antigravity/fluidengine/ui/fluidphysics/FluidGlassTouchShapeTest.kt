@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldGeometry
+import dev.antigravity.fluidengine.ui.glass.field.GlassFieldHealth
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldSample
 import kotlin.math.abs
@@ -54,6 +55,36 @@ class FluidGlassTouchShapeTest {
     assertTrue(pixels(joined).contains(126, 70))
     assertFalse(pixels(joined).contains(126, 8))
     assertFalse(pixels(plan.clipShape).contains(126, 70))
+  }
+
+  /** R40 · E2: con tre gocce fuse il tocco segue la sagoma che lo shader disegna, ponti compresi, in ogni ordine. */
+  @Test fun threeFusedDropsAreTouchedWhereTheGlassIs() {
+    val drops = listOf(
+      FluidForm.circle(androidx.compose.ui.geometry.Offset(60f, 60f), 34f),
+      FluidForm.circle(androidx.compose.ui.geometry.Offset(150f, 56f), 28f),
+      FluidForm.circle(androidx.compose.ui.geometry.Offset(222f, 90f), 24f),
+    )
+    // Il compilatore di Robolectric rifiuta i programmi a otto pezzi («program is too large») e la geometria tornerebbe
+    // alla fusione di prima: qui si prova la legge, non il compilatore.
+    GlassFieldHealth.installForTesting(agsl = false, compile = {}, onRefused = { _, _ -> })
+    val field = GlassFieldPlan()
+    val sample = GlassFieldSample()
+    var bridged = 0
+    for (order in listOf(drops, drops.reversed(), listOf(drops[1], drops[0], drops[2]))) {
+      buildRestPlan(plan, FluidForm.Group(order, 26f, restFused = true))
+      physicsFieldPlan(plan, 1f, field)
+      assertTrue(field.paired)
+      val region = pixels(touch.resolve(plan, liquid = true, maskInShader = true))
+      val bare = pixels(plan.clipShape)
+      for (x in 10..270) for (y in 5..135) {
+        GlassFieldGeometry.field(field, x + .5f, y + .5f, sample)
+        // La rasterizzazione della Region arrotonda il contorno alla griglia dei pixel.
+        if (abs(sample.distance) > 1.5f) assertEquals("$x,$y a ${sample.distance}", sample.distance < 0f, region.contains(x, y))
+        if (sample.distance < -1.5f && !bare.contains(x, y)) bridged++
+      }
+    }
+    assertTrue("nessun pixel di ponte: la prova non guarda niente", bridged > 300)
+    GlassFieldHealth.resetForTesting()
   }
 
   @Test fun restReusesTheOutlineAndAChangedFieldInvalidatesIt() {

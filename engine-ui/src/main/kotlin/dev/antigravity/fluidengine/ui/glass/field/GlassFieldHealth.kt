@@ -97,6 +97,10 @@ internal object GlassShaderSources {
   val Body8 = GlassShaderSource("GlassBody8ShaderString", GlassBody8ShaderString)
   val BodyFilms8 = GlassShaderSource("GlassBodyFilms8ShaderString", GlassBodyFilms8ShaderString)
   val BodyRing = GlassShaderSource("GlassBodyRingShaderString", GlassBodyRingShaderString)
+
+  // R40 · E2: il corpo di un gruppo `restFused` con tre pezzi o più. Se il compilatore lo rifiuta resta `Body8`, con la
+  // fusione uno alla volta: la sagoma torna a dipendere dalla lista, il vetro no.
+  val BodyPairs8 = GlassShaderSource("GlassBodyPairs8ShaderString", GlassBodyPairs8ShaderString)
   val Light1 = GlassShaderSource("GlassLight1ShaderString", GlassLight1ShaderString)
   val Light8 = GlassShaderSource("GlassLight8ShaderString", GlassLight8ShaderString)
 
@@ -149,7 +153,7 @@ internal object GlassShaderSources {
     listOf(
       Body1, Body8, BodyFilms8, BodyRing, Light1, Light8, EdgeBlur, MenuContentSlab, MenuContentRing, MenuContentSlabOverflow,
       MenuContentRingOverflow, PearlBody, PearlLens, SweepWave,
-      VoiceGlow, DistortionLens, DistortionLight,
+      VoiceGlow, DistortionLens, DistortionLight, BodyPairs8,
     )
 
   /**
@@ -283,6 +287,12 @@ internal object GlassFieldHealth {
     source.usable = result
     return result
   }
+
+  /**
+   * Vero se il dispositivo ha AGSL ma il suo compilatore ha rifiutato [source]. Non è il contrario di [usable]: senza AGSL
+   * nessuno ha rifiutato niente, e chi calcola la geometria (non la disegna) tiene la legge di quella sorgente.
+   */
+  fun refused(source: GlassShaderSource): Boolean = agslSupported() && !usable(source)
 
   /** I verdetti dati finora in questo processo: nome della sorgente → `null` o l'errore. */
   fun verdicts(): Map<String, Throwable?> = probe.verdicts()

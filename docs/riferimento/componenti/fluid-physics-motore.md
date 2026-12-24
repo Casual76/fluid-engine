@@ -154,6 +154,24 @@ Col materiale nuovo il motore non ha shader suoi: dà il piano al corpo del mate
   la stessa regola. `trackDetachedPairs` ricorda le coppie separate per evitare riagganci al tremolio
   del dito. `GlassFieldKernel8` e `GlassShadowMask8` leggono lo stesso `pieceBlend`. Il percorso separato
   di `FluidPhysicsShadow.kt` serve al vetro di prima.
+- **Con tre pezzi o più, `restFused` ha un raggio per coppia** (R40 · E2, `PhysicsRenderPlan.paired`). Il nucleo a otto
+  unisce ogni pezzo a tutto il già fuso con un raggio solo, e il risultato dipende dall'ordine: fra tre gocce vicine il
+  contorno si sposta di 2–5 dp anche a raggi uguali. `GlassBodyPairs8ShaderString` (nucleo `GlassFieldKernelPairs`, ombra
+  `GlassShadowMaskPairs`, gemello Kotlin in `GlassFieldGeometry.field(plan, …)`) scrive lo stesso smooth minimum come un
+  minimo sui pesi, `min(Σ wi·di − Σ kij·wi·wj)`, che non ha un prima e un dopo. `physicsPairNeckBlend` dà il raggio di
+  una coppia, la legge di due pezzi soli.
+  - **I pesi** sono la media di quelli di ogni coppia, più un passo verso il minimo dove scavano due coppie o più
+    (`GlassPairStep`). Senza il passo il contorno faceva una piega di circa mezzo dp nell'angolo fra due ponti.
+  - **È un programma a parte.** Due pezzi, i gruppi senza `restFused`, i contenitori e il piano flottante restano a
+    `GlassBody8ShaderString`, che non è cambiato di un carattere. Se il compilatore rifiuta il nuovo, il gruppo torna a
+    quello di prima e la sagoma torna a dipendere dalla lista.
+  - **Costo.** Un punto dove il secondo pezzo è più lontano del primo di `pairReach` esce prima delle coppie, e una coppia a
+    raggio zero non si calcola. Lo misura `tools/qa/ponte-tre-gocce.sh`; `log.tag.FluidR40NoPairs` a `VERBOSE` lo spegne.
+  - **Cambio di viaggio.** Un viaggio normale col ponte vivo interrotto da uno verso un gruppo `restFused` parte dalla
+    fusione di prima (`pairFold` a uno) e la lascia in un quarto del tempo. Al contrario, un viaggio che interrompe un
+    gruppo fuso tiene il raggio per coppia fino alla rottura.
+  - **`PhysicsBridgeMemory`** porta i bit di `trackDetachedPairs` da un ordine della lista all'altro: segue dove stava ogni
+    pezzo. Da un gruppo fuso verso uno separato il raggio parte da quello che si vedeva (`SlabTransit.blendAt`).
 
 **Come si verifica.** `GlassRecipeParityTest` (ferma = la `glassSurface` della stessa forma; i capi di un viaggio = la
 superficie ferma; la tabella dei percorsi), `PhysicsLiquidTest`, `F1b2GeometryTest`, e sul banco le scene

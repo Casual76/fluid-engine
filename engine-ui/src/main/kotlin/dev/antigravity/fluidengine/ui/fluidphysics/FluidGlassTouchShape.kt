@@ -6,6 +6,7 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassFieldGeometry
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldSample
 import dev.antigravity.fluidengine.ui.glass.field.GlassShadowContour
+import dev.antigravity.fluidengine.ui.glass.field.glassPairIndex
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -61,6 +62,7 @@ internal class FluidGlassTouchShape {
           radii[a], radii[a + 1], radii[a + 2], radii[a + 3], if (i == 0) 0f else plan.pieceBlend[i], 0f)
       }
     }
+    if (field.paired) return field.pairReach > 0f
     for (i in 1 until field.count) if (field.blend[i] > 0f) return true
     return false
   }
@@ -82,6 +84,7 @@ internal class FluidGlassTouchShape {
       path.moveTo(points[0], points[1])
       for (j in 1 until size) path.lineTo(points[2 * j], points[2 * j + 1])
       path.close()
+      if (field.paired) continue
       val k = field.blend[i]
       val l = rect[a] - rect[a + 2]
       val t = rect[a + 1] - rect[a + 3]
@@ -108,11 +111,37 @@ internal class FluidGlassTouchShape {
       right = max(r, right) + k * .25f
       bottom = max(b, bottom) + k * .25f
     }
+    if (field.paired) joints(path)
     return shapes[slot]
   }
 
+  // R40 · E2: con un raggio per coppia una parte nuova nasce solo entro quel raggio da tutti e due i pezzi della coppia.
+  // Una zona per coppia, sul campo intero: le zone si sovrappongono dove si incontrano tre gocce, e il riempimento non
+  // nullo le somma.
+  private fun joints(path: Path) {
+    val rect = field.rects
+    members = field.count
+    for (i in 1 until field.count) for (j in 0 until i) {
+      val k = if (field.pairFold > 0f) field.pairReach else field.pairBlend[glassPairIndex(i, j)]
+      if (!(k > 0f)) continue
+      val a = i * 4
+      val b = j * 4
+      val x0 = max(rect[a] - rect[a + 2], rect[b] - rect[b + 2]) - k
+      val y0 = max(rect[a + 1] - rect[a + 3], rect[b + 1] - rect[b + 3]) - k
+      val x1 = min(rect[a] + rect[a + 2], rect[b] + rect[b + 2]) + k
+      val y1 = min(rect[a + 1] + rect[a + 3], rect[b + 1] + rect[b + 3]) + k
+      if (x1 > x0 && y1 > y0) {
+        val w = x1 - x0
+        val h = y1 - y0
+        patch(path, x0, y0, x1, y1, sqrt(w * w + h * h) * .5f, 0,
+          distance(x0, y0), distance(x1, y0), distance(x1, y1), distance(x0, y1))
+      }
+    }
+  }
+
   private fun distance(x: Float, y: Float): Float {
-    GlassFieldGeometry.field(members, field.rects, field.radii, field.blend, field.smooth, x, y, sample)
+    if (field.paired) GlassFieldGeometry.field(field, x, y, sample)
+    else GlassFieldGeometry.field(members, field.rects, field.radii, field.blend, field.smooth, x, y, sample)
     return sample.distance
   }
 

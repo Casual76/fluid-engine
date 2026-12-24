@@ -457,47 +457,9 @@ float glassShadowMask(float2 q, float sigma, out float seen) {
     return glassShadowPiece(q - pieceRect[0].xy, pieceRect[0].zw, pieceRadii[0], pieceSmooth[0], sigma);
 }"""
 
-/**
- * La maschera dell'ombra di **un gruppo** ([GlassFieldKernel8]), la stessa firma di [GlassShadowMask1].
- *
- * Una gaussiana è lineare: l'ombra di pezzi **separati** è la somma delle loro (è il caso dei capi di ogni viaggio,
- * dove la superficie passa il vetro ai tasti, e dei gruppi a riposo). Dove i pezzi si sovrappongono (in viaggio)
- * la somma conterebbe due volte la parte comune, e sotto due tasti che si toccano l'ombra raddoppierebbe: ogni
- * pezzo porta allora la sua ombra **meno** la più grande delle sue parti comuni con i pezzi già contati, ognuna
- * come il riquadro sfocato dell'intersezione dei due riquadri. È esatto per due pezzi e per una fila; per tre
- * pezzi che si coprono tutti (un gruppo che diventa un menu) eccede di poco, mai di un'ombra intera.
- *
- * Il **collo** non è un pezzo, e la sua ombra si **aggiunge**: per ogni coppia con un raccordo
- * (`glassShadowNeck`, dentro il ciclo delle parti comuni, che c'era già) l'area che lo smooth minimum mette fra i
- * due pezzi, sfocata. È la stessa geometria con cui la CPU sceglie il raccordo (`physicsNeckPairBlend`): due capi
- * tondi di raggio medio `r` che si guardano lungo l'asse dove i pezzi entrano meno, coi centri a `2c`. In quelle
- * coordinate il collo è una regione fissa del piano delle due distanze `(a, b)` (fra i due capi, fino a dove il
- * rigonfiamento `(k - |a - b|)² / 4k` arriva a zero), e la mappa bipolare la riporta nel piano: un poligono di nove
- * vertici, il cui laccio dà area, baricentro e momenti secondi di mezzo collo. Ogni metà (sopra e sotto l'asse)
- * diventa il riquadro sfocato con la stessa area e gli stessi momenti, che è esatto in forma chiusa
- * (`glassShadowBox`). Fra due tratti dritti che si guardano si aggiunge il ponte, un riquadro largo quanto il varco.
- *
- * Fino a F1B.9 il collo entrava come rapporto fra la caduta del campo fuso e quella dell'unione netta, moltiplicato
- * per la somma dei pezzi: accanto a un ponte la somma conta già due pezzi, e il rapporto di due code di gaussiana
- * gonfia anche i residui degli angoli. Sopra e sotto la vita l'ombra usciva fino a una maschera piena dove la vera è
- * quasi nulla: la banda scura del collo che dura. Contro la gaussiana vera della sagoma fusa
- * (`artifacts/liquid-glass/bench/ombra-collo/`), due tasti tondi a cinque larghezze del collo: oggi fino a 0,14,
- * così entro 0,010. Dove non c'è raccordo (`pieceBlend` a zero: a riposo, pezzi separati, una fila) la maschera è
- * quella di prima al bit; al crescere del raccordo da zero il collo nasce da un'area nulla, senza scalini.
- *
- * Cosa resta, misurato: la parte comune di due pezzi sovrapposti è ancora il riquadro dell'intersezione dei
- * riquadri (per due tondi è una lente, e l'ombra lì esce più chiara: fino a 0,13 di maschera); e il pezzo stesso
- * (riquadro meno quattro angoli puntiformi) si allontana dalla gaussiana quando la sfocatura è meno di metà del
- * raggio d'angolo (0,04 a 0,4 r, 0,29 a 0,22 r: i tondi grandi della scena del tablet). Il collo su quei tondi
- * resta entro 0,11 (oggi 0,99).
- *
- * Costo: niente cicli nuovi sui pezzi. Per coppia con raccordo acceso il collo costa un poligono di nove vertici
- * (cinque radici) e due o tre riquadri sfocati, circa quanto due pezzi; una coppia senza raccordo, un confronto.
- *
- * `seen` è la distanza del campo fuso, con le stesse righe di `glassField` (senza normale né centro).
- */
+/** Il collo di una coppia di pezzi nell'ombra: le funzioni comuni a [GlassShadowMask8] e [GlassShadowMaskPairs]. */
 @Language("AGSL")
-internal const val GlassShadowMask8 = """
+internal const val GlassShadowNeckBlock = """
 float2 glassNeckPoint(float a, float b, float r, float c, float anchor) {
     float pa = a + r;
     float pb = b + r;
@@ -592,7 +554,49 @@ float glassShadowNeck(float2 q, float4 ri, float4 radI, float4 rj, float4 radJ, 
         neck += filled / gap * glassShadowBox(local - float2(midU, midV), float2(0.5 * gap, 0.5 * straight), sigma);
     }
     return neck;
-}
+}"""
+
+/**
+ * La maschera dell'ombra di **un gruppo** ([GlassFieldKernel8]), la stessa firma di [GlassShadowMask1].
+ *
+ * Una gaussiana è lineare: l'ombra di pezzi **separati** è la somma delle loro (è il caso dei capi di ogni viaggio,
+ * dove la superficie passa il vetro ai tasti, e dei gruppi a riposo). Dove i pezzi si sovrappongono (in viaggio)
+ * la somma conterebbe due volte la parte comune, e sotto due tasti che si toccano l'ombra raddoppierebbe: ogni
+ * pezzo porta allora la sua ombra **meno** la più grande delle sue parti comuni con i pezzi già contati, ognuna
+ * come il riquadro sfocato dell'intersezione dei due riquadri. È esatto per due pezzi e per una fila; per tre
+ * pezzi che si coprono tutti (un gruppo che diventa un menu) eccede di poco, mai di un'ombra intera.
+ *
+ * Il **collo** non è un pezzo, e la sua ombra si **aggiunge**: per ogni coppia con un raccordo
+ * (`glassShadowNeck`, dentro il ciclo delle parti comuni, che c'era già) l'area che lo smooth minimum mette fra i
+ * due pezzi, sfocata. È la stessa geometria con cui la CPU sceglie il raccordo (`physicsNeckPairBlend`): due capi
+ * tondi di raggio medio `r` che si guardano lungo l'asse dove i pezzi entrano meno, coi centri a `2c`. In quelle
+ * coordinate il collo è una regione fissa del piano delle due distanze `(a, b)` (fra i due capi, fino a dove il
+ * rigonfiamento `(k - |a - b|)² / 4k` arriva a zero), e la mappa bipolare la riporta nel piano: un poligono di nove
+ * vertici, il cui laccio dà area, baricentro e momenti secondi di mezzo collo. Ogni metà (sopra e sotto l'asse)
+ * diventa il riquadro sfocato con la stessa area e gli stessi momenti, che è esatto in forma chiusa
+ * (`glassShadowBox`). Fra due tratti dritti che si guardano si aggiunge il ponte, un riquadro largo quanto il varco.
+ *
+ * Fino a F1B.9 il collo entrava come rapporto fra la caduta del campo fuso e quella dell'unione netta, moltiplicato
+ * per la somma dei pezzi: accanto a un ponte la somma conta già due pezzi, e il rapporto di due code di gaussiana
+ * gonfia anche i residui degli angoli. Sopra e sotto la vita l'ombra usciva fino a una maschera piena dove la vera è
+ * quasi nulla: la banda scura del collo che dura. Contro la gaussiana vera della sagoma fusa
+ * (`artifacts/liquid-glass/bench/ombra-collo/`), due tasti tondi a cinque larghezze del collo: oggi fino a 0,14,
+ * così entro 0,010. Dove non c'è raccordo (`pieceBlend` a zero: a riposo, pezzi separati, una fila) la maschera è
+ * quella di prima al bit; al crescere del raccordo da zero il collo nasce da un'area nulla, senza scalini.
+ *
+ * Cosa resta, misurato: la parte comune di due pezzi sovrapposti è ancora il riquadro dell'intersezione dei
+ * riquadri (per due tondi è una lente, e l'ombra lì esce più chiara: fino a 0,13 di maschera); e il pezzo stesso
+ * (riquadro meno quattro angoli puntiformi) si allontana dalla gaussiana quando la sfocatura è meno di metà del
+ * raggio d'angolo (0,04 a 0,4 r, 0,29 a 0,22 r: i tondi grandi della scena del tablet). Il collo su quei tondi
+ * resta entro 0,11 (oggi 0,99).
+ *
+ * Costo: niente cicli nuovi sui pezzi. Per coppia con raccordo acceso il collo costa un poligono di nove vertici
+ * (cinque radici) e due o tre riquadri sfocati, circa quanto due pezzi; una coppia senza raccordo, un confronto.
+ *
+ * `seen` è la distanza del campo fuso, con le stesse righe di `glassField` (senza normale né centro).
+ */
+@Language("AGSL")
+internal const val GlassShadowMask8 = """$GlassShadowNeckBlock
 
 float glassShadowMask(float2 q, float sigma, out float seen) {
     float cover = 0.0;
@@ -627,6 +631,58 @@ float glassShadowMask(float2 q, float sigma, out float seen) {
         cover += max(own - overlap, 0.0);
     }
     seen = fused;
+    return clamp(cover + neck, 0.0, 1.0);
+}"""
+
+/**
+ * R40 · E2 · La maschera dell'ombra di un gruppo con **un raggio per coppia** ([GlassFieldKernelPairs]): quella di
+ * [GlassShadowMask8], ma il collo di ogni coppia ha il raggio di quella coppia, e `seen` è la distanza di
+ * [GlassPairDistanceBlock]. L'ombra resta attaccata alla sagoma che il corpo disegna.
+ */
+@Language("AGSL")
+internal const val GlassShadowMaskPairs = """$GlassShadowNeckBlock
+
+float glassShadowMask(float2 q, float sigma, out float seen) {
+    float cover = 0.0;
+    float neck = 0.0;
+    float slabD[$GlassFieldMaxPieces];
+    float d = 1000000.0;
+    float next = 1000000.0;
+    for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
+        if (float(i) >= pieceCount) break;
+        float4 ri = pieceRect[i];
+        slabD[i] = glassSlab(q - ri.xy, ri.zw, pieceRadii[i], pieceSmooth[i]).x;
+        next = min(next, max(slabD[i], d));
+        d = min(d, slabD[i]);
+        float own = glassShadowPiece(q - ri.xy, ri.zw, pieceRadii[i], pieceSmooth[i], sigma);
+        float overlap = 0.0;
+        for (int j = 0; j < $GlassFieldMaxPieces; ++j) {
+            if (j >= i) break;
+            float4 rj = pieceRect[j];
+            float2 lo = max(ri.xy - ri.zw, rj.xy - rj.zw);
+            float2 hi = min(ri.xy + ri.zw, rj.xy + rj.zw);
+            if (hi.x > lo.x && hi.y > lo.y) {
+                overlap = max(overlap, glassShadowBox(q - (lo + hi) * 0.5, (hi - lo) * 0.5, sigma));
+            }
+            float blend = mix(pairBlend[i * (i - 1) / 2 + j], pieceBlend[i], pairFold);
+            if (blend > 0.0001) {
+                neck += glassShadowNeck(q, ri, pieceRadii[i], rj, pieceRadii[j], blend, sigma);
+            }
+        }
+        cover += max(own - overlap, 0.0);
+    }
+$GlassPairDistanceBlock
+    if (pairFold > 0.0) {
+        float old = slabD[0];
+        for (int i = 1; i < $GlassFieldMaxPieces; ++i) {
+            if (float(i) >= pieceCount) break;
+            float k = max(pieceBlend[i], 0.0001);
+            float h = clamp(0.5 + 0.5 * (slabD[i] - old) / k, 0.0, 1.0);
+            old = slabD[i] + (old - slabD[i]) * h - k * h * (1.0 - h);
+        }
+        d = mix(d, old, pairFold);
+    }
+    seen = d;
     return clamp(cover + neck, 0.0, 1.0);
 }"""
 

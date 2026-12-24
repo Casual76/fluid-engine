@@ -124,6 +124,12 @@ internal enum class GlassWarmStep {
   /** La variante del corpo che mescola più pellicole sullo stesso campo. */
   GroupFilms,
 
+  /**
+   * R40 · E2 · Il corpo con un raggio per coppia, nei due disegni di [GroupBody]: serve ai gruppi `restFused` con tre pezzi
+   * o più, e il primo ponte che si rompe sotto il dito non deve pagarne la compilazione.
+   */
+  GroupPairs,
+
   /** La luce a otto pezzi, nei due modi di comporre. */
   GroupLight,
 
@@ -159,6 +165,7 @@ internal enum class GlassWarmStep {
       SlabLight -> GlassShaderSources.Light1
       GroupBody -> GlassShaderSources.Body8
       GroupFilms -> GlassShaderSources.BodyFilms8
+      GroupPairs -> GlassShaderSources.BodyPairs8
       GroupLight -> GlassShaderSources.Light8
       RingBody -> GlassShaderSources.BodyRing
       EdgeBlur -> GlassShaderSources.EdgeBlur
@@ -198,6 +205,13 @@ internal enum class GlassWarmFamily(val steps: List<GlassWarmStep>, val earlyEli
    * `FluidGlassDiagnostics.warmUpNow`, ed è così che il test strumentato la prova.
    */
   Group(listOf(GlassWarmStep.GroupBody, GlassWarmStep.GroupLight, GlassWarmStep.RingBody, GlassWarmStep.GroupFilms)),
+
+  /**
+   * R40 · E2 · I gruppi che restano fusi anche da fermi. La chiede una superficie di Fluid-physics appena la sua forma, o
+   * la meta del suo viaggio, è un gruppo `restFused`, **anche con un pezzo solo**: chi ne aggiunge un terzo sotto il dito
+   * trova il programma pronto. Chi non usa `restFused` non lo compila.
+   */
+  RestFused(listOf(GlassWarmStep.GroupPairs)),
 
   /**
    * La striscia del bordo dello scorrimento (F2.4): il programma più caro a freddo (43–51 ms in S1). La chiede
@@ -1016,7 +1030,7 @@ internal object GlassOffscreenWarmer {
         frame.recordBody(effect.asAndroidRenderEffect(), scope.padding, scale)
       }
       GlassWarmStep.SlabLight -> frame.recordLight(d) { surface.onDrawLight(this) }
-      GlassWarmStep.GroupBody, GlassWarmStep.GroupFilms -> {
+      GlassWarmStep.GroupBody, GlassWarmStep.GroupFilms, GlassWarmStep.GroupPairs -> {
         val inputs = surface.drawInputs(nodeSize, scale = scale)
         val upstream = GlassBodyChain().upstream(inputs.saturation, inputs.blurPx, inputs.mix)
         val body = RuntimeShaderCacheImpl().obtainEngineShader(step.source.name, step.source)
@@ -1025,7 +1039,7 @@ internal object GlassOffscreenWarmer {
         val chain = if (upstream == null) effect else android.graphics.RenderEffect.createChainEffect(effect, upstream)
         frame.recordBody(chain, inputs.paddingPx, scale)
         // L'effetto qui sopra ha già fotografato lo shader: cambiargli l'ingresso adesso non lo tocca.
-        if (step == GlassWarmStep.GroupBody) frame.recordWaitingBody(body, inputs.paddingPx, d)
+        if (step != GlassWarmStep.GroupFilms) frame.recordWaitingBody(body, inputs.paddingPx, d)
       }
       GlassWarmStep.RingBody -> {
         val inputs = surface.drawInputs(nodeSize, scale = scale)

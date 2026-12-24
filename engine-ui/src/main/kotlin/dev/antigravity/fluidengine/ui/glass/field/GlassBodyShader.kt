@@ -584,6 +584,30 @@ half4 main(float2 coord) {
     return glassBody(coord);
 }"""
 
+/**
+ * R40 · E2 · Il corpo di un gruppo `restFused` con tre pezzi o più: le stesse righe di [GlassBody8ShaderString] sopra il
+ * nucleo con un raggio per coppia ([GlassFieldKernelPairs]) e la sua ombra ([GlassShadowMaskPairs]). Un programma a parte,
+ * perché nessun altro vetro ne paghi le coppie. Luce, filo e bagliore del dito stanno nel corpo e seguono la stessa sagoma.
+ */
+@Language("AGSL")
+internal const val GlassBodyPairs8ShaderString = """
+uniform shader content;
+$GlassFieldKernelPairs
+$GlassBodyUniformsBlock
+$GlassLightBlock
+$GlassTravelShadowBlock
+$GlassShadowMaskPairs
+$GlassTravelShadowFunctionBlock
+$GlassSingleFilmBlock
+half4 glassSurfaceFilm(float2 p, half4 seen, half4 veiled, half luma, half amount) {
+    return glassFilm(p, seen, veiled, luma, amount);
+}
+$GlassBodyBlock
+
+half4 main(float2 coord) {
+    return glassBody(coord);
+}"""
+
 /** Oltre entrambi i campi più la portata massima dell'ombra, glassBody restituisce RGBA zero. */
 internal const val GlassRingTransparentGuard = """
     float2 p = glassFieldPoint(coord);

@@ -181,6 +181,12 @@ internal enum class MeasureJourney(val key: String) {
 
   /** Due tondi ↔ pannello: i ponti liquidi, che esistono solo a `Full`. */
   Pieces("pieces"),
+
+  /**
+   * R40 · E2: 3, 5 o 8 gocce `restFused` (`measure.pieces`), una trascinata avanti e indietro finché il ponte si rompe e si
+   * riattacca. Con `log.tag.FluidR40NoPairs` a `VERBOSE` si disegna col programma di prima (`tools/qa/ponte-tre-gocce.sh`).
+   */
+  Drops("drops"),
 }
 
 /**
@@ -317,10 +323,14 @@ internal data class MeasureConfig(
         MeasureScene.Physics -> {
           parts += "tier=${tier?.name?.lowercase() ?: "auto"}"
           parts += "journey=${journey.key}"
+          if (journey == MeasureJourney.Drops) parts += "pieces=${drops}"
         }
       }
       return parts.joinToString(" ")
     }
+
+  /** Quante gocce ha il viaggio [MeasureJourney.Drops]: da tre in su, dove il raggio per coppia conta. */
+  val drops: Int get() = pieces.coerceIn(3, MaxPieces)
 
   private fun motionKey(): String =
     if (motion == MeasureMotion.Scroll) "motion=scroll speed=${number(speedDp)}" else "motion=still"

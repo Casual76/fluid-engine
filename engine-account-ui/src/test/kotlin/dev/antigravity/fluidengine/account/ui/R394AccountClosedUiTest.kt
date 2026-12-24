@@ -127,7 +127,8 @@ class R394AccountClosedUiTest {
     compose.waitForIdle()
   }
 
-  private fun shows(text: String) = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+  /** Senza badare alle maiuscole: `FluidSectionHeader` disegna i titoli tutti maiuscoli. */
+  private fun shows(text: String) = compose.onAllNodesWithText(text, ignoreCase = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
   private fun awaitShown(text: String, shown: Boolean) = compose.waitUntil(5_000) { shows(text) == shown }
 
@@ -135,6 +136,11 @@ class R394AccountClosedUiTest {
   @Composable
   private fun Settings() {
     val showAccount by PampaAccount.accountVisible(LocalContext.current).collectAsState()
+    SettingsPage(showAccount)
+  }
+
+  @Composable
+  private fun SettingsPage(showAccount: Boolean) {
     FluidScreen(title = "Impostazioni") {
       if (showAccount) {
         item(key = "account-title") { FluidSectionHeader(title = "Il tuo account") }
@@ -169,7 +175,7 @@ class R394AccountClosedUiTest {
   fun `impostazioni - chiuso niente account, riaperto torna da solo, dentro il nome`() {
     known(open = false)
     show { Settings() }
-    assertTrue(shows("Aspetto"))
+    for (word in REST) assertTrue("il resto della pagina c'e': $word", shows(word))
     for (word in listOf("Il tuo account", "Account Pampa", INVITE)) assertFalse(word, shows(word))
     capture("1-chiuso")
 
@@ -193,6 +199,26 @@ class R394AccountClosedUiTest {
     store.signOut()
     awaitShown("Il tuo account", false)
     assertFalse(shows(INVITE))
+  }
+
+  /**
+   * Il controllo di quella qui sopra: le stesse voci **senza** `accountVisible`, lette nello stesso istante. La pagina
+   * chiusa ha lo stesso contenuto, e i titoli di sezione ci sono già: si scrivono in maiuscolo, quindi cercarli come li
+   * scrive l'app non li trova (era la caduta del primo lotto).
+   */
+  @Test
+  fun `controllo - la pagina chiusa e' quella senza account, non una pagina vuota`() {
+    known(open = false)
+    var guarded by mutableStateOf(false)
+    show { if (guarded) Settings() else SettingsPage(showAccount = false) }
+    fun texts() = REST.associateWith { compose.onAllNodesWithText(it, ignoreCase = true, useUnmergedTree = true).fetchSemanticsNodes().map { n -> n.boundsInRoot } }
+    val control = texts()
+    for ((word, bounds) in control) assertEquals("senza accountVisible, subito: $word", 1, bounds.size)
+    assertEquals("come lo scrive l'app non si trova", 0, compose.onAllNodesWithText("Aspetto", useUnmergedTree = true).fetchSemanticsNodes().size)
+    assertEquals("il titolo e' maiuscolo", 1, compose.onAllNodesWithText("ASPETTO", useUnmergedTree = true).fetchSemanticsNodes().size)
+    guarded = true
+    compose.waitForIdle()
+    assertEquals("con accountVisible, subito: le stesse voci negli stessi posti", control, texts())
   }
 
   @Test
@@ -382,5 +408,8 @@ class R394AccountClosedUiTest {
 
   private companion object {
     const val INVITE = "Accedi con Pampa Store"
+
+    /** Quello che nella pagina resta sempre: un titolo di sezione, e le righe con i loro sottotitoli. */
+    val REST = listOf("Aspetto", "Tema", "Chiaro", "Lingua", "Italiano")
   }
 }

@@ -332,7 +332,9 @@ private fun Modifier.holdGlassTouch(): Modifier = pointerInput(Unit) {
 private fun glassFieldTouchShield(physics: FluidPhysicsState): Modifier {
   // Solo Full affida la fusione allo shader e ha sempre un drawBackdrop proprio.
   if (!physics.maskInShader) return Modifier.graphicsLayer {
-    shape = physics.ensurePlan().clipShape
+    val outline = physics.ensurePlan().clipShape
+    fluidLayerFromRest() // M-216: dopo la sagoma, che passa dagli stati derivati del campo.
+    shape = outline
     clip = true
   }.holdGlassTouch()
   val touch = remember(physics) { FluidGlassTouchShape() }

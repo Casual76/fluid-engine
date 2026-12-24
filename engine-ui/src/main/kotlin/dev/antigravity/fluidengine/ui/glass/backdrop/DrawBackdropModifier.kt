@@ -41,6 +41,7 @@ import dev.antigravity.fluidengine.ui.fluid.GlassRenderQuality
 import dev.antigravity.fluidengine.ui.fluid.LocalCoveredGlassView
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassFrontLayer
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassQuality
+import dev.antigravity.fluidengine.ui.fluid.fluidLayerFromRest
 import dev.antigravity.fluidengine.ui.fluid.glassBackgroundScale
 import dev.antigravity.fluidengine.ui.glass.quality.GlassOptics
 import dev.antigravity.fluidengine.ui.glass.quality.android.FluidGlassResources
@@ -962,7 +963,10 @@ private class BackdropTouchNode(var resolve: (Boolean) -> Shape) : Modifier.Node
     override val shouldAutoInvalidate: Boolean get() = false
     private var surface: DrawBackdropNode? = null
     private val layer: GraphicsLayerScope.() -> Unit = {
-        shape = resolve(surface?.outlineOnly == true)
+        // M-216: la sagoma passa dagli stati derivati del campo; prima la lettura, poi il riposo, come la posa della lastra.
+        val outline = resolve(surface?.outlineOnly == true)
+        fluidLayerFromRest()
+        shape = outline
         clip = true
     }
 
@@ -1068,8 +1072,26 @@ private class DrawBackdropNode(
         next?.addSurface()
     }
 
-    private val layoutLayerBlock: GraphicsLayerScope.() -> Unit = {
-        clip = shapeProvider.innerShape !== GlassUnclippedShape
+    private val layoutLayerBlock: GraphicsLayerScope.() -> Unit = { poseLayer(settle = false) }
+
+    /**
+     * Le proprietà del layer della posa. Con [settle] si riscrivono tutte ([forceLayerDefaults], F8.10).
+     *
+     * R39.4 · M-216 (Pampa Mail): l'ordine conta. La forma può dipendere da uno **stato derivato** (la lastra di più tasti di
+     * una barra: se uno è premuto). Se si ricalcola qui con una scrittura in sospeso, Compose aggiorna subito gli altri
+     * layer che la leggono, dentro **questo stesso scope** ([fluidLayerFromRest]): al ritorno ci sono le loro proprietà.
+     * Questo blocco scrive solo ritaglio, forma e composizione, e la lastra restava con l'opacità zero della maniglia nascosta
+     * dello scorrimento veloce, che segue la misura della lista (una mail nuova mentre la barra si posava): ☰, campo e avatar
+     * senza vetro, anche da fermi, finché qualcosa non la riposava. Quindi: prima la lettura, poi il layer a riposo, poi le
+     * proprietà.
+     */
+    private fun GraphicsLayerScope.poseLayer(settle: Boolean) {
+        val clips = shapeProvider.innerShape !== GlassUnclippedShape
+        fluidLayerFromRest()
+        // F8.10: dopo il riposo, che altrimenti scriverebbe sopra; i campi restano segnati da riapplicare.
+        if (settle) forceLayerDefaults(this)
+        if (GlassStateDump.active) GlassStateDump.forcePoseDefaults(this)
+        clip = clips
         // Fluid Engine change: the *layer* is clipped by the shape's rounded-rect reading, not by
         // its exact path. A `RenderNode` clipped to a generic path cannot use the hardware's
         // rounded-rect clip and falls back to masking the whole node offscreen — per pane, per
@@ -2610,14 +2632,13 @@ private class DrawBackdropNode(
             placedLayerSize = placed
             sizedLayoutLayerBlock = {
                 // F8.10: dopo l'ultima cattura in movimento di un vetro su vetro, le proprietà si riscrivono davvero.
-                if (placementSettle.intValue != 0) forceLayerDefaults(this)
+                val settle = placementSettle.intValue != 0
                 // F8.10, prova di debug `posa-proprieta` ([GlassStateDump]): lo strato di posa riscrive le proprietà.
                 if (GlassStateDump.active) {
                     GlassStateDump.readPosePropertiesTick()
                     debugPoses++
-                    GlassStateDump.forcePoseDefaults(this)
                 }
-                layoutLayerBlock()
+                poseLayer(settle)
             }
         }
         return layout(placeable.width, placeable.height) {

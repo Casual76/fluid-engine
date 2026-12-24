@@ -1080,9 +1080,10 @@ private class DrawBackdropNode(
      * R39.4 · M-216 (Pampa Mail): l'ordine conta. La forma può dipendere da uno **stato derivato** (la lastra di più tasti di
      * una barra: se uno è premuto). Se si ricalcola qui con una scrittura in sospeso, Compose aggiorna subito gli altri
      * layer che la leggono, dentro **questo stesso scope** ([fluidLayerFromRest]): al ritorno ci sono le loro proprietà.
-     * Questo blocco scrive solo ritaglio, forma e composizione, e la lastra restava con l'opacità zero di un titolo nascosto:
-     * ☰, campo e avatar senza vetro, anche da fermi, finché qualcosa non la riposava. Quindi: prima la lettura, poi il
-     * layer a riposo, poi le proprietà.
+     * Questo blocco scrive solo ritaglio, forma e composizione, e la lastra restava con l'opacità zero della maniglia nascosta
+     * dello scorrimento veloce, che segue la misura della lista (una mail nuova mentre la barra si posava): ☰, campo e avatar
+     * senza vetro, anche da fermi, finché qualcosa non la riposava. Quindi: prima la lettura, poi il layer a riposo, poi le
+     * proprietà.
      */
     private fun GraphicsLayerScope.poseLayer(settle: Boolean) {
         val clips = shapeProvider.innerShape !== GlassUnclippedShape

@@ -23,6 +23,7 @@ import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassRole
 import dev.antigravity.fluidengine.ui.fluid.GlassTint
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidSystemContrast
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
 import dev.antigravity.fluidengine.ui.fluidphysics.fluidPhysicsSurface
 
@@ -37,7 +38,7 @@ import dev.antigravity.fluidengine.ui.fluidphysics.fluidPhysicsSurface
  */
 @Composable
 internal fun GuideSurface(guide: GuideState, backdrop: GlassBackdropState) {
-  if (guide.needsClear) { if (RealGlass) ClearGuide(guide, backdrop) else PlainGuide(guide) }
+  if (guide.needsClear) { if (guide.hasLens) ClearGuide(guide, backdrop) else PlainGuide(guide) }
   if (guide.needsPlate) PlateGuide(guide, backdrop)
 }
 
@@ -52,26 +53,28 @@ private fun ClearGuide(guide: GuideState, backdrop: GlassBackdropState) {
 }
 
 /**
- * La goccia prima di Android 13. L'engine li' ha solo una sfocatura, o sotto Android 12 una tinta quasi piena: servono a tenere leggibile una scritta, e
- * qui nasconderebbero le lettere del titolo e i luoghi. Una goccia limpida senza lente e' un velo leggero col suo filo, chiaro dentro e scuro fuori,
- * perche' si veda su ogni sabbia. Le gocce che si toccano hanno un filo solo.
+ * La goccia quando il vetro dell'engine non fa vedere che cosa c'e' sotto ([GuideState.hasLens]). Una goccia limpida senza lente e' un velo leggero col
+ * suo filo, chiaro dentro e scuro fuori, perche' si veda su ogni sabbia. Le gocce che si toccano hanno un filo solo. Col contrasto alto il filo e' piu'
+ * largo e pieno.
  */
 @Composable
 private fun PlainGuide(guide: GuideState) {
-  val all = remember { Path() }; val one = remember { Path() }
+  val all = remember { Path() }; val one = remember { Path() }; val strong = LocalFluidSystemContrast.current > 0f
   Spacer(Modifier.fillMaxSize().drawBehind {
     all.reset()
     for (p in guide.pieces) { one.reset(); one.addRoundRect(RoundRect(p.frame, CornerRadius(p.cornerRadii.topLeft))); all.op(all, one, PathOperation.Union) }
     val a = guide.strength; val line = 1.dp.toPx()
     drawPath(all, Color.White.copy(alpha = DropVeil * a))
-    drawPath(all, Color.Black.copy(alpha = .22f * a), style = Stroke(3f * line)); drawPath(all, Color.White.copy(alpha = .85f * a), style = Stroke(1.4f * line))
+    drawPath(all, Color.Black.copy(alpha = (if (strong) .8f else .22f) * a), style = Stroke((if (strong) 5f else 3f) * line))
+    drawPath(all, Color.White.copy(alpha = (if (strong) 1f else .85f) * a), style = Stroke((if (strong) 2.4f else 1.4f) * line))
   })
 }
 
 @Composable
 private fun PlateGuide(guide: GuideState, backdrop: GlassBackdropState) {
+  val tint = if (guide.readsSand) GlassDefaults.controlTint() else plateTint(guide.isShaded, dense = LocalFluidSystemContrast.current > 0f)
   Box(Modifier.fillMaxSize().fading({ guide.plateCover }) { guide.pieces }.fluidPhysicsSurface(
-    state = guide.physics, backdrop = backdrop, tint = if (RealGlass) GlassDefaults.controlTint() else if (guide.isShaded) ShadeTint else SunTint, role = GlassRole.Interactive,
+    state = guide.physics, backdrop = backdrop, tint = tint, role = GlassRole.Interactive,
     intensity = { guide.plateShare * guide.strength }, glass = FluidGlass.Regular, ink = guide.plateInk,
   ))
 }
@@ -88,15 +91,18 @@ internal fun Modifier.fading(cover: () -> Float, pieces: () -> List<FluidForm.Sl
   }
 }.graphicsLayer { alpha = cover() }
 
-/** Da Android 13 il vetro e' quello vero: ha la lente e legge che cosa ha sotto. Prima no, e il guscio fa da se' ([PlainGuide], [GuideState.isShaded]). */
+/** Da Android 13 l'engine ha il vetro vero, con la lente, e legge che cosa ha sotto. Per la guida conta anche il resto: [GuideState.hasLens], [GuideState.readsSand]. */
 internal val RealGlass: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-/** Quanto e' bianca una goccia prima di Android 13. Di piu' e le scritte chiare che ci stanno sopra non si leggono: una prova lo controlla. */
+/** Quanto e' bianca una goccia senza lente. Di piu' e le scritte chiare che ci stanno sopra non si leggono: una prova lo controlla. */
 internal const val DropVeil = .16f
 
-/** La targa prima di Android 13, al sole e all'ombra: con quelle dell'engine seguirebbe il tema, non la sabbia. */
-private val SunTint = GlassTint(overlay = Color.White.copy(alpha = .38f), fallback = Color(0xFFFFFBF0).copy(alpha = .92f), hairline = Color.Black.copy(alpha = .18f))
-private val ShadeTint = GlassTint(overlay = Color(0xFF120C1C).copy(alpha = .34f), fallback = Color(0xFF2A2140).copy(alpha = .92f), hairline = Color.White.copy(alpha = .18f))
+/** La targa quando l'engine non legge la sabbia, al sole e all'ombra: con la tinta dell'engine seguirebbe il tema. [dense] col contrasto alto: piena. */
+private fun plateTint(shaded: Boolean, dense: Boolean): GlassTint {
+  val body = (if (shaded) Color(0xFF2A2140) else Color(0xFFFFFBF0)).copy(alpha = .92f); val edge = if (dense) .8f else .18f
+  val film = if (dense) body else if (shaded) Color(0xFF120C1C).copy(alpha = .34f) else Color.White.copy(alpha = .38f)
+  return GlassTint(overlay = film, fallback = body, hairline = (if (shaded) Color.White else Color.Black).copy(alpha = edge))
+}
 
 /** Fin dove arriva l'ombra del vetro attorno alla sagoma, con un po' di margine. */
 private val GlassReach = 48.dp

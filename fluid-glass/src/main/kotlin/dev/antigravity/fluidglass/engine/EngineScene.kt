@@ -147,13 +147,16 @@ internal class EngineScene(private val frames: (() -> FrameSource)? = null) : St
 
     // La sabbia non si specchia, e il manifest non dichiara il verso da destra a sinistra: la pagina resta allineata a lei comunque.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-      Box(Modifier.fillMaxSize().endScrolling(scroll)) {
-        Page(geometry, data, photos, ::shoot, { link -> if (data != null) open(link) }, Modifier.layout { measurable, constraints ->
-          val page = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
-          val height = constraints.maxHeight
-          Snapshot.withoutReadObservation { scroll.measured((page.height - height).coerceAtLeast(0).toFloat()) }
-          layout(constraints.maxWidth, height) { page.place(0, -scroll.value.roundToInt()) }
-        })
+      Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().endScrolling(scroll, s.px(ChromePlaces(s).backY + ChromePlaces.Radius))) {
+          Page(geometry, data, photos, ::shoot, { link -> if (data != null) open(link) }, Modifier.layout { measurable, constraints ->
+            val page = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+            val height = constraints.maxHeight
+            Snapshot.withoutReadObservation { scroll.measured((page.height - height).coerceAtLeast(0).toFloat()) }
+            layout(constraints.maxWidth, height) { page.place(0, -scroll.value.roundToInt()) }
+          })
+        }
+        // Fuori dall'area che scorre: dare il fuoco al tasto Aspetto non deve spostare la pagina.
         TopFade(scroll)
         AppearanceButton()
       }

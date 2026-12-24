@@ -1,5 +1,7 @@
 package dev.antigravity.fluidglass.engine
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.ScrollableState
@@ -9,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -18,6 +21,7 @@ import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.verticalScrollAxisRange
 import dev.antigravity.fluidglass.contract.MutableWorldInput
+import kotlin.math.min
 import kotlinx.coroutines.launch
 
 /**
@@ -47,12 +51,37 @@ internal class EndScroll(private val input: MutableWorldInput) {
   }
 }
 
-/** Il dito, la rotella, la tastiera (che porta in vista chi ha il fuoco) e il lettore di schermo. */
+/**
+ * Chi prende il fuoco (tastiera, TalkBack) si porta in vista **sotto** la fascia dei tasti in alto, non sotto la sfumatura che la copre.
+ * [band] e' l'altezza di quella fascia in pixel.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private class BelowButtons(private val band: Float) : BringIntoViewSpec {
+  override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+    val above = offset - band
+    val below = offset + size - containerSize
+    return when {
+      above >= 0f && below <= 0f || above < 0f && below > 0f -> 0f
+      above < 0f -> above
+      else -> min(below, above)
+    }
+  }
+}
+
+/**
+ * Il dito, la rotella, la tastiera (che porta in vista chi ha il fuoco) e il lettore di schermo.
+ *
+ * @param band la fascia in alto dove stanno i tasti fissi, in pixel.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun Modifier.endScrolling(scroll: EndScroll): Modifier {
+internal fun Modifier.endScrolling(scroll: EndScroll, band: Float): Modifier {
   val run = rememberCoroutineScope()
   val reverse = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, Orientation.Vertical, reverseScrolling = false)
-  return scrollable(scroll.state, Orientation.Vertical, reverseDirection = reverse)
+  val focus = remember(band) { BelowButtons(band) }
+  return scrollable(
+    state = scroll.state, orientation = Orientation.Vertical, overscrollEffect = null, reverseDirection = reverse, bringIntoViewSpec = focus,
+  )
     .semantics {
       verticalScrollAxisRange = ScrollAxisRange({ scroll.value }, { scroll.max })
       scrollBy { _, y -> run.launch { scroll.state.animateScrollBy(y) }; true }

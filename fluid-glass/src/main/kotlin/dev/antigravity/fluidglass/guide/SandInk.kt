@@ -1,12 +1,18 @@
 package dev.antigravity.fluidglass.guide
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.world.SandPalette
+import kotlin.math.sin
 
 /** Le scritte sulla sabbia: scure o chiare, mai in mezzo. */
 internal val DarkInk = Color(0xFF22140C)
 internal val LightInk = Color.White
+
+/** Nel passo 3, se il punto [at] della finestra sta nel viola: sotto la curva della duna, la stessa dello shader. */
+internal fun Stage.isShade(at: Offset): Boolean = sand.dune.let { (base, height, pace, shift) -> at.y / unit > base + height * sin(at.x / unit * pace + shift) }
 
 /**
  * Quali scritte sono chiare, passo per passo. Lo decide la scena, non una media letta sotto: cosi' una frase non appare mai col colore del

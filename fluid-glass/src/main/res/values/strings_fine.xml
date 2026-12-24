@@ -15,12 +15,12 @@
   <string name="fine_store">Get Pampa Store</string>
   <string name="fine_store_line">Install the Pampa apps from there.</string>
 
-  <!-- Le app citate: nel catalogo di Pampa Store e con engine-ui (controllate il 23/12/2026). Da ricontrollare
+  <!-- Le app citate: fra quelle che escono con la grande uscita, nel catalogo di Pampa Store e con engine-ui (controllate il 24/12/2026). Da ricontrollare
        il giorno dell'uscita. -->
   <string name="fine_app_1" translatable="false">FluidWeather</string>
   <string name="fine_app_2" translatable="false">Fluidify</string>
   <string name="fine_app_3" translatable="false">Fluid Transit</string>
-  <string name="fine_app_4" translatable="false">Pampa Notes</string>
+  <string name="fine_app_4" translatable="false">PampAI</string>
 
   <!-- Per chi crea app. -->
   <string name="fine_makers">For app makers</string>

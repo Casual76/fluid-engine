@@ -34,13 +34,13 @@ import kotlin.math.roundToInt
 internal class EngineScene : StepScene {
   override val step = Step.Engine
 
-  override fun pose(stage: Stage): GuidePose = GuidePose(
+  override fun pose(stage: Stage): GuidePose = stage.fit(step, GuidePose(
     listOf(
       if (stage.landscape) stage.slab(stage.width * .2823f, stage.height * .383f, stage.width * .4717f, stage.height * .40f, 30f)
       else (stage.width - 2 * stage.margin).let { w -> stage.slab(stage.width / 2f, stage.height * .406f, w, minOf(w * .80f, stage.height * .47f), 30f) },
     ),
     GuideMaterial.Place, blend = 0.dp,
-  )
+  ))
 
   override fun arrive(scope: StepScope) = with(scope) {
     input.showPlaces { guide.pieces.firstOrNull()?.let { PlaceFrame(listOf(placeIn(it, story.place, story.hour))) } }

@@ -58,11 +58,18 @@ internal class GuideState(val physics: FluidPhysicsState, val clearInk: FluidPhy
   /** Il lettore dello sfondo di un vetro di [material]: di quel colore sono le scritte che ci stanno sopra. */
   fun inkOf(material: GuideMaterial): FluidPhysicsInk = if (material.clear) clearInk else plateInk
   private var toPlate by mutableStateOf(false)
-  /** Prima di Android 13, se la targa sta nel viola della duna. */
+  /**
+   * La goccia e' il vetro dell'engine, con la lente. Falso prima di Android 13, e con «Riduci trasparenza» o il contrasto alto: li' l'engine la fa quasi
+   * piena, per tenere leggibile una scritta, e nasconderebbe le lettere del titolo e i luoghi. Allora la disegna il guscio (`PlainGuide`).
+   */
+  var hasLens: Boolean by mutableStateOf(true)
+  /** L'engine legge che cosa c'e' sotto la targa e ne cambia il lato. Falso prima di Android 13 e col contrasto alto, che la tiene dalla parte del tema. */
+  var readsSand: Boolean by mutableStateOf(true)
+  /** Se la targa sta nel viola della duna: serve quando non lo legge l'engine. */
   var isShaded: Boolean by mutableStateOf(false); private set
   override val isOnDark: Boolean get() = isOnDark(if (toPlate) GuideMaterial.Plate else GuideMaterial.Drop)
-  /** Da che parte sta un vetro di [material]. Prima di Android 13 l'engine non legge lo sfondo e starebbe sempre col tema: la targa guarda la duna. */
-  fun isOnDark(material: GuideMaterial): Boolean = if (RealGlass || material.clear) inkOf(material).isOnDark else isShaded
+  /** Da che parte sta un vetro di [material]. Se l'engine non legge lo sfondo starebbe sempre col tema: la targa guarda la duna. */
+  fun isOnDark(material: GuideMaterial): Boolean = if (readsSand || material.clear) inkOf(material).isOnDark else isShaded
 
   /** La finestra nuova, col vetro gia' al suo posto: girare il tablet non e' un viaggio. */
   fun place(stage: Stage, pose: GuidePose) { goal++; motion.stage = stage; motion.snap(pose); publish(); wake() }

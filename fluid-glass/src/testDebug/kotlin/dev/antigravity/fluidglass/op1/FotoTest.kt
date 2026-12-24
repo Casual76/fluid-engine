@@ -96,7 +96,7 @@ class FotoTest {
       go(to, folder, to in strips)
       // Due passi si guardano anche a gesto fatto: la targa all'ombra e il comando raccolto.
       if (to == Step.Collect) { compose.runOnUiThread { journey.next() }; settle(to); shot("$folder/8-collect-raccolto.png") }
-      if (to == Step.Shade && (strips.isNotEmpty() || Build.VERSION.SDK_INT < 33)) { click(R.string.action_shade); settle(to); shot("$folder/3-shade-ombra.png") }
+      if (to == Step.Shade && (strips.isNotEmpty() || Build.VERSION.SDK_INT < 33 || solid || settings.highContrast)) { click(R.string.action_shade); settle(to); shot("$folder/3-shade-ombra.png") }
     }
   }
 

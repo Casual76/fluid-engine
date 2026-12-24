@@ -58,7 +58,6 @@ import dev.antigravity.fluidglass.R
 import dev.antigravity.fluidglass.contract.PhraseSize
 import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -69,18 +68,19 @@ internal val Gabarito = FontFamily(Font(R.font.gabarito_extrabold, FontWeight.Ex
 
 /** Dove stanno le cose del guscio, in dp della sabbia. */
 internal class ChromePlaces(stage: Stage) {
-  private val top = stage.insets.top / stage.unit
-  /** Il ritaglio della fotocamera di lato, col telefono sdraiato. */
-  val left = max(stage.margin, stage.insets.left / stage.unit + 8f)
-  val right = stage.width - max(stage.margin, stage.insets.right / stage.unit + 8f)
+  val left = stage.left
+  val right = stage.right
   val backX = left + Radius
-  val backY = max(if (stage.landscape) 78f else 76f, top + 8f + Radius)
-  val nextY = stage.height - stage.lift - when { stage.landscape -> 66f; stage.largeText -> 56f; else -> 62f }
-  /** La frase si ferma prima della freccia; col testo grande le sta sopra e prende tutta la riga. */
-  val phraseWidth = right - left - if (stage.largeText) 0f else 2 * NextRadius + 8f
+  val backY = stage.backY
+  val countY = stage.countY
+  val nextY = stage.nextY
+  val phraseWidth = stage.phraseWidth
 
-  companion object { const val Radius = 28f; const val NextRadius = 33f }
+  companion object { const val Radius = Stage.ButtonRadius; const val NextRadius = Stage.NextRadius }
 }
+
+/** Le lettere delle frasi stanno un poco piu' strette, in parti del corpo. */
+internal const val PhraseSpacing = -.028f
 
 internal fun phraseOf(step: Step): Int? = when (step) {
   Step.Drop -> R.string.step_drop; Step.Sun -> R.string.step_sun; Step.Shade -> R.string.step_shade; Step.Split -> R.string.step_split
@@ -114,7 +114,7 @@ internal fun StepWords(slot: Slot, input: JourneyInput, phrases: Boolean, count:
     val spoken = stringResource(R.string.a11y_count, slot.step.number, Step.Count)
     BasicText(
       stringResource(R.string.step_count, slot.step.number, Step.Count),
-      Modifier.pinned(end = true) { stage.px(places.right) to stage.px(places.backY + if (stage.landscape) 6.3f else 5.6f) }
+      Modifier.pinned(end = true) { stage.px(places.right) to stage.px(places.countY) }
         .clearAndSetSemantics { contentDescription = spoken }.then(with(slot) { Modifier.arriving() }),
       TextStyle(fontFamily = MaterialTheme.typography.bodyLarge.fontFamily, fontWeight = FontWeight.Bold, fontSize = stage.type(if (stage.landscape) 18f else 16f)),
       color = { lerp(DarkInk, LightInk, tone.value) },
@@ -147,7 +147,7 @@ private fun Phrase(slot: Slot, line: PhraseLine, light: Boolean, places: ChromeP
 private fun PhraseLines(line: PhraseLine, slot: Slot, places: ChromePlaces, ink: () -> Color, modifier: Modifier, alpha: () -> Float) {
   val stage = slot.stage; val resources = LocalResources.current
   val size = remember(stage, line.size) { phraseSize(stage, line.size) }
-  val style = remember(size) { TextStyle(fontFamily = Gabarito, fontWeight = FontWeight.ExtraBold, fontSize = size, letterSpacing = (-.028f).em, lineHeight = 1f.em, lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)) }
+  val style = remember(size) { TextStyle(fontFamily = Gabarito, fontWeight = FontWeight.ExtraBold, fontSize = size, letterSpacing = PhraseSpacing.em, lineHeight = 1f.em, lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)) }
   val paint = remember(resources) { Paint().apply { typeface = resources.getFont(R.font.gabarito_extrabold); textSize = 1000f } }
   val rows = line.text.split('\n')
   Layout(

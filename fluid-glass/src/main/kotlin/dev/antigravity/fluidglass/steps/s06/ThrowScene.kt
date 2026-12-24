@@ -76,9 +76,9 @@ internal class ThrowScene : StepScene {
 
   override fun pose(stage: Stage): GuidePose {
     val radius = radiusOf(stage); val box = boxOf(stage, radius)
-    val x = (stage.width / 2f).coerceIn(box.left, box.right)
-    val y = (stage.height * if (stage.landscape) .56f else .55f).coerceIn(box.top, box.bottom)
-    return GuidePose(listOf(stage.circle(x, y, radius)), blend = Blend)
+    val x = (stage.width / 2f).coerceIn(min(box.left, box.right), max(box.left, box.right))
+    val y = (stage.height * if (stage.landscape) .56f else .55f).coerceIn(min(box.top, box.bottom), max(box.top, box.bottom))
+    return stage.fit(step, GuidePose(listOf(stage.circle(x, y, radius)), blend = Blend))
   }
 
   override fun poseNow(stage: Stage): GuidePose {
@@ -89,18 +89,18 @@ internal class ThrowScene : StepScene {
 
   private fun radiusOf(stage: Stage): Float {
     val wanted = (if (stage.landscape) 64f else 54f) * if (!stage.landscape && stage.dropScale > 1f) 1.2f else 1f
-    // In una finestra minuscola la goccia si fa piccola, invece di uscire.
-    return min(wanted, max(24f, min(stage.width, stage.height) / 5f))
+    // In una finestra minuscola la goccia si fa piccola, invece di toccare quello che le sta attorno.
+    val free = stage.free(step)
+    return min(wanted, max(MinRadius, min(free.width, free.height) / stage.unit / 2f))
   }
 
-  /** Dove puo' stare il centro, in dp della sabbia: sotto la barra di stato, sopra la frase, mai oltre i bordi. */
+  /**
+   * Dove puo' stare il centro, in dp della sabbia: fra i comandi in alto e la frase e la freccia in basso, largo quanto la finestra. La goccia non
+   * li tocca ne' ferma ne' in volo: rimbalza li'.
+   */
   private fun boxOf(stage: Stage, radius: Float): Rect {
-    val unit = stage.unit
-    val left = stage.insets.left / unit + Margin + radius
-    val right = stage.width - stage.insets.right / unit - Margin - radius
-    val top = max(if (stage.landscape) 50f else 44f, stage.insets.top / unit) + radius
-    val bottom = (if (stage.landscape) stage.height - max(40f, stage.insets.bottom / unit) else stage.phraseY - stage.phraseSize * 2f) - radius
-    return Rect(left, top, right, bottom)
+    val free = stage.free(step); val unit = stage.unit
+    return Rect(free.left / unit + radius, free.top / unit + radius, free.right / unit - radius, free.bottom / unit - radius)
   }
 
   private fun fit(stage: Stage) {
@@ -289,13 +289,15 @@ internal class ThrowScene : StepScene {
   override fun invite(scope: StepScope): InviteGesture? {
     if (busy || touching) return null
     val stage = scope.stage
+    // Si calcola una volta per invito, non a ogni fotogramma del dito. Il dito non va sopra i tasti e la frase.
+    val free = stage.free(step).deflate(stage.px(FingerRadius))
     return InviteGesture(accompanies = false) { t ->
       val from = scope.guide.pieces.firstOrNull()?.frame?.center ?: pose(stage).pieces.first().frame.center
       val dx = if (stage.landscape) stage.px(230f) else stage.size.width * .29f
       val dy = stage.size.height * if (stage.landscape) .18f else .15f
       val to = Offset(
-        from.x + if (from.x <= stage.size.width / 2f + 1f) dx else -dx,
-        from.y + if (from.y > stage.size.height * .35f) -dy else dy,
+        (from.x + if (from.x <= stage.size.width / 2f + 1f) dx else -dx).coerceIn(min(free.left, free.right), max(free.left, free.right)),
+        (from.y + if (from.y > stage.size.height * .35f) -dy else dy).coerceIn(min(free.top, free.bottom), max(free.top, free.bottom)),
       )
       lerp(from, to, t * t)
     }
@@ -304,7 +306,9 @@ internal class ThrowScene : StepScene {
   private companion object {
     /** Il raccordo fra testa e scia, come nella pagina. */
     val Blend = 18.dp
-    const val Margin = 8f
+    const val MinRadius = 20f
+    /** Il raggio del dito dell'invito, per tenerlo nello spazio libero. */
+    const val FingerRadius = 21f
     const val Pressed = 1.08f
     const val TailGone = .02f
     const val Slop = 16f

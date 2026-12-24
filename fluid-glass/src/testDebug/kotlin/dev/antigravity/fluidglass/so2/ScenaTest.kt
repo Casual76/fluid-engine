@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -38,6 +40,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import dev.antigravity.fluidglass.JourneyApp
 import dev.antigravity.fluidglass.contract.Front
 import dev.antigravity.fluidglass.contract.RegiaStart
+import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.contract.World
 import dev.antigravity.fluidglass.contract.WorldInput
@@ -68,6 +71,7 @@ class ScenaTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private lateinit var journey: Journey
   private var size by mutableStateOf(DpSize(360.dp, 780.dp))
+  private var fontScale by mutableStateOf(1f)
   private var settings by mutableStateOf(EngineSettings())
   private val taps = ArrayList<FluidHapticEvent>()
   private val waves = LinkedHashSet<Offset>()
@@ -94,12 +98,13 @@ class ScenaTest {
 
   @Composable
   private fun App(step: Step) {
-    FluidTheme(settings, systemBars = false) {
+    val base = LocalDensity.current; val density = remember(fontScale) { Density(base.density, fontScale) }
+    CompositionLocalProvider(LocalDensity provides density) { FluidTheme(settings, systemBars = false) {
       val context = LocalContext.current
       CompositionLocalProvider(LocalFluidHaptics provides haptics) {
         Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(size)) { JourneyApp(remember { JourneyPrefs(context) }, sand, RegiaStart(step), watch = { journey = it }) }
       }
-    }
+    } }
   }
 
   // --- attrezzi
@@ -158,7 +163,8 @@ class ScenaTest {
     assertTrue("ha urtato", waves.isNotEmpty())
     assertEquals("un colpo per urto", waves.size, taps.size)
     assertTrue("e sono tutti Tap: $taps", taps.all { it == FluidHapticEvent.Tap })
-    assertTrue("le onde stanno sui bordi", waves.all { it.x < 9f || it.x > 351f || it.y < 45f || it.y > 645f })
+    val free = journey.stage.free(Step.Throw)
+    assertTrue("le onde stanno sui bordi: $waves in $free", waves.all { it.x < free.left + 1f || it.x > free.right - 1f || it.y < free.top + 1f || it.y > free.bottom - 1f })
   }
 
   @Test fun `un dito che posa piano non lancia e non accende avanti`() {
@@ -210,6 +216,32 @@ class ScenaTest {
     compose.onRoot().performTouchInput { for (i in 1..6) moveTo(Offset(100f + 30f * i, 300f + 20f * i), delayMillis = 12); up() }; frames(3)
     val thrown = head(); frames(6); assertTrue("rilanciata", busy() && (head() - thrown).getDistance() > 30f)
     settled()
+  }
+
+  /** La regola delle finestre: la goccia non tocca ne' tasti ne' numero ne' frase. Qui in volo, e da ferma dopo il lancio. */
+  private fun touching(where: String) {
+    val stage = journey.stage
+    journey.guide.pieces.forEach { p -> stage.taken(Step.Throw).forEach { t -> assertTrue("$where: la goccia ${p.frame} tocca ${t.frame}", Stage.distance(p, t) >= -.5f) } }
+  }
+
+  // Lo schermo di prova piu' grande di ogni finestra: il dito finto non arriva fuori dall'Activity.
+  @Test @Config(qualifiers = "it-w1280dp-h1280dp-mdpi") fun `lanciata e ferma non tocca niente, in nessuna finestra, neanche col testo al 200 per cento`() {
+    show()
+    for (window in listOf(DpSize(360.dp, 780.dp), DpSize(1205.dp, 753.dp), DpSize(753.dp, 1205.dp), DpSize(360.dp, 390.dp), DpSize(602.dp, 753.dp))) for (scale in listOf(1f, 2f)) {
+      ui { size = window; fontScale = scale }; rest(); settled()
+      // In su a sinistra c'e' Indietro, in su a destra il numero, in basso la frase e la freccia.
+      for ((dx, dy) in listOf(-1f to -1f, 1f to -1f, -1f to 1f, 1f to 1f, 0f to 1f)) {
+        val where = "$window, testo $scale, verso ($dx, $dy)"
+        val span = minOf(window.width.value, window.height.value) * .35f
+        flick(Offset(dx * span, dy * span), ms = 64)
+        var n = 0
+        do { frame(); if (n % 3 == 0) touching("$where, in volo"); check(n++ < 900) { "$where: non si ferma" } } while (busy())
+        frames(2); touching("$where, ferma")
+        // Portata a forza contro il bordo, e lasciata li' da ferma.
+        val at = head(); compose.onRoot().performTouchInput { down(at); moveTo(at + Offset(dx * 1000f, dy * 1000f), delayMillis = 40); advanceEventTime(300); up() }
+        settled(); touching("$where, trascinata al bordo")
+      }
+    }
   }
 
   @Test fun `tenuta ferma non lancia`() {

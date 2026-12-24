@@ -29,6 +29,12 @@ import org.robolectric.annotation.GraphicsMode
 class ContrastoTest : BancoVero() {
 
   private fun area() = piece.let { Rect(it.left.toInt().coerceAtLeast(0), it.top.toInt().coerceAtLeast(0), it.right.toInt(), it.bottom.toInt()) }
+
+  /** Solo dove sta il simbolo (largo 0,92 raggi, al centro della goccia): il bordo e il filo della pista non sono «attorno alle lettere». */
+  private fun symbolArea() = piece.let {
+    val half = journey.stage.sand.sunRadius * journey.stage.unit * .55f
+    Rect((it.center.x - half).toInt(), (it.center.y - half).toInt(), (it.center.x + half).toInt() + 1, (it.center.y + half).toInt() + 1)
+  }
   private val report = StringBuilder()
   private var lowest = 99.0
 
@@ -42,11 +48,13 @@ class ContrastoTest : BancoVero() {
     show(Step.Sun)
     for (hour in listOf(0f, 4.5f, 5.5f, 6f, 7f, 12f, 18.4f, 19.5f)) {
       val scene = journey.current.scene as SunScene
-      ui { scene.icon = true }; setHour(hour); settle(); frames(30)
+      // Fermo da un pezzo: la coda della molla sposta la goccia di meno di un punto, e il bordo lucido cambierebbe fra le due foto.
+      ui { scene.icon = true }; setHour(hour); settle(); frames(90)
       val a = shot()
       ui { scene.icon = false }; frames(8)
       val b = shot()
-      note("contrasto-sole.txt", "ora $hour", worstContrast(a, b, area()))
+      note("contrasto-sole.txt", "ora $hour", worstContrast(a, b, symbolArea()))
+      Banco.save(a, "contrasto/sole-$hour.png"); Banco.save(b, "contrasto/sole-$hour-senza.png")
       a.recycle(); b.recycle()
     }
     println(report)

@@ -31,4 +31,6 @@ class FinestreTest : BancoVero() {
   @Test fun `tema scuro`() { settings = EngineSettings(themeMode = ThemeMode.DARK); both("tema-scuro") }
   @Test @Config(sdk = [32]) fun `android 12`() = both("android-12")
   @Test @Config(sdk = [28]) fun `android 9`() = both("android-9")
+  /** Lo schermo diviso: alle 22:30 il sole passa sopra le cifre (vedi `CifreTest` e le richieste). */
+  @Test @Config(qualifiers = "it-w360dp-h390dp-mdpi") fun `mezzo telefono`() = both("mezzo-telefono", night = 22.5f)
 }

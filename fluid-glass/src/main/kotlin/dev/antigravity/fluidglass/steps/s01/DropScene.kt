@@ -51,8 +51,8 @@ import kotlinx.coroutines.launch
 internal class DropScene : StepScene {
   override val step = Step.Drop
 
-  /** Dove l'ha lasciata chi l'ha trascinata, in parti di finestra. */
-  private var moved: Offset? = null
+  /** Dove l'ha lasciata chi l'ha trascinata, in dp, e in quale finestra. In un'altra il nome e' altrove e li' potrebbe esserci una scritta: ci torna sopra. */
+  private var moved: Offset? = null; private var movedOn: Stage? = null
   /** La goccia aspetta all'inizio della parola: parte quando la si vede, non mentre Android mostra ancora la schermata d'avvio. */
   private var waiting = false
   private var gesture: InviteGesture? = null
@@ -60,7 +60,7 @@ internal class DropScene : StepScene {
   /** Sulla fine di «Glass»: dentro si leggono le due s. */
   override fun pose(stage: Stage): GuidePose = at(stage, restOf(stage))
 
-  override fun poseNow(stage: Stage): GuidePose = moved?.let { at(stage, inside(stage, Offset(it.x * stage.width, it.y * stage.height))) } ?: pose(stage)
+  override fun poseNow(stage: Stage): GuidePose = moved?.takeIf { movedOn?.size == stage.size && movedOn?.density == stage.density }?.let { at(stage, it) } ?: pose(stage)
 
   private fun at(stage: Stage, center: Offset) = GuidePose(listOf(stage.circle(center.x, center.y, radius(stage))), GuideMaterial.Letters)
 
@@ -138,7 +138,7 @@ internal class DropScene : StepScene {
           val end = inside(stage, (center + far) / stage.unit).let { stage.at(it.x, it.y) }
           // Se il bordo la ferma prima, parte piu' piano.
           val share = if (far == Offset.Zero) 1f else ((end - center).getDistance() / far.getDistance()).coerceIn(0f, 1f)
-          moved = Offset(end.x / stage.size.width, end.y / stage.size.height)
+          moved = end / stage.unit; movedOn = stage
           guide.steer(poseNow(stage), v * (.3f * share))
         }
       }
@@ -155,7 +155,7 @@ internal class DropScene : StepScene {
     }
   }
 
-  /** «Il vetro di Fluid Engine, per le app Android.», sotto il nome. */
+  /** «Il vetro di Fluid Engine, per le app Android.», sotto il nome. Dove finirebbe sulla frase sale a ridosso della goccia; se non basta, non c'e'. */
   @Composable
   private fun Line(scope: StepScope) = with(scope) {
     val s = stage; val line = stringResource(R.string.drop_line); val size = s.type(if (s.landscape) 27f else 17f)
@@ -166,8 +166,12 @@ internal class DropScene : StepScene {
         val width = if (s.landscape || s.largeText) s.width - 2 * s.margin else max(s.width * if (s.width > 480f) .37f else .58f, 1f)
         val p = m.measure(Constraints(maxWidth = s.px(width).roundToInt()))
         val y = s.sand.titleBaseline + if (s.landscape) s.height * .085f else if (s.largeText) 112f else 62f
-        layout(0, 0) { p.place(s.px(s.margin).roundToInt(), (s.px(y) - p[FirstBaseline]).roundToInt()) }
-      }.arriving(),
+        val drop = pose(s).pieces.single().frame; val left = s.px(s.margin); val close = drop.bottom + s.px(6f); val low = s.free(step).bottom
+        var top = s.px(y) - p[FirstBaseline]
+        if (left + p.width + s.px(6f) > drop.left) top = max(top, close)
+        if (top + p.height > low) top = min(top, close)
+        layout(0, 0) { if (top + p.height <= low) p.place(left.roundToInt(), top.roundToInt()) }
+      }.apart().arriving(),
       TextStyle(LineInk, size, FontWeight.SemiBold, fontFamily = MaterialTheme.typography.bodyLarge.fontFamily, letterSpacing = (-.012f).em, lineHeight = 1.36f.em),
     )
   }

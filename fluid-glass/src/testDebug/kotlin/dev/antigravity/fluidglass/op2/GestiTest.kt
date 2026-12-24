@@ -8,12 +8,17 @@ import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionTracer
 import androidx.compose.runtime.InternalComposeTracingApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.ui.fluidphysics.FluidCornerRadii
+import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
+import dev.antigravity.fluidglass.contract.Apart
+import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.steps.s01.DropScene
 import dev.antigravity.fluidglass.steps.s04.SplitScene
@@ -212,6 +217,33 @@ class GestiTest {
     p.click("Stacca una goccia"); p.rest(); assertEquals(2, broken); assertEquals(3, p.field().islands())
   }
 
+  @Test fun `in ogni finestra le gocce si staccano senza dito, e non vanno su una scritta`() = everywhere("Stacca una goccia")
+  @Test @Config(qualifiers = "en-w360dp-h780dp-port-mdpi") fun `in ogni finestra le gocce si staccano senza dito, in inglese`() = everywhere("Pull a drop away")
+
+  private fun everywhere(action: String) {
+    p.show(Step.Shade); val wrong = ArrayList<String>()
+    for (window in Prova.Windows) for (text in listOf(1f, 2f)) {
+      if (p.journey.step != Step.Shade) p.go(Step.Shade)
+      p.window(window, text); p.go(Step.Split)
+      for (n in 1..3) {
+        val islands = p.field().islands(); if (islands != n) wrong += "$window, testo $text: $islands sagome invece di $n"
+        p.touching().let { if (it.isNotEmpty()) wrong += "$window, testo $text, staccate ${n - 1}: $it" }
+        if (n < 3) { p.click(action); p.rest() }
+      }
+    }
+    assertEquals("", wrong.joinToString("\n"))
+  }
+
+  @Test fun `lasciata su una scritta o su un tasto la goccia si scosta, anche cambiando finestra`() {
+    p.show(Step.Split)
+    fun leave(at: Offset) { p.drag(p.center(1), at, 24, lift = false); p.touch { advanceEventTime(300); up() }; p.rest() }
+    leave(Offset(312f, 84f)); assertEquals("sul numero", "", p.touching()); assertTrue("resta li' vicino: ${p.center(1)}", p.center(1).x > 290f && p.center(1).y < 170f)
+    leave(Offset(56f, 80f)); assertEquals("su Indietro", "", p.touching()); assertTrue("resta li' vicino: ${p.center(1)}", p.center(1).x < 70f && p.center(1).y < 170f)
+    // Dove non c'e' niente resta dov'e', anche fra i due tasti.
+    leave(Offset(180f, 92f)); near("in mezzo", p.center(1), Offset(180f, 92f), .5f)
+    leave(Offset(300f, 180f)); p.window(DpSize(360.dp, 390.dp), 1f); assertEquals("schermo diviso", "", p.touching())
+  }
+
   @Test fun `col movimento ridotto le gocce si staccano, ma nessun'altra si muove`() {
     p.show(Step.Split, EngineSettings(reducedMotion = true)); val rest = p.guide.pieces; val from = p.center(1)
     p.drag(from, from + Offset(100f, -80f), 24) { for (i in listOf(0, 2, 3, 4)) assertEquals(rest[i], p.guide.pieces[i]) }
@@ -277,6 +309,20 @@ class GestiTest {
     p.click("Disegna una linea"); p.frames(20); p.drag(Offset(100f, 150f), Offset(200f, 150f), 10); p.rest(); near("comanda il dito", p.center(), Offset(200f, 150f), 1f)
   }
 
+  @Test fun `finito su una scritta il disegno resta, e il vetro si scosta`() {
+    p.show(Step.Draw)
+    p.drag(Offset(180f, 300f), Offset(316f, 84f), 24); p.rest(); assertEquals("sul numero", "", p.touching()); assertEquals(255, level(316f, 84f)); assertTrue("${p.center()}", p.center().x > 290f && p.center().y < 180f)
+    p.drag(Offset(100f, 400f), Offset(110f, 720f), 24); p.rest(); assertEquals("sulla frase", "", p.touching()); assertEquals("fin dove si puo'", 255, level(110f, 638f)); near("appena sopra", p.center(), Offset(110f, 600f), 8f)
+    p.window(DpSize(360.dp, 390.dp), 1f); assertEquals("schermo diviso", "", p.touching())
+  }
+
+  @Test @Config(qualifiers = "en-w360dp-h780dp-port-mdpi") fun `col testo grande e una frase di tre righe il solco si ferma sopra`() {
+    p.show(Step.Draw); p.window(DpSize(360.dp, 780.dp), 2f)
+    assertEquals(3, p.stage.words!!.phrases.getValue(Step.Draw).lines); val phrase = p.stage.taken(Step.Draw).map { it.frame }.first { it.left < 30f && it.top > 300f }
+    p.drag(Offset(100f, 250f), Offset(120f, 700f), 24); p.rest(); assertEquals("", p.touching())
+    assertEquals("scava fino a li'", 255, level(118f, phrase.top - 18f)); assertEquals("sotto la frase no", 0, level(118f, phrase.top + 14f))
+  }
+
   @Test fun `la finestra cambia e il disegno la segue`() {
     p.show(Step.Draw); p.drag(Offset(80f, 300f), Offset(280f, 300f), 14); p.rest()
     p.size = DpSize(360.dp, 560.dp); p.frames(2); p.rest()
@@ -330,6 +376,25 @@ class GestiTest {
     p.ui { gesture.onTouch!!() }; var wide = 0f; var low = Float.MAX_VALUE; repeat(30) { p.frame(); p.guide.pieces.single().frame.let { wide = maxOf(wide, it.width); low = minOf(low, it.height) } }
     assertTrue("larga $wide, alta $low, da ferma ${rest.width}", wide > rest.width + 3f && low < rest.height - 3f)
     p.rest(); assertEquals(rest.width, p.guide.pieces.single().frame.width, .1f); assertEquals(Step.Drop, p.journey.step); assertTrue(p.tatto.played.isEmpty())
+  }
+
+  @Test fun `la riga sotto il nome non tocca ne' la goccia ne' la frase, e manca solo dove non ci sta`() {
+    p.show(Step.Sun); val missing = ArrayList<String>(); val wrong = ArrayList<String>()
+    for (window in Prova.Windows) for (text in listOf(1f, 2f)) {
+      if (p.journey.step != Step.Sun) p.go(Step.Sun)
+      p.window(window, text); p.go(Step.Drop); val where = "${window.width.value.toInt()}x${window.height.value.toInt()}, testo $text"
+      val line = compose.onAllNodes(SemanticsMatcher.keyIsDefined(Apart), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull { it.layoutInfo.isPlaced && it.boundsInRoot.height > 0f }?.boundsInRoot
+      if (line == null) { missing += where; continue }
+      val box = FluidForm.Slab(line, FluidCornerRadii.all(0f), 0f)
+      for (other in p.stage.taken(Step.Drop) + p.guide.pieces) if (Stage.distance(box, other) < 0f) wrong += "$where: $line e ${other.frame}"
+      if (line.right > p.stage.size.width) wrong += "$where: $line esce"
+    }
+    assertEquals("", wrong.joinToString("\n")); assertEquals(listOf("360x390, testo 2.0"), missing)
+  }
+
+  @Test fun `trascinata, se la finestra cambia torna sul nome`() {
+    p.show(Step.Drop); p.shot().recycle(); p.rest(); val from = p.center(); p.drag(from, from + Offset(-120f, 180f), 24); p.rest()
+    p.window(DpSize(360.dp, 390.dp), 1f); near("schermo diviso", p.center(), DropScene.restOf(p.stage), .1f); assertEquals(Step.Drop, p.journey.step)
   }
 
   @Test fun `presa al volo mentre rotola si ferma sotto il dito`() {

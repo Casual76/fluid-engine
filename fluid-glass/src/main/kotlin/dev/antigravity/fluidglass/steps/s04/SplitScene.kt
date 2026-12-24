@@ -19,6 +19,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
@@ -38,6 +39,7 @@ import dev.antigravity.fluidglass.guide.RealGlass
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
@@ -52,24 +54,41 @@ internal class SplitScene : StepScene {
   /** Dove sono le gocce che qualcuno ha spostato, in parti di finestra: cosi' girando il tablet restano dalla loro parte. */
   private val moved = arrayOfNulls<Offset>(Drops.size)
   private var gesture: InviteGesture? = null
+  /** Il grappolo dell'ultima finestra chiesta: mentre si tira serve a ogni movimento. */
+  private var cluster: GuidePose? = null; private var clusterOn: Stage? = null
 
-  override fun pose(stage: Stage): GuidePose {
-    val k = stage.dropScale; val x = stage.width / 2f; val y = stage.height * if (stage.landscape) .45f else .40f
+  override fun pose(stage: Stage): GuidePose = cluster?.takeIf { clusterOn === stage } ?: clusterOf(stage).also { cluster = it; clusterOn = stage }
+
+  private fun clusterOf(stage: Stage): GuidePose {
+    // In una finestra bassa il grappolo si stringe, gocce, distanze e ponti insieme: deve restare posto per tirarne via una.
+    val tight = min(1f, stage.free(step).height / stage.px(Room * stage.dropScale))
+    val k = stage.dropScale * tight; val x = stage.width / 2f; val y = stage.height * if (stage.landscape) .45f else .40f
     // Senza il vetro vero non ci sono ponti, e fra tre gocce resterebbe un buchino di sabbia: li' stanno un po' piu' strette.
     val apart = k * if (RealGlass) 1.02f else .93f
-    return GuidePose(Drops.map { (dx, dy, r) -> stage.circle(x + dx * apart, y + dy * apart, r * k) })
+    return stage.fit(step, GuidePose(Drops.map { (dx, dy, r) -> stage.circle(x + dx * apart, y + dy * apart, r * k) }, blend = (Blend * tight).dp))
   }
 
   override fun poseNow(stage: Stage): GuidePose {
     val rest = pose(stage)
     if (moved.all { it == null }) return rest
-    return rest.copy(pieces = rest.pieces.mapIndexed { i, s -> moved[i]?.let { s.at(stage.inside(Offset(it.x * stage.size.width, it.y * stage.size.height), s.frame.size)) } ?: s })
+    return rest.copy(pieces = rest.pieces.mapIndexed { i, s -> moved[i]?.let { resting(stage, s.at(Offset(it.x * stage.size.width, it.y * stage.size.height))) } ?: s })
+  }
+
+  /** Dove si ferma una goccia lasciata li': tutta in vista, e non sopra una scritta o un tasto. */
+  private fun resting(stage: Stage, drop: FluidForm.Slab): FluidForm.Slab =
+    stage.fit(step, GuidePose(listOf(drop.at(stage.inside(drop.frame.center, drop.frame.size))))).pieces.single()
+
+  /** Dove va una goccia staccata senza dito: la prima in alto a destra, l'altra in basso a sinistra. Se li' c'e' una scritta si scosta come le altre. */
+  private fun aside(stage: Stage, piece: Int): Offset = when {
+    piece == Puller -> stage.at(stage.width * .80f, stage.height * .20f)
+    stage.landscape -> stage.at(stage.width / 2f - 270f, stage.height * .45f + 90f)
+    else -> stage.at(stage.width * .26f, stage.height * .59f)
   }
 
   /** La seconda goccia se ne va in alto a destra. Si legge dove sta mentre si disegna, non quando si compone. */
   override fun invite(scope: StepScope): InviteGesture = gesture ?: InviteGesture { u ->
     val s = scope.stage; val from = scope.guide.pieces.getOrNull(Puller)?.frame?.center ?: Offset.Zero
-    lerp(from, if (s.landscape) s.at(s.width / 2f + 260f, s.height * .45f - 70f) else s.at(s.width * .77f, s.height * .235f), u)
+    lerp(from, if (s.landscape) s.at(s.width / 2f + 260f, s.height * .45f - 70f) else s.at(s.width * .77f, max(s.height * .235f, s.free(step).top / s.unit + 40f)), u)
   }.also { gesture = it }
 
   @Composable
@@ -154,9 +173,9 @@ internal class SplitScene : StepScene {
       // Un tocco non la sposta: ha ceduto sotto il dito e torna dov'era.
       if (hand.travel > stage.px(Tap)) {
         val v = if (cancelled) Offset.Zero else hand.tracker.calculateVelocity().let { Offset(it.x, it.y) }
-        val far = v * .1f; val end = stage.inside(hand.center + far, sizeOf(hand.piece))
-        // Se il bordo la ferma prima, parte piu' piano: non esce e non rimbalza.
-        val share = if (far == Offset.Zero) 1f else ((end - hand.center).getDistance() / far.getDistance()).coerceIn(0f, 1f)
+        val far = v * .1f; val end = resting(stage, pose(stage).pieces[hand.piece].at(hand.center + far)).frame.center; val way = end - hand.center
+        // Se il bordo la ferma prima, parte piu' piano: non esce e non rimbalza. Se deve scostarsi da una scritta, parte da ferma.
+        val share = if (far == Offset.Zero) 1f else ((way.x * far.x + way.y * far.y) / far.getDistanceSquared()).coerceIn(0f, 1f)
         push = v * (.5f * share)
         leave(hand.piece, end)
       }
@@ -168,17 +187,16 @@ internal class SplitScene : StepScene {
 
     /** Il gesto senza dito: una goccia in alto a destra, e la volta dopo un'altra in basso a sinistra. */
     fun help() {
-      val s = stage
-      val (piece, to) = if (moved[Puller] == null) Puller to Offset(.80f, .20f) else Second to Offset(if (s.landscape) .5f - 270f / s.width else .26f, if (s.landscape) .45f + 90f / s.height else .59f)
-      moved[piece] = to; touched[piece] = true
-      guide.steer(poseNow(s), Offset.Zero, GuideSpring.Release, release = piece)
+      val piece = if (moved[Puller] == null) Puller else Second
+      leave(piece, aside(stage, piece)); touched[piece] = true
+      guide.steer(poseNow(stage), Offset.Zero, GuideSpring.Release, release = piece)
       scope.done()
     }
 
     fun look() {
       val pieces = guide.pieces
       if (!scope.isActive || pieces.size != Drops.size) return
-      bridges.read(pieces, if (RealGlass) stage.px(Blend) else 0f)
+      bridges.read(pieces, if (RealGlass) blend else 0f)
       for (i in Drops.indices) {
         if (!touched[i]) continue
         val alone = bridges.isAlone(i)
@@ -205,7 +223,7 @@ internal class SplitScene : StepScene {
       if (!still) for (n in hands.indices) {
         val h = hands[n].piece; if (free[h]) continue
         val near = nearest(h)
-        val stretch = (near / stage.px(Blend * 1.5f)).coerceIn(0f, 1f)
+        val stretch = (near / (blend * 1.5f)).coerceIn(0f, 1f)
         if (stretch <= 0f) continue
         val at = pieces[h].frame.center
         for (j in pieces.indices) {
@@ -230,14 +248,18 @@ internal class SplitScene : StepScene {
     /** Quanta sabbia c'e' fra la goccia [piece] e la piu' vicina. */
     private fun nearest(piece: Int): Float { var near = Float.MAX_VALUE; for (j in Drops.indices) if (j != piece) near = minOf(near, bridges.gap(piece, j)); return near }
 
-    private fun sizeOf(piece: Int): Size = stage.px(2f * Drops[piece].third * stage.dropScale).let { Size(it, it) }
+    private fun sizeOf(piece: Int): Size = pose(stage).pieces[piece].frame.size
+    /** Il raggio del ponte in questa finestra, in pixel. */
+    private val blend: Float get() = stage.px(pose(stage).blend.value)
   }
 
   internal companion object {
     /** Centro rispetto al mezzo del grappolo e raggio, in dp della sabbia: `posa` della pagina. */
     val Drops = listOf(Triple(-34f, -26f, 56f), Triple(42f, -14f, 44f), Triple(14f, 46f, 35f), Triple(-46f, 40f, 27f), Triple(54f, 40f, 30f))
-    /** Il raggio del ponte: quello di serie di [GuidePose]. */
-    const val Blend = 22f
+    /** Il raggio del ponte, in dp: quello di serie di [GuidePose]. */
+    private const val Blend = 22f
+    /** Quanto spazio in altezza vuole il grappolo, in dp: e' alto 164, e in quello che avanza una goccia deve potersi staccare. */
+    private const val Room = 230f
     /** Quanto si sporgono al massimo le altre gocce, in dp. */
     const val Lean = 9f
     /** Il contraccolpo della rottura, in dp al secondo. */

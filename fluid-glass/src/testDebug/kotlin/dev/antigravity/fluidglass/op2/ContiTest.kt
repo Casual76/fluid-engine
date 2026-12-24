@@ -2,6 +2,7 @@
 
 package dev.antigravity.fluidglass.op2
 
+import android.content.res.Configuration
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntRect
@@ -12,11 +13,13 @@ import dev.antigravity.fluidengine.ui.fluidphysics.buildRestPlan
 import dev.antigravity.fluidengine.ui.fluidphysics.physicsFieldPlan
 import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.guide.Bridges
+import dev.antigravity.fluidglass.guide.measureWords
 import dev.antigravity.fluidglass.steps.s01.DropScene
 import dev.antigravity.fluidglass.steps.s04.SplitScene
 import dev.antigravity.fluidglass.steps.s05.DrawScene
 import dev.antigravity.fluidglass.steps.s05.Fit
 import dev.antigravity.fluidglass.steps.s05.Groove
+import java.util.Locale
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,6 +28,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -41,7 +45,7 @@ class ContiTest {
   @Test fun `una goccia e' sola quando la sua sagoma e' un'isola, in ogni direzione`() {
     val mine = Bridges(); var checked = 0
     for (stage in listOf(phone, tablet)) for (piece in SplitScene.Drops.indices) for (turn in 0 until 12) {
-      val rest = SplitScene().pose(stage); val a = turn * Math.PI / 6; val d = Offset(kotlin.math.cos(a).toFloat(), kotlin.math.sin(a).toFloat()); val blend = stage.px(SplitScene.Blend)
+      val rest = SplitScene().pose(stage); val a = turn * Math.PI / 6; val d = Offset(kotlin.math.cos(a).toFloat(), kotlin.math.sin(a).toFloat()); val blend = stage.px(rest.blend.value)
       fun at(far: Float) = rest.pieces.toMutableList().also { l -> l[piece] = l[piece].let { it.copy(frame = it.frame.translate(d * stage.px(far))) } }
       var mineAt = -1; var trueAt = -1
       for (far in 0..330 step 2) {
@@ -58,20 +62,33 @@ class ContiTest {
 
   @Test fun `cinque gocce in posa sono una sagoma sola, e senza ponti si toccano lo stesso`() {
     for (stage in windows) {
-      val pieces = SplitScene().pose(stage).pieces
-      assertEquals(5, pieces.size); assertEquals("$stage", 1, engine(pieces, stage.px(SplitScene.Blend)).islands())
+      val pose = SplitScene().pose(stage); val pieces = pose.pieces
+      assertEquals(5, pieces.size); assertEquals("$stage", 1, engine(pieces, stage.px(pose.blend.value)).islands())
       // Android 12 e precedenti: niente ponte, ma le gocce si sovrappongono.
       assertEquals("$stage", 1, engine(pieces, .001f).islands())
     }
   }
 
-  @Test fun `le pose stanno sotto la barra di stato e sopra la frase`() {
-    for (stage in windows) {
-      val top = stage.insets.top.toFloat(); val phrase = stage.px(stage.phraseY - stage.phraseSize * 2f)
-      for (scene in listOf(SplitScene(), DrawScene())) scene.pose(stage).pieces.forEach { assertTrue("${scene.step}, ${stage.size}: ${it.frame}", it.frame.top >= top && it.frame.left >= 0f && it.frame.right <= stage.size.width && (stage.landscape || it.frame.bottom <= phrase)) }
+  /** Le finestre della regola, col testo normale e al 200%, con le frasi misurate nelle due lingue. */
+  private fun everywhere(): List<Stage> = listOf("it", "en").flatMap { language ->
+    val app = RuntimeEnvironment.getApplication(); val words = app.createConfigurationContext(Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(language)) }).resources
+    Prova.Windows.flatMap { w -> listOf(1f, 2f).map { text -> Stage(IntSize(w.width.value.toInt(), w.height.value.toInt()), Density(1f, text)).let { it.copy(words = measureWords(words, it)) } } }
+  }
+
+  @Test fun `nessuna posa tocca una scritta o un comando, in nessuna finestra`() {
+    val wrong = ArrayList<String>()
+    for (stage in windows + everywhere()) {
+      val where = "${stage.size}, testo ${stage.density.fontScale}"
+      for (scene in listOf(DropScene(), SplitScene(), DrawScene())) {
+        val pose = scene.pose(stage); Prova.touching(stage, scene.step, pose.pieces).let { if (it.isNotEmpty()) wrong += "${scene.step}, $where: $it" }
+        if (pose.pieces.any { it.frame.top < stage.insets.top }) wrong += "${scene.step}, $where: sotto la barra di stato"
+        // Stringendosi restano cinque gocce che si tengono per mano.
+        if (engine(pose.pieces, stage.px(pose.blend.value)).islands() != 1) wrong += "${scene.step}, $where: si e' separata"
+      }
       val start = DropScene.startOf(stage); val rest = DropScene.restOf(stage)
-      assertTrue(start.x < rest.x && start.y == rest.y)
+      if (start.x >= rest.x || start.y != rest.y) wrong += "$where: la corsa va da $start a $rest"
     }
+    assertEquals("", wrong.joinToString("\n"))
   }
 
   // --- il solco

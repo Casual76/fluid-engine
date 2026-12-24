@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -59,11 +60,12 @@ internal class DrawScene : StepScene {
 
   override fun poseNow(stage: Stage): GuidePose {
     val at = tip ?: return pose(stage); val from = drawnOn ?: stage
-    val p = if (from.sameWindow(stage)) at else Fit(from, stage)(at.x, at.y).let { Offset(stage.insideX(it.x), stage.insideY(it.y)) }
+    val p = if (from.sameWindow(stage)) at else Fit(from, stage)(at.x, at.y).within(stage.room())
     return alone(stage, p.x, p.y)
   }
 
-  private fun alone(stage: Stage, x: Float, y: Float) = GuidePose(listOf(stage.circle(x, y, Head * sizeOf(stage))), blend = Bridge.dp)
+  /** La goccia da sola. Si ferma sulla punta del disegno; se li' c'e' una scritta o un tasto, si scosta quanto basta e il solco resta dov'e'. */
+  private fun alone(stage: Stage, x: Float, y: Float) = stage.fit(step, GuidePose(listOf(stage.circle(x, y, Head * sizeOf(stage))), blend = Bridge.dp))
 
   override fun invite(scope: StepScope): InviteGesture = gesture ?: InviteGesture(accompanies = false) { u -> sample(scope.stage, u, 0).let { scope.stage.at(it.x, it.y) } }.also { gesture = it }
 
@@ -87,6 +89,8 @@ internal class DrawScene : StepScene {
 
     /** Dove deve stare la punta, in dp, e quanto le manca ancora ad arrivarci. */
     private var x = 0f; private var y = 0f; private var gapX = 0f; private var gapY = 0f
+    /** Fin dove si puo' disegnare in questa finestra. */
+    private var room = Rect.Zero
     private var drawing = false
     private var travel = 0f; private var sinceTick = 0f; private var helps = 0
     private var reach: Job? = null; private var helping: Job? = null
@@ -125,14 +129,14 @@ internal class DrawScene : StepScene {
 
     fun resize(to: Stage) {
       val from = drawnOn ?: return; if (from.sameWindow(to)) return
-      val fit = Fit(from, to); fun moved(at: Offset) = fit(at.x, at.y).let { Offset(to.insideX(it.x), to.insideY(it.y)) }
+      room = to.room(); val fit = Fit(from, to); fun moved(at: Offset) = fit(at.x, at.y).within(room)
       tip = tip?.let(::moved); moved(Offset(x, y)).let { x = it.x; y = it.y }; drawnOn = to
       groove?.let { it.resize(from, to); scope.input.trace = it.image }
     }
 
     private fun start(fromX: Float, fromY: Float) {
-      val s = stage; drawnOn = s; drawing = true
-      x = s.insideX(fromX); y = s.insideY(fromY); sinceTick = 0f
+      val s = stage; drawnOn = s; room = s.room(); drawing = true
+      Offset(fromX, fromY).within(room).let { x = it.x; y = it.y }; sinceTick = 0f
       val g = groove ?: Groove(s).also { groove = it }
       g.begin(x, y); scope.input.trace = g.image
       if (g.isCrowded) crowded.trySend(Unit)
@@ -153,7 +157,7 @@ internal class DrawScene : StepScene {
     }
 
     private fun carve(toX: Float, toY: Float) {
-      val s = stage; x = s.insideX(toX); y = s.insideY(toY)
+      Offset(toX, toY).within(room).let { x = it.x; y = it.y }
       val far = groove?.add(x, y) ?: 0f; if (far == 0f) return
       travel += far; sinceTick += far
       if (sinceTick >= TickEvery) { sinceTick = 0f; haptics.play(FluidHapticEvent.FrequentTick) }
@@ -231,12 +235,12 @@ internal class DrawScene : StepScene {
 
     fun sizeOf(stage: Stage): Float = if (stage.landscape) 56f / 48f else if (stage.dropScale > 1f) 1.2f else 1f
 
-    /** Fin dove si puo' disegnare, in dp: sotto la barra di stato e sopra la frase. */
-    fun Stage.insideX(x: Float): Float = x.coerceIn(30f, max(30f, width - 30f))
-    fun Stage.insideY(y: Float): Float {
+    /** Fin dove si puo' disegnare, in dp: sotto la barra di stato e sopra la frase, quante righe siano. */
+    private fun Stage.room(): Rect {
       val top = max(52f, insets.top / unit + 8f)
-      return y.coerceIn(top, max(top, if (landscape) height - 40f else min(height - 138f, phraseY - phraseSize * 2f - 4f)))
+      return Rect(30f, top, max(30f, width - 30f), max(top, if (landscape) height - 40f else min(height - 138f, free(Step.Draw).bottom / unit - 7f)))
     }
+    private fun Offset.within(r: Rect) = Offset(x.coerceIn(r.left, r.right), y.coerceIn(r.top, r.bottom))
 
     /** La linea dell'invito: un'onda intera che sale verso destra. La volta dopo ([turn] dispari) e' la sua immagine allo specchio. */
     fun sample(stage: Stage, u: Float, turn: Int): Offset {

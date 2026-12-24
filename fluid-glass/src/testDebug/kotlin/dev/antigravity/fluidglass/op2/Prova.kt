@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -65,6 +67,8 @@ internal class Prova(private val compose: AndroidComposeTestRule<ActivityScenari
   lateinit var journey: Journey; private set
   val tatto = Tatto()
   var size by mutableStateOf<DpSize?>(null)
+  /** Il testo di sistema; nullo: quello della prova. */
+  var fontScale by mutableStateOf<Float?>(null)
 
   private class SabbiaFinta : World {
     override suspend fun prepare(step: Step, size: IntSize) {}
@@ -75,10 +79,13 @@ internal class Prova(private val compose: AndroidComposeTestRule<ActivityScenari
   fun show(step: Step, settings: EngineSettings = EngineSettings(), real: Boolean = false) {
     compose.mainClock.autoAdvance = false
     compose.setContent {
-      FluidTheme(settings, systemBars = false, haptics = tatto) {
-        val context = LocalContext.current; val density = LocalDensity.current
-        val world = remember { if (real) SandWorld(density.density, Stage.largeText(density.fontScale), context.assets) { null } else SabbiaFinta() }
-        Box(size?.let { Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(it) } ?: Modifier.fillMaxSize()) { JourneyApp(remember { JourneyPrefs(context) }, world, RegiaStart(step), watch = { journey = it }) }
+      val base = LocalDensity.current; val text = fontScale; val density = remember(base, text) { if (text == null) base else Density(base.density, text) }
+      CompositionLocalProvider(LocalDensity provides density) {
+        FluidTheme(settings, systemBars = false, haptics = tatto) {
+          val context = LocalContext.current
+          val world = remember { if (real) SandWorld(density.density, Stage.largeText(density.fontScale), context.assets) { null } else SabbiaFinta() }
+          Box(size?.let { Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(it) } ?: Modifier.fillMaxSize()) { JourneyApp(remember { JourneyPrefs(context) }, world, RegiaStart(step), watch = { journey = it }) }
+        }
       }
     }
     rest()
@@ -101,6 +108,12 @@ internal class Prova(private val compose: AndroidComposeTestRule<ActivityScenari
     } while (!::journey.isInitialized || journey.passage != null || !journey.guide.isResting || journey.toPrepare != null)
     frames(3)
   }
+
+  /** Una finestra nuova: telefono, tablet, schermo diviso. */
+  fun window(to: DpSize, text: Float) { ui { size = to; fontScale = text }; rest() }
+
+  /** Il vetro che tocca una scritta o un comando del guscio, o che esce dallo schermo. Vuoto: va bene. */
+  fun touching(): String = touching(stage, journey.step, guide.pieces)
 
   /** Al passo [step], fino in fondo. */
   fun go(step: Step) { ui { journey.go(step, null, false) }; while (journey.step != step) { frame(); Thread.sleep(1) }; rest() }
@@ -128,6 +141,16 @@ internal class Prova(private val compose: AndroidComposeTestRule<ActivityScenari
 
   /** Il campo che l'engine disegna in questo fotogramma. */
   fun field(): Campo = Campo().also { physicsFieldPlan(guide.physics.ensurePlan(), 1f, it.plan) }
+
+  companion object {
+    /** Telefono, tablet sdraiato e in piedi, e le due finestre divise. */
+    val Windows = listOf(DpSize(360.dp, 780.dp), DpSize(1205.dp, 753.dp), DpSize(753.dp, 1205.dp), DpSize(360.dp, 390.dp), DpSize(602.dp, 753.dp))
+
+    fun touching(stage: Stage, step: Step, pieces: List<FluidForm.Slab>): String = pieces.withIndex().flatMap { (i, g) ->
+      val f = g.frame; val out = f.left < -.5f || f.top < -.5f || f.right > stage.size.width + .5f || f.bottom > stage.size.height + .5f
+      stage.taken(step).filter { Stage.distance(g, it) < 0f }.map { "pezzo $i $f e guscio ${it.frame}" } + if (out) listOf("pezzo $i $f fuori da ${stage.size}") else emptyList()
+    }.joinToString("\n")
+  }
 }
 
 /** La sagoma del vetro dell'engine, punto per punto: sul PC si disegnano solo i primi due pezzi, coi numeri si vedono tutti. */

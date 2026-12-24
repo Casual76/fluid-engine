@@ -7,6 +7,8 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.op1.Banco
@@ -105,6 +107,17 @@ class StrisceTest {
     show(Step.Drop); p.shot().recycle(); p.rest(); still("testo-200/1"); p.go(Step.Split); p.click("Pull a drop away"); p.rest(); still("testo-200/4")
     p.ui { p.journey.next() }; p.rest(); p.click("Draw a line"); p.frames(120); p.rest(); still("testo-200/5")
   }
+  /** Lo schermo diviso: i tre passi appena arrivati e a gesto fatto, una striscia per finestra. */
+  private fun divisa(name: String, window: DpSize, text: Float) {
+    p.size = window; p.fontScale = text
+    show(Step.Drop); p.shot().recycle(); p.rest(); take(); p.go(Step.Split); take(); repeat(2) { p.click("Stacca una goccia"); p.rest() }; take()
+    p.ui { p.journey.next() }; p.rest(); take(); p.click("Disegna una linea"); p.frames(120); p.rest(); take(); strip("finestre-divise/$name")
+  }
+  @Test fun mezza() = divisa("mezza", DpSize(360.dp, 390.dp), 1f)
+  @Test fun mezzaTestoGrande() = divisa("mezza-testo-200", DpSize(360.dp, 390.dp), 2f)
+  @Test @Config(qualifiers = "it-w602dp-h753dp-port-mdpi") fun dueTerzi() = divisa("due-terzi", DpSize(602.dp, 753.dp), 1f)
+  @Test @Config(qualifiers = "it-w602dp-h753dp-port-mdpi") fun dueTerziTestoGrande() = divisa("due-terzi-testo-200", DpSize(602.dp, 753.dp), 2f)
+
   @Test @Config(sdk = [32]) fun android12() { drop("android-12"); p.go(Step.Split); vecchio("android-12") }
   @Test @Config(sdk = [28]) fun android9() { show(Step.Split); vecchio("android-9") }
 

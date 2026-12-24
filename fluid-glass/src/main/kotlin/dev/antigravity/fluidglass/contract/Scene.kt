@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -75,6 +77,9 @@ class Story(place: String = "cratere", hour: Float = 17.4f) {
 /** Quanto e' grande la frase in basso a sinistra: quella del passo, o il nome del luogo in cui si e' entrati. */
 enum class PhraseSize { Step, Place }
 
+/** Una scritta o un comando che un passo mette sulla sabbia. Serve solo alle prove: vedi [StepScope.apart]. */
+val Apart = SemanticsPropertyKey<Unit>("Apart")
+
 /** Quello che un passo puo' chiedere al guscio. */
 @Stable
 interface StepScope {
@@ -114,6 +119,11 @@ interface StepScope {
 
   /** Da mettere su tutto cio' che si vede e **non e' vetro**: compare e scompare col passo, senza strati a parte. */
   fun Modifier.arriving(): Modifier
+  /**
+   * Da mettere su ogni scritta del passo che sta **sulla sabbia** (i nomi dei luoghi, la riga del passo 1), subito dopo chi la posa. Non cambia niente:
+   * dice alle prove che quel riquadro non deve toccare vetro, comandi e altre scritte, in nessuna finestra.
+   */
+  fun Modifier.apart(): Modifier = semantics { this[Apart] = Unit }
   /** Posa un riquadro su un pezzo di vetro, almeno [minimum] per lato, e lo segue. Per bersagli e nomi del lettore di schermo: il gesto no. */
   fun Modifier.onPiece(piece: Int, minimum: Dp = 48.dp): Modifier
   /**

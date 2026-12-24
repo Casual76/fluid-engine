@@ -13,11 +13,11 @@ internal class SplitScene : Segnaposto(R.string.action_split) {
 
   override fun pose(stage: Stage): GuidePose {
     val k = stage.dropScale; val x = stage.width / 2f; val y = stage.height * if (stage.landscape) .45f else .40f
-    return GuidePose(Drops.map { (dx, dy, r) -> stage.circle(x + dx * k * 1.02f, y + dy * k * 1.02f, r * k) })
+    return stage.fit(step, GuidePose(Drops.map { (dx, dy, r) -> stage.circle(x + dx * k * 1.02f, y + dy * k * 1.02f, r * k) }))
   }
 
   override fun StepScope.helped() {
-    val far = stage.circle(stage.width * .80f, stage.height * .20f, Drops[1].third * stage.dropScale)
+    val far = stage.fit(step, GuidePose(listOf(stage.circle(stage.width * .80f, stage.height * .20f, Drops[1].third * stage.dropScale)))).pieces.single()
     moveTo(pose(stage).let { it.copy(pieces = it.pieces.toMutableList().also { p -> p[1] = far }) }); done()
   }
 

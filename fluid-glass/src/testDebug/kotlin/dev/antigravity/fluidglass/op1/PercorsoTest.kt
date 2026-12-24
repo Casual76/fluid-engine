@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.ui.fluidphysics.FluidCornerRadii
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
 import dev.antigravity.fluidengine.ui.fluidphysics.physicsFieldPlan
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
@@ -57,8 +58,10 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import dev.antigravity.fluidglass.JourneyApp
 import dev.antigravity.fluidglass.R
+import dev.antigravity.fluidglass.contract.Apart
 import dev.antigravity.fluidglass.contract.Front
 import dev.antigravity.fluidglass.contract.RegiaStart
+import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.contract.World
 import dev.antigravity.fluidglass.contract.WorldInput
@@ -66,6 +69,7 @@ import dev.antigravity.fluidglass.guide.Journey
 import dev.antigravity.fluidglass.prefs.JourneyPrefs
 import dev.antigravity.fluidglass.world.SandWorld
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -236,7 +240,10 @@ class PercorsoTest {
     }
   }
 
-  @Test @Config(sdk = [28, 32]) fun `la targa sa di essere all'ombra anche prima di Android 13`() {
+  @Test fun `la targa sa di essere all'ombra anche col contrasto alto`() { settings = EngineSettings(highContrast = true); shade() }
+  @Test @Config(sdk = [28, 32]) fun `la targa sa di essere all'ombra anche prima di Android 13`() = shade()
+
+  private fun shade() {
     show(Step.Shade)
     fun reads(text: Int) = compose.onAllNodes(hasText(compose.activity.getString(text))).fetchSemanticsNodes().isNotEmpty()
     assertFalse(journey.guide.isOnDark); assertTrue(reads(R.string.shade_sun)); assertFalse(journey.current.isDone)
@@ -344,6 +351,52 @@ class PercorsoTest {
       }
     }
     assertEquals("", wrong.joinToString("\n"))
+  }
+
+  @Test fun `niente si sovrappone, in nessuna finestra`() = apart()
+  @Test @Config(qualifiers = "en-w360dp-h780dp-port-mdpi") fun `niente si sovrappone, in inglese`() = apart()
+
+  /**
+   * La regola delle finestre: nessuna scritta e nessun comando tocca un altro, una goccia o un luogo. Sul vetro ci sta solo chi ci sta tutto dentro. Si
+   * guarda ogni passo appena arrivato e a gesto fatto. Vale per i passi veri: le scritte sulla sabbia si riconoscono dal testo, o da `Modifier.apart()`.
+   */
+  private fun apart() {
+    show(Step.Drop); val wrong = ArrayList<String>()
+    for (window in listOf(DpSize(360.dp, 780.dp), DpSize(1205.dp, 753.dp), DpSize(753.dp, 1205.dp), DpSize(360.dp, 390.dp), DpSize(602.dp, 753.dp))) for (scale in listOf(1f, 2f)) {
+      ui { size = window; fontScale = scale }; rest()
+      for (step in Step.entries) {
+        // Se il passo non e' ancora pronto si parte dopo: prima si aspetta di partire, poi di arrivare.
+        if (journey.step != step) { ui { journey.go(step, null, false) }; while (journey.step != step) frame(); rest() }
+        touching("$step, $window, testo $scale", wrong)
+        val action = when (step) { Step.Sun -> R.string.action_sun; Step.Shade -> R.string.action_shade; Step.Split -> R.string.action_split; Step.Draw -> R.string.action_draw; Step.Throw -> R.string.action_throw; else -> null }
+        if (action != null) click(compose.activity.getString(action)) else if (step == Step.Collect) ui { journey.next() } else continue
+        rest(); touching("$step a gesto fatto, $window, testo $scale", wrong)
+      }
+    }
+    assertEquals("", wrong.distinct().joinToString("\n"))
+  }
+
+  private fun touching(where: String, wrong: MutableList<String>) {
+    val stage = journey.stage; val step = journey.step
+    // Solo il passo di adesso: quello dopo e' gia' composto, ma non si vede. Le righe della frase no: la frase e' del guscio.
+    fun SemanticsNode.inside(): List<SemanticsNode> = listOf(this) + if (config.contains(SemanticsProperties.Heading)) emptyList() else children.flatMap { it.inside() }
+    val all = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle), useUnmergedTree = true).fetchSemanticsNodes().single().inside().filter { it.layoutInfo.isPlaced && it.boundsInRoot.width > 0f && it.boundsInRoot.height > 0f }
+    fun flat(r: Rect) = FluidForm.Slab(r, FluidCornerRadii.all(0f), 0f)
+    val shell = stage.taken(step)
+    // Quello che `Stage` dice della frase e' quello che c'e' davvero.
+    all.firstOrNull { it.config.contains(SemanticsProperties.Heading) && it.config.contains(SemanticsProperties.ContentDescription) }?.boundsInRoot?.takeIf { step != Step.Engine }?.let { r ->
+      val lines = (r.height / stage.px(stage.phraseSize)).roundToInt(); val said = stage.words!!.phrases.getValue(step)
+      if (lines > said.lines) wrong += "$where: la frase prende $lines righe, e per `Stage` ${said.lines}"
+    }
+    val glass = journey.guide.pieces.filter { it.frame.width < stage.size.width }
+    val words = all.filter { it.config.contains(Apart) || it.config.contains(SemanticsProperties.Text) }.map { (it.config.getOrNull(SemanticsProperties.Text)?.joinToString() ?: "scritta") to it.boundsInRoot.deflate(2f) }
+    for (i in shell.indices) for (j in 0 until i) if (Stage.distance(shell[i], shell[j]) < 0f) wrong += "$where: guscio ${shell[i].frame} e ${shell[j].frame}"
+    glass.forEachIndexed { i, g -> shell.forEach { if (Stage.distance(g, it) < 0f) wrong += "$where: pezzo $i ${g.frame} e guscio ${it.frame}" } }
+    words.forEachIndexed { i, (text, r) ->
+      shell.forEach { if (Stage.distance(flat(r), it) < 0f) wrong += "$where: «$text» $r e guscio ${it.frame}" }
+      glass.forEach { g -> if (Stage.distance(flat(r), g) < 0f && !(g.frame.contains(r.topLeft) && g.frame.contains(r.bottomRight))) wrong += "$where: «$text» $r e vetro ${g.frame}" }
+      for (j in 0 until i) if (r.overlaps(words[j].second)) wrong += "$where: «$text» $r e «${words[j].first}» ${words[j].second}"
+    }
   }
 
   @Test fun `toccare la goccia manda avanti da quel punto, e un tocco durante il passaggio non fa niente`() {

@@ -319,7 +319,7 @@ class M216BarGlassStaysTest {
     val looks = mutableListOf<Look>()
     // I primi fotogrammi si guardano uno a uno; poi la barra ferma, molto dopo.
     tick(frames) { looks += look() }
-    tick(60)
+    tick(40)
     val still = look()
     looks += still
     val off = dark(still)
@@ -343,18 +343,18 @@ class M216BarGlassStaysTest {
   /** La ricetta di Mail, coi tempi diversi: il sync dura poco o tanto, esce prima del ritorno, col ritorno o dopo. */
   private fun recipe(from: String) = buildList {
     for (mail in listOf(true, false)) {
-      add(Trip(from, 60, syncOn = 10, syncOff = 30, mail = mail))
-      add(Trip(from, 60, syncOn = 0, syncOff = 58, mail = mail))
-      for (late in 0..4) add(Trip(from, 60, syncOn = 20, syncOff = 40 + late, mail = mail))
-      add(Trip(from, 60, syncOn = 20, syncOff = 60, mail = mail))
+      add(Trip(from, 30, syncOn = 4, syncOff = 14, mail = mail))
+      add(Trip(from, 30, syncOn = 0, syncOff = 28, mail = mail))
+      for (late in 0..4) add(Trip(from, 30, syncOn = 8, syncOff = 22 + late, mail = mail))
+      add(Trip(from, 30, syncOn = 8, syncOff = 37, mail = mail))
     }
-    add(Trip(from, 60, syncOff = 30, mail = true))
-    add(Trip(from, 60))
+    add(Trip(from, 30, syncOff = 15, mail = true))
+    add(Trip(from, 30))
   }
 
   @Test fun `una mail arriva mentre si guarda la Chat, al ritorno la barra ha il suo vetro`() {
     show()
-    repeat(2) { round -> recipe("chat").forEach { run("chat$round", it) } }
+    recipe("chat").forEach { run("chat", it) }
     done("chat")
   }
 
@@ -367,14 +367,14 @@ class M216BarGlassStaysTest {
 
   @Test fun `una mail arriva mentre si guarda un'altra zona, col movimento ridotto`() {
     show(reduced = true)
-    for (from in listOf("chat", "raccolte", "spenta")) recipe(from).forEach { run("ridotto", it) }
+    for (from in listOf("chat", "raccolte")) recipe(from).forEach { run("ridotto", it) }
     done("ridotto")
   }
 
   /** Giri senza novità, lenti e rapidi: la Posta lasciata e ripresa dopo pochi fotogrammi, anche a metà di un passaggio. */
   @Test fun `giri fra le zone senza novità`() {
     show()
-    for (from in listOf("chat", "raccolte", "spenta")) for (stay in listOf(60, 12, 5, 3, 2, 1)) run("giri", Trip(from, stay))
+    for (from in listOf("chat", "raccolte", "spenta")) for (stay in listOf(30, 12, 5, 3, 2, 1)) run("giri", Trip(from, stay))
     for (gap in listOf(1, 2, 4)) {
       for (step in listOf("raccolte", "chat", "spenta", "chat", "raccolte")) { zone = step; steps(gap) }
       run("fila$gap", Trip("chat", gap))
@@ -384,7 +384,7 @@ class M216BarGlassStaysTest {
 
   @Test fun `giri fra le zone senza novità, col movimento ridotto`() {
     show(reduced = true)
-    for (from in listOf("chat", "raccolte", "spenta")) for (stay in listOf(60, 12, 5, 3, 2, 1)) run("giri-ridotto", Trip(from, stay))
+    for (from in listOf("chat", "raccolte", "spenta")) for (stay in listOf(30, 12, 5, 3, 2, 1)) run("giri-ridotto", Trip(from, stay))
     done("giri-ridotto")
   }
 

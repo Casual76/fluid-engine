@@ -194,6 +194,7 @@ consegna con nove passi segnaposto: il percorso si fa già tutto, avanti e indie
 | `steer(…, release)` | con due dita se ne lascia una sola: l'altra goccia resta in mano (OP2) |
 | `InviteGesture.onTouch` | la goccia che trema quando il dito dell'invito si posa. Lo chiama `Invite` (SO2), il colpo lo dà la scena con `guide.bump`: nella pagina solo il passo 1, 260 dp al secondo, più larga e più bassa |
 | `press`, `bump`, `lead`, `hold(pose)`, `pieceAt` | il vetro che cede, gli urti del lancio, il luogo scelto che diventa il primo pezzo, il passo 8 sotto il dito, chi c'è sotto il dito |
+| `Stage.taken`, `free`, `fit`, `Modifier.apart` | finestre divise e testo grande: lo spazio si misura in un posto solo |
 | `poseNow`, `startHour`, `arrive` | chi ci ripensa a metà passaggio continua da dov'era; la sabbia nuova ha l'ora giusta dal primo fotogramma |
 | `isActive`, `presence`, `arriving()` | il passo dopo è già composto mentre si guarda quello di prima |
 | `phrase`, `lightInk`, `onNext` | il nome del luogo, «Ecco il tuo comando», «avanti» che nel passo 8 prima raccoglie |
@@ -202,6 +203,12 @@ consegna con nove passi segnaposto: il percorso si fa già tutto, avanti e indie
 **Le regole del contratto.**
 - Una scena **non crea** superfici di vetro sue. Fanno eccezione il comando (`K/control/`) e il contenitore dei pannelli della fine.
 - `pose` è una funzione pura: stessa finestra, stessa posa. È quella che le prove confrontano.
+- **Niente si sovrappone, in nessuna finestra:** nessuna scritta e nessun comando tocca un altro, una goccia o un luogo; sul vetro sta solo chi ci sta
+  tutto dentro. `Stage` lo sa già, con la frase misurata nella lingua e nella grandezza vere: `taken(step)` è quello che mette il guscio, `free(step)` lo
+  spazio fra i comandi in alto e la frase, `sunny` e `shady` le due zone del passo 3. `stage.fit(step, posa)` lascia la posa com'è se ci sta, se no la
+  sposta e la stringe quanto basta. Pista, cifre, duna e titolo si stringono da soli in `SandLayout`. Se non basta cede la frase, che si accorcia.
+  Ogni scritta sulla sabbia porta `Modifier.apart()`. La prova è «niente si sovrappone» in `PercorsoTest`: gira sui passi veri, cinque finestre, testo
+  normale e al 200%, nelle due lingue. Nelle finestre disegnate non cambia un numero.
 - Quando un passaggio comincia il guscio porta il vetro alla posa del passo che arriva. Una scena può accompagnarlo, non sostituirlo.
 - Chi non è il passo di adesso non muove il vetro: le sue chiamate non fanno niente. Gli effetti partono quando `isActive` diventa vero.
 - `done()` si può chiamare più volte e non torna indietro.
@@ -220,7 +227,8 @@ consegna con nove passi segnaposto: il percorso si fa già tutto, avanti e indie
   trasparenza vera (`Modifier.fading`): per circa un terzo di secondo i vetri sono due.
 - **Prima di Android 13** l'engine non ha la lente e non legge lo sfondo, e sotto Android 12 al posto del vetro mette una tinta quasi piena. La goccia
   limpida la disegna quindi il guscio (velo leggero e un filo, senza ponti), e da che parte sta la targa del passo 3 lo dice la duna:
-  `guide.isOnDark` e `LocalContentColor` in `OnGlass` valgono lo stesso. Chi mette un vetro suo (il comando, la fine) guardi com'è su Android 9 e 12.
+  `guide.isOnDark` e `LocalContentColor` in `OnGlass` valgono lo stesso. Con «Riduci trasparenza» e col contrasto alto l'engine fa il vetro quasi pieno
+  su ogni Android, e vale la stessa cosa. Chi mette un vetro suo (il comando, la fine) guardi com'è su Android 9 e 12 e con queste due impostazioni.
 - Il tasto Indietro in alto e il gesto di Android fanno la stessa strada. Una scena con qualcosa di aperto (il luogo del passo 7) mette un
   `FluidBackHandler` nel suo `Content`, e viene prima del guscio.
 

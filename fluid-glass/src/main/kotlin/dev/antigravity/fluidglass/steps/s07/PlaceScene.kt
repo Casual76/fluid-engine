@@ -51,7 +51,7 @@ internal class PlaceScene : StepScene {
     val w = stage.width; val h = stage.height; val m = stage.margin
     val drops = if (stage.landscape) (-1..1).map { stage.circle(w / 2f + it * w * .292f, h * .42f, h * .205f) }
     else min(92f * w / 360f, h * .125f).let { r -> listOf(stage.circle(m + r, h * .252f, r), stage.circle(w - m - r, h * .474f, r), stage.circle(m + r * .94f, h * .690f, r * .94f)) }
-    return GuidePose(drops, GuideMaterial.Place, blend = 0.dp)
+    return stage.fit(step, GuidePose(drops, GuideMaterial.Place, blend = 0.dp))
   }
 
   override fun poseNow(stage: Stage) = if (chosen >= 0) open(stage) else pose(stage)
@@ -75,7 +75,7 @@ internal class PlaceScene : StepScene {
             val x = if (s.landscape) f.center.x - p.width / 2f else if (i == 1) f.left - s.px(16f) - p.width else f.right + s.px(16f)
             p.place(x.roundToInt(), (if (s.landscape) f.bottom + s.px(16f) else f.center.y - p.height / 2f).roundToInt())
           }
-        }.clearAndSetSemantics {}.arriving(), TextStyle(Color.White, s.type(if (s.landscape) 40f else 34f), fontFamily = Gabarito))
+        }.apart().clearAndSetSemantics {}.arriving(), TextStyle(Color.White, s.type(if (s.landscape) 40f else 34f), fontFamily = Gabarito))
       }
     }
   }

@@ -12,10 +12,10 @@ import dev.antigravity.fluidglass.steps.Segnaposto
 /** Passo 6, «Lancia la goccia». SEGNAPOSTO di OP1, lo riscrive SO2. Manca: la fisica del lancio, gli urti, la scia, il tatto. */
 internal class ThrowScene : Segnaposto(R.string.action_throw) {
   override val step = Step.Throw
-  override fun pose(stage: Stage) = GuidePose(
+  override fun pose(stage: Stage) = stage.fit(step, GuidePose(
     listOf(stage.circle(stage.width / 2f, stage.height * if (stage.landscape) .56f else .55f, (if (stage.landscape) 64f else 54f) * if (!stage.landscape && stage.dropScale > 1f) 1.2f else 1f)),
     blend = 20.dp,
-  )
+  ))
   override fun StepScope.dragged(distance: Float, speed: Float?): Boolean {
     if (speed == null || speed <= stage.px(260f)) return false
     input.ripple(guide.pieces.first().frame.center); return true

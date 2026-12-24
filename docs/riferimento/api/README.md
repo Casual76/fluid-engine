@@ -52,7 +52,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-editor](editor.md) | 15 | 213 |
 | [engine-editor-select](editor-select.md) | 3 | 12 |
 | [engine-notify](notify.md) | 9 | 69 |
-| [engine-account](account.md) | 37 | 1198 |
+| [engine-account](account.md) | 37 | 1203 |
 | [engine-account-host](account-host.md) | 25 | 318 |
 | [engine-account-ui](account-ui.md) | 3 | 27 |
 | [engine-account-sync](account-sync.md) | 4 | 81 |

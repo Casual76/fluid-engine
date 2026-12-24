@@ -7,6 +7,13 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 <!-- nuove versioni qui sopra -->
 
 ## 4.0.0 - in lavorazione
+- R39.4 · Account chiuso (`engine-account`, `engine-account-ui`, `engine-account-host`, `engine-account-testing`) — **Quando Pampa Store tiene chiuso l'Account Pampa, le altre app non invitano più a entrare.** Prima «Accedi con Pampa Store» restava e portava a un avviso «arriva presto».
+  - **Contratto (solo un'aggiunta):** la risposta di `state` a chi non è entrato può portare `accountOpen`, un booleano. Solo `false` chiude; se manca, come con lo Store 1.9.1, tutto resta come prima. Chi è dentro riceve la risposta di prima. `AccountState` non cambia.
+  - **App, API nuova:** `PampaAccount.accountVisible(context): StateFlow<Boolean>` dice se ha senso mostrare l'account. È falso solo con l'account chiuso e nessuno dentro, e al primo avvio in assoluto finché lo Store non risponde. È giusto dal primo fotogramma e cambia senza riavviare l'app. C'è anche `PampaAccountClient.accountVisible`, per le prove.
+  - **Da soli:** `PampaAccountRow` sparisce e torna; `rememberPampaAccountMenuAction` diventa la voce neutra «Pampa Store», che apre lo Store com'è. L'avatar resta la sagoma grigia.
+  - **Da fare nelle app:** mettere titolo, riquadro e tasto dell'account sotto `if (showAccount)`. Senza, resta un titolo sopra il vuoto. Esempi nella scheda `moduli/account.md`.
+  - **Store:** `AccountProtocolHandler(…, accountOpen = { … })` e l'avviso `state` quando il valore cambia (scheda `moduli/account-host.md`). Il costruttore della R39.3 resta per i binari già compilati.
+  - Non è una difesa: dice solo che cosa mostrare. Prove: `R394AccountVisibleTest`, `R394AccountOpenContractTest`, `R394AccountOpenFintoTest`, `R394AccountClosedUiTest`. **Nessuna rottura per le app.**
 - R39.4 · M-215 (`engine-ui`) — **Una pagina coperta perde il fuoco e la tastiera: le lettere non finiscono più in un campo nascosto.** Segnalato da Pampa Mail: si scriveva una risposta, un banner apriva una pagina sopra, la tastiera restava su a coprirne metà e le lettere entravano nella risposta sotto. **Comportamento nuovo, da sapere:**
   - Quando una pagina viene coperta (push, sostituzione, passo fra schede) il suo campo perde il fuoco e la tastiera scende con la transizione. Se la pagina nuova chiede il fuoco appena composta, la tastiera resta su.
   - Finché è coperta niente lì dentro prende il fuoco, né col Tab né con una `requestFocus` in ritardo. Lo stesso vale per le schede nascoste di `FluidTabPages`.

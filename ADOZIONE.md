@@ -556,6 +556,10 @@ un modulo di prova**.
 
 - **Account**: lo Store è il motore dell'Account Pampa con `engine-account-host` (scheda `moduli/account-host.md`); le
   altre app usano `engine-account`, che chiede a lui (scheda `moduli/account.md`).
+- **Account chiuso o aperto (R39.4)**: lo Store passa `accountOpen = { … }` ad `AccountProtocolHandler` e manda l'avviso
+  `state` quando cambia. Nelle altre app la riga sparisce da sola; titolo, riquadro e tasto dell'account vanno sotto
+  `if (showAccount)`, con `val showAccount by PampaAccount.accountVisible(context).collectAsState()` (scheda
+  `moduli/account.md`, «L'account chiuso o aperto»).
 - **Persone e Chat**: `engine-people` (scheda `moduli/persone.md`), con l'interfaccia di `engine-account-ui`.
 - **Il campanello FCM**: `engine-push-fcm` (scheda `moduli/push-fcm.md`); da R36 lo Store può anche avvisare un'app
   quando il relay scrive in una sua raccolta `sync.data` (FW-11, scheda `moduli/account.md`).

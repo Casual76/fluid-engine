@@ -33,6 +33,7 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
 import dev.antigravity.fluidengine.ui.fluidphysics.physicsFieldPlan
+import dev.antigravity.fluidengine.ui.glass.field.GlassFieldGeometry
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEngine
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
@@ -49,7 +50,6 @@ import dev.antigravity.fluidglass.guide.Journey
 import dev.antigravity.fluidglass.op1.Banco
 import dev.antigravity.fluidglass.prefs.JourneyPrefs
 import dev.antigravity.fluidglass.world.SandWorld
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CompletableDeferred
@@ -154,22 +154,12 @@ internal class Prova(private val compose: AndroidComposeTestRule<ActivityScenari
   }
 }
 
-/** La sagoma del vetro dell'engine, punto per punto: sul PC si disegnano solo i primi due pezzi, coi numeri si vedono tutti. */
+/**
+ * La sagoma del vetro dell'engine, punto per punto: sul PC si disegnano solo i primi due pezzi, coi numeri si vedono tutti. La legge e' la sua, non una
+ * copia: con un raggio per coppia vale solo se il compilatore accetta il suo programma, quindi queste prove accettano i verdetti degli shader.
+ */
 internal class Campo(val plan: GlassFieldPlan = GlassFieldPlan()) {
-  fun at(x: Float, y: Float): Float {
-    var d = slab(0, x, y)
-    for (i in 1 until plan.count) {
-      val a = slab(i, x, y); val k = max(plan.blend[i], 1e-4f); val h = (.5f + .5f * (a - d) / k).coerceIn(0f, 1f)
-      d = a + (d - a) * h - k * h * (1f - h)
-    }
-    return d
-  }
-
-  private fun slab(i: Int, x: Float, y: Float): Float {
-    val o = i * 4; val r = plan.radii[o]
-    val qx = kotlin.math.abs(x - plan.rects[o]) - plan.rects[o + 2] + r; val qy = kotlin.math.abs(y - plan.rects[o + 1]) - plan.rects[o + 3] + r
-    return hypot(max(qx, 0f), max(qy, 0f)) + min(max(qx, qy), 0f) - r
-  }
+  fun at(x: Float, y: Float): Float = GlassFieldGeometry.distance(plan, x, y)
 
   /**
    * Quante sagome separate si vedono, contate allagando una griglia fitta un pixel e mezzo. [of] dice in quale sta ogni pezzo.

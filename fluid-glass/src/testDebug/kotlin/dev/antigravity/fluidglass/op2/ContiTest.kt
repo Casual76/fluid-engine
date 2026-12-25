@@ -11,6 +11,7 @@ import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
 import dev.antigravity.fluidengine.ui.fluidphysics.PhysicsRenderPlan
 import dev.antigravity.fluidengine.ui.fluidphysics.buildRestPlan
 import dev.antigravity.fluidengine.ui.fluidphysics.physicsFieldPlan
+import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.guide.Bridges
 import dev.antigravity.fluidglass.guide.measureWords
@@ -21,10 +22,12 @@ import dev.antigravity.fluidglass.steps.s05.Fit
 import dev.antigravity.fluidglass.steps.s05.Groove
 import java.util.Locale
 import kotlin.math.abs
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -39,6 +42,10 @@ import org.robolectric.annotation.GraphicsMode
 class ContiTest {
   private val phone = Stage(IntSize(1080, 2340), Density(3f), IntRect(0, 90, 0, 60)); private val tablet = Stage(IntSize(2560, 1600), Density(2.125f)); private val upright = Stage(IntSize(1600, 2560), Density(2.125f))
   private val windows = listOf(phone, tablet, upright, Stage(IntSize(1080, 1170), Density(3f)), Stage(IntSize(1080, 2340), Density(3f, 2f)))
+
+  /** Un raggio per coppia l'engine lo usa solo se il compilatore ha accettato il suo programma. */
+  @Before fun start() { FluidGlassDiagnostics.resetForTesting(); FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true) }
+  @After fun stop() = FluidGlassDiagnostics.resetForTesting()
 
   private fun engine(pieces: List<FluidForm.Slab>, blend: Float) = Campo().also { c -> PhysicsRenderPlan().also { buildRestPlan(it, FluidForm.Group(pieces, blend, restFused = true)); physicsFieldPlan(it, 1f, c.plan) } }
 

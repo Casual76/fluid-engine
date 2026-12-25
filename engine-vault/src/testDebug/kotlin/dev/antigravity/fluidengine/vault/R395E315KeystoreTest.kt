@@ -197,7 +197,10 @@ class R395E315KeystoreTest {
   /** La chiave c'è ancora col suo nome, ma non vale più: quello che chiudeva è perso, e senza una nuova non si salva più niente. */
   @Test fun `una chiave persa di sicuro ma ancora lì si rifà quando si chiude qualcosa`() {
     val before = key().seal("prima".toByteArray())
-    StumblingKeyStore.onGetKey = { if (StumblingKeyStore.created == 1) throw UnrecoverableKeyException("Key permanently invalidated") }
+    // Solo finché c'è: una volta tolta il Keystore risponde «non c'è».
+    StumblingKeyStore.onGetKey = {
+      if (StumblingKeyStore.created == 1 && StumblingKeyStore.keys.isNotEmpty()) throw UnrecoverableKeyException("Key permanently invalidated")
+    }
     assertTrue("aprire non rifà niente", failure { key().open(before) } is VaultException.Invalidated)
     assertEquals(1, StumblingKeyStore.created)
     val after = key().seal("dopo".toByteArray())

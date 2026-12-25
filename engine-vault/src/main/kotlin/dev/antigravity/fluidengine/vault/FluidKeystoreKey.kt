@@ -42,16 +42,49 @@ class FluidKeystoreKey(
   /**
    * Cifra [plain]: nonce(12) ‖ testo cifrato ‖ tag(16). Crea la chiave se manca.
    *
+   * R39.5 · E-315 · Se la chiave c'è ancora ma è **persa di sicuro** la toglie e ne fa una nuova: quello che chiudeva non si
+   * apre più comunque, e prima chi reinseriva un segreto si sentiva dire di no ogni volta. Una chiave con un'autenticazione
+   * ([VaultKeySpec.auth]) no: esce [VaultException.Invalidated], e decide l'app con [delete].
+   *
    * @param associated i dati associati (AES-GCM): non cifrati ma legati al risultato, da ripassare uguali a [open].
    * @throws VaultException.UserLocked prima del primo sblocco dopo l'accensione: nessuna chiave creata (R38 · K-08).
    * @throws VaultException se il Keystore non può (vedi [VaultKeystore.aesEncrypt]). Se adesso non sa dire se la chiave
-   *   c'è, [VaultException.Unavailable]: nessuna chiave nuova al posto di quella (R39.5 · E-315).
+   *   c'è, o se c'era e un attimo dopo no, [VaultException.Unavailable]: nessuna chiave nuova al posto di quella (R39.5 · E-315).
    */
   fun seal(plain: ByteArray, associated: ByteArray = ByteArray(0)): ByteArray {
     requireUserUnlocked()
     synchronized(this) {
       if (!keystore.contains(alias)) keystore.createSecretKey(alias, spec)
     }
+    return try {
+      sealNow(plain, associated)
+    } catch (lost: VaultException.Invalidated) {
+      if (spec.auth != VaultKeyAuth.None) throw lost
+      synchronized(this) { sealAgain(plain, associated) }
+    }
+  }
+
+  private fun sealAgain(plain: ByteArray, associated: ByteArray): ByteArray {
+    requireStillThere()
+    try {
+      return sealNow(plain, associated) // un altro filo può averla già rifatta
+    } catch (_: VaultException.Invalidated) {
+      requireStillThere()
+    }
+    keystore.delete(alias)
+    keystore.createSecretKey(alias, spec)
+    return sealNow(plain, associated)
+  }
+
+  /**
+   * Si rifà solo una chiave che è lì e non vale più. Una che un attimo fa c'era e adesso «manca» è una contraddizione, non una
+   * perdita: fino ad Android 11 il servizio delle chiavi risponde così anche per un errore del suo disco.
+   */
+  private fun requireStillThere() {
+    if (!keystore.contains(alias)) throw VaultException.Unavailable(VaultUnavailability.KeystoreError)
+  }
+
+  private fun sealNow(plain: ByteArray, associated: ByteArray): ByteArray {
     val op = keystore.aesEncrypt(alias)
     op.associate(associated)
     val body = op.finish(plain)

@@ -10,6 +10,7 @@ import dev.antigravity.fluidengine.vault.VaultException
 import dev.antigravity.fluidengine.vault.VaultKeyAuth
 import dev.antigravity.fluidengine.vault.VaultKeySpec
 import dev.antigravity.fluidengine.vault.VaultKeystore
+import dev.antigravity.fluidengine.vault.VaultUnavailability
 import java.io.IOException
 import java.security.UnrecoverableKeyException
 import java.util.EnumMap
@@ -95,7 +96,7 @@ open class KeystoreCustodyVault(
   /**
    * R39.5 · IA-1 · Se la chiave c'è ancora ma è **persa di sicuro** (`Invalidated`), si toglie e se ne fa una nuova: quello che
    * chiudeva non si apre più comunque, e senza una chiave nuova dalla sessione persa non si potrebbe rientrare. Un Keystore che
-   * adesso non risponde invece è [IOException], e la chiave resta.
+   * adesso non risponde, o che un attimo fa la trovava e adesso no, invece è [IOException], e la chiave resta.
    */
   override fun seal(keyClass: KeyClass, plaintext: ByteArray, aad: ByteArray): ByteArray = guarded(keyClass) {
     synchronized(this) { if (!keystore.contains(alias(keyClass))) create(keyClass) }
@@ -103,16 +104,23 @@ open class KeystoreCustodyVault(
       sealNow(keyClass, plaintext, aad)
     } catch (_: VaultException.Invalidated) {
       synchronized(this) {
+        requireStillThere(keyClass)
         try {
           // Un altro filo può averla già rifatta.
           sealNow(keyClass, plaintext, aad)
         } catch (_: VaultException.Invalidated) {
+          requireStillThere(keyClass)
           keystore.delete(alias(keyClass))
           create(keyClass)
           sealNow(keyClass, plaintext, aad)
         }
       }
     }
+  }
+
+  /** Fino ad Android 11 il servizio delle chiavi dice «non trovata» anche per un errore del suo disco: non è una chiave persa. */
+  private fun requireStillThere(keyClass: KeyClass) {
+    if (!keystore.contains(alias(keyClass))) throw VaultException.Unavailable(VaultUnavailability.KeystoreError)
   }
 
   private fun create(keyClass: KeyClass) {

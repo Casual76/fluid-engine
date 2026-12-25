@@ -167,7 +167,9 @@ chiave che non c'è più, e chi ci crede butta dati buoni. Le regole, lette nei 
 
 - **«Non c'è» si chiede due volte.** `KeyStore.containsAlias` risponde «no» per qualunque errore, quindi un «no» si controlla
   con `getKey`. Fino ad Android 11 anche `getKey` può sbagliare: si richiede dopo 50 ms con un Keystore appena aperto.
-- **Nessuna chiave nuova nel dubbio**: `seal` dà `Unavailable` invece di farne una sopra quella buona.
+- **Nessuna chiave nuova nel dubbio**: `seal` dà `Unavailable` invece di farne una sopra quella buona, anche se la chiave un attimo
+  prima c'era e adesso sembra mancare. Se invece è lì e persa di sicuro, `seal` la toglie e ne fa una nuova, così un segreto si può
+  reinserire. Non lo fa con una chiave che chiede l'impronta o il codice: esce `Invalidated`, e decide l'app con `delete()`.
 - **«Persa» si chiede due volte**, la seconda con un Keystore appena aperto: chi riceve quella parola butta. Comprende
   «Invalid key blob», la chiave che il chip non riconosce più dopo un aggiornamento del sistema: il codice pubblico di Android 13
   non la distingue da un errore qualunque, quindi si guarda il testo di `android.security.KeyStoreException`.

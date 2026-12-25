@@ -19,7 +19,6 @@ import dev.antigravity.fluidglass.engine.FineData
 import dev.antigravity.fluidglass.engine.FineGeometry
 import dev.antigravity.fluidglass.engine.FrameSample
 import dev.antigravity.fluidglass.op1.DispositivoDiProva
-import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

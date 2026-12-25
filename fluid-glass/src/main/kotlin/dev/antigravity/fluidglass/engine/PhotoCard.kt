@@ -51,7 +51,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import dev.antigravity.fluidengine.ui.fluid.FluidGlass
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassNested
@@ -63,16 +62,13 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidGlass
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidglass.R
-import dev.antigravity.fluidglass.contract.GuideMaterial
-import dev.antigravity.fluidglass.contract.GuidePose
-import dev.antigravity.fluidglass.contract.Stage
-import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.contract.StepScope
 import dev.antigravity.fluidglass.control.HourControl
 import dev.antigravity.fluidglass.control.clockText
 import dev.antigravity.fluidglass.guide.DarkInk
 import dev.antigravity.fluidglass.guide.Gabarito
 import dev.antigravity.fluidglass.places.placeName
+import dev.antigravity.fluidglass.steps.s08.CollectScene
 import dev.antigravity.fluidglass.world.SandPalette
 import dev.antigravity.fluidglass.world.SandPlace
 import kotlin.math.exp
@@ -115,6 +111,9 @@ internal fun StepScope.PhotoCard(
     Size(if (stacked) card.width - 2 * inset else card.width - 2 * inset - tall - s.px(10f), tall),
   )
   val shutterTo = Rect(Offset(card.width - inset - tall, card.height - inset - tall - if (stacked) tall + s.px(12f) else 0f), Size(tall, tall))
+
+  // Dove stava il comando nel passo 8: da li' arriva qui.
+  val controlFrom = remember(s, card) { CollectScene.controlAtRest(s).translate(-card.topLeft) }
 
   val corner = s.px(FineGeometry.CardCorner)
   val still = LocalFluidMotionPolicy.current.reducedMotion
@@ -168,9 +167,8 @@ internal fun StepScope.PhotoCard(
     OnPhoto(solid) { FluidGlassNested {
       Control(
         Modifier.layout { measurable, _ ->
-          val from = CollectScene.controlAtRest(s).translate(-card.topLeft)
           val e = travel(sinceArrival)
-          val at = Rect(androidx.compose.ui.geometry.lerp(from.topLeft, controlTo.topLeft, e), androidx.compose.ui.geometry.lerp(from.size, controlTo.size, e))
+          val at = Rect(androidx.compose.ui.geometry.lerp(controlFrom.topLeft, controlTo.topLeft, e), androidx.compose.ui.geometry.lerp(controlFrom.size, controlTo.size, e))
           val placeable = measurable.measure(Constraints.fixed(at.width.roundToInt().coerceAtLeast(0), at.height.roundToInt().coerceAtLeast(0)))
           layout(0, 0) { placeable.place(at.left.roundToInt(), at.top.roundToInt()) }
         }.graphicsLayer {
@@ -182,9 +180,8 @@ internal fun StepScope.PhotoCard(
       val label = stringResource(R.string.fine_shoot)
       Box(
         Modifier.layout { measurable, _ ->
-          val from = CollectScene.controlAtRest(s).translate(-card.topLeft)
           val e = travel(sinceArrival)
-          val born = Rect(Offset(from.right - tall, from.center.y - tall / 2f), Size(tall, tall))
+          val born = Rect(Offset(controlFrom.right - tall, controlFrom.center.y - tall / 2f), Size(tall, tall))
           val at = androidx.compose.ui.geometry.lerp(born.topLeft, shutterTo.topLeft, e)
           val placeable = measurable.measure(Constraints.fixed(tall.roundToInt(), tall.roundToInt()))
           layout(0, 0) { placeable.place(at.x.roundToInt(), at.y.roundToInt()) }

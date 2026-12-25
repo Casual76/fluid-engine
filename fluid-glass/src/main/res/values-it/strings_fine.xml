@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Le stesse chiavi di values/strings_fine.xml, che spiega le regole. -->
+<resources>
+  <string name="fine_title">Adesso è un’app.</string>
+  <string name="fine_subtitle">Scegli l’ora della foto, poi scatta.</string>
+  <string name="fine_shoot">Scatta la foto</string>
+  <string name="fine_photo">Foto delle %1$s</string>
+  <string name="fine_photo_taken">Foto scattata alle %1$s.</string>
+
+  <string name="fine_gain">Comandi di vetro che si leggono sempre e lasciano vedere quello che c’è sotto.</string>
+  <string name="fine_apps">Li trovi già in %1$s, %2$s, %3$s e %4$s.</string>
+  <string name="fine_store">Scarica Pampa Store</string>
+  <string name="fine_store_line">Da lì installi le app Pampa.</string>
+
+  <string name="fine_makers">Per chi crea app</string>
+  <string name="fine_tab_code">Codice</string>
+  <string name="fine_tab_install">Installa</string>
+  <string name="fine_tab_list">Elenco</string>
+  <string name="fine_tab_measure">Misura</string>
+
+  <string name="fine_copy">Copia</string>
+  <string name="fine_copied">Copiato</string>
+  <string name="fine_imports_show">import… (%1$d righe)</string>
+  <string name="fine_imports_hide">Nascondi gli import</string>
+  <string name="fine_code_note">È la barra che hai appena usato. Va dentro FluidTheme(EngineSettings()); quello che c’è dietro lo scegli tu. Copia prende anche gli import.</string>
+  <string name="fine_code_a11y">Il codice della barra dell’ora</string>
+
+  <string name="fine_install_add">1. Aggiungi l’engine</string>
+  <string name="fine_install_wire">2. Collega i moduli</string>
+  <string name="fine_install_note">Lo script è per PowerShell (pwsh su macOS e Linux). Aggiorna settings.gradle e ti stampa le righe di dipendenza da mettere nel build.gradle della tua app.</string>
+  <string name="fine_fact_android">Android</string>
+  <string name="fine_fact_android_value">%1$s o successivo. Il vetro completo da Android 13; prima, una versione più semplice.</string>
+  <string name="fine_fact_ui">Interfaccia</string>
+  <string name="fine_fact_licence">Licenza</string>
+  <string name="fine_fact_licence_value">%1$s, che vale anche per l’app che lo usa.</string>
+
+  <string name="fine_count">%1$d componenti in Fluid Engine %2$s, contati dal catalogo dell’API.</string>
+  <string name="fine_family_a11y">%1$s, %2$d componenti</string>
+  <string name="fine_open">Aperta</string>
+  <string name="fine_closed">Chiusa</string>
+  <string name="fine_list_missing">In questa build il catalogo non c’è.</string>
+
+  <string name="fine_family_screens">Schermate</string>
+  <string name="fine_family_bars">Barre</string>
+  <string name="fine_family_content">Righe, card e testo</string>
+  <string name="fine_family_charts">Grafici</string>
+  <string name="fine_family_sharing">Condivisione</string>
+  <string name="fine_family_controls">Controlli</string>
+  <string name="fine_family_menus">Menu, fogli e avvisi</string>
+  <string name="fine_family_firstrun">Prima volta</string>
+  <string name="fine_family_motion">Movimento</string>
+  <string name="fine_family_voiceglow">Voce dal vivo</string>
+  <string name="fine_family_glass">Vetro</string>
+  <string name="fine_family_settings">Impostazioni</string>
+  <string name="fine_family_theme">Tema</string>
+  <string name="fine_family_pages">Pagine</string>
+  <string name="fine_family_tutorial">Tutorial</string>
+  <string name="fine_family_web">Contenuti web</string>
+  <string name="fine_family_icons">Icone</string>
+
+  <string name="fine_measure_about">Quanto dura ogni fotogramma sul tuo %1$s, cronometrato da Android (FrameMetrics).</string>
+  <string name="fine_measure_hint">Tocca Misura, poi per due secondi scorri la pagina o muovi l’ora. Se non si muove niente, non si disegna niente.</string>
+  <string name="fine_measure">Misura</string>
+  <string name="fine_measure_again">Misura di nuovo</string>
+  <string name="fine_measuring">Misuro per due secondi: scorri, o muovi l’ora.</string>
+  <string name="fine_measure_none">Nessun fotogramma: da ferma l’app non disegna niente. Riprova, e intanto muovi qualcosa.</string>
+  <string name="fine_measure_typical">Fotogramma tipico %1$s ms. 95 su 100 entro %2$s ms.</string>
+  <string name="fine_measure_frames">%1$d fotogrammi in due secondi, schermo a %2$d Hz.</string>
+  <string name="fine_measure_late">Oltre la scadenza di Android: %1$d.</string>
+  <string name="fine_measure_ontime">Nessuno oltre la scadenza di Android.</string>
+  <string name="fine_measure_line">La linea è la scadenza, %1$s ms.</string>
+  <string name="fine_measure_chart">Grafico delle durate dei fotogrammi</string>
+
+  <string name="fine_docs">Documentazione</string>
+  <string name="fine_replay">Rivedi un passo</string>
+  <string name="fine_no_app">Nessuna app apre questo collegamento.</string>
+
+  <string name="aspetto_open">Aspetto, licenze e aggiornamenti</string>
+  <string name="aspetto_title">Aspetto</string>
+  <string name="aspetto_licenses">Licenze e crediti</string>
+  <string name="licence_engine_role">Il motore di quest’app. L’app è distribuita sotto GPL-3.0.</string>
+  <string name="licence_gabarito_role">Il carattere del nome, dei titoli e delle ore.</string>
+  <string name="licence_liquidglass_role">Riferimento di design per il moto di alcuni comandi di vetro. Nessun codice preso.</string>
+  <!-- In italiano i crediti dell'engine si leggono come li scrive lui: queste voci restano vuote apposta. -->
+  <string name="licence_role_backdrop"></string>
+  <string name="licence_role_librepods"></string>
+  <string name="licence_role_symbols"></string>
+  <string name="licence_role_haze"></string>
+  <string name="licence_role_thumbhash"></string>
+  <string name="licence_role_librariesdev"></string>
+  <string name="licence_role_inter"></string>
+  <string name="licence_role_square"></string>
+</resources>

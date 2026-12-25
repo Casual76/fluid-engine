@@ -157,8 +157,9 @@ half4 main(float2 coord) {
     var fused = 0
     var glass = 0
     var beyond = 0
-    val worst = FloatArray(3)
-    val where = Array(3) { "" }
+    var edge = 0
+    val worst = FloatArray(4)
+    val where = Array(4) { "" }
     for (case in cases()) {
       val field = case.field
       assertTrue(case.name, field.paired)
@@ -171,6 +172,8 @@ half4 main(float2 coord) {
       // Con la portata vera dell'ombra: fin lì la distanza è la stessa, oltre può solo dire «più lontano di così».
       shader.take(field, visible = Visible)
       val near = shader.read(0, -128f, 128f)
+      // Attorno al contorno, dove uno scarto si vedrebbe, si legge quattro pixel per volta: la grana è 0,00006 px.
+      val close = CloseFrom.map { it to shader.read(0, it, it + 4f) }
       for (i in distance.indices) {
         GlassFieldGeometry.field(field, (i % Side + 0.5f) * Step, (i / Side + 0.5f) * Step, sample)
         if (abs(sample.distance) >= 127f) continue
@@ -182,6 +185,10 @@ half4 main(float2 coord) {
           beyond++
           assertTrue("${case.name}: oltre la portata dell'ombra ${near[i]} px", near[i] > Visible - 0.01f)
         }
+        for ((from, read) in close) if (sample.distance > from + 0.01f && sample.distance < from + 3.99f) {
+          edge++
+          note(3, abs(read[i] - sample.distance))
+        }
         // Normale e centro li legge solo il vetro: fuori sono quelli del pezzo più vicino.
         if (sample.distance >= Edge - 0.01f) continue
         glass++
@@ -189,10 +196,11 @@ half4 main(float2 coord) {
         note(2, max(abs(centerX[i] - sample.centerX), abs(centerY[i] - sample.centerY)))
       }
     }
-    println("$empty immagini vuote rifatte; $points punti, $fused dove i pezzi si uniscono, $glass nel vetro, $beyond oltre l'ombra: distanza %.4f px, normale %.5f, centro %.4f px".format(worst[0], worst[1], worst[2]))
+    println("$empty immagini vuote rifatte; $points punti, $fused dove i pezzi si uniscono, $glass nel vetro, $beyond oltre l'ombra: distanza %.4f px, normale %.5f, centro %.4f px; $edge punti vicini al contorno: %.6f px".format(worst[0], worst[1], worst[2], worst[3]))
     assertTrue("troppo pochi punti nei ponti: $fused", fused > 2000)
     assertTrue("troppo pochi punti: $glass nel vetro, $beyond oltre l'ombra", glass > 2000 && beyond > 2000)
     assertTrue("distanza ${worst[0]} px, ${where[0]}", worst[0] < 0.005f)
+    assertTrue("vicino al contorno $edge punti: ${worst[3]} px, ${where[3]}", edge > 1000 && worst[3] < Rounding)
     assertTrue("normale ${worst[1]}, ${where[1]}", worst[1] < 0.0005f)
     assertTrue("centro ${worst[2]} px, ${where[2]}", worst[2] < 0.01f)
   }
@@ -265,6 +273,17 @@ half4 main(float2 coord) {
   private companion object {
     const val Side = 60
     const val Step = 4f
+
+    /** Le finestre in cui si legge la distanza vicino al contorno, larghe quattro pixel. */
+    val CloseFrom = listOf(-6f, -2f, 2f)
+
+    /**
+     * Di quanto shader e gemello possono differire vicino al contorno, in pixel. **Non va allargato:** è il solo
+     * arrotondamento. A 250 px dall'origine un `float` cammina a passi di 0,000015 px, e una distanza ne somma una ventina;
+     * misurato il 25/12/2026 il peggiore è 0,0003 px, con il 99,9% dei punti sotto 0,00006. Una formula diversa, anche di
+     * poco, dà centesimi: se la prova cade c'è un errore, non un limite stretto.
+     */
+    const val Rounding = 0.0005f
 
     /** La rampa del contorno e la portata dell'ombra, in pixel, come le manda il corpo. */
     const val Edge = 1.25f

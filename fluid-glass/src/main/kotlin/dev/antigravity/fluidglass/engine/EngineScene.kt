@@ -113,9 +113,6 @@ internal class EngineScene(private val frames: (() -> FrameSource)? = null) : St
     val veil = PlaceVeil(s.px(FineGeometry.NameVeil), FineGeometry.NameShade * here, s.px(if (two) 130f else 120f), .60f * here)
     // Andando via, il luogo svanisce col passo: non resta dentro il vetro che vola altrove.
     val alpha = if (isActive) 1f else presence
-    // Scorso fuori dallo schermo non si chiede niente: cosi' la sabbia lascia il suo disegno e al ritorno lo rifa'. Se lo tenesse,
-    // Android nel frattempo potrebbe averlo buttato, e la scheda resterebbe senza luogo.
-    if (card.frame.bottom <= 0f || card.frame.top >= s.px(s.height) || alpha <= .01f) return PlaceFrame(emptyList())
     return PlaceFrame(listOf(placeIn(card, story.place, story.hour, alpha).copy(veil = veil)))
   }
 

@@ -118,7 +118,7 @@ internal class SandPainter(private val store: SandStore) {
         if (gap == null) n.whole.drawOn(canvas) else strips(gap, w, h) { a, b, c, d -> n.whole.drawOn(canvas, a, b, c, d) }
       } else {
         val k = listOf(layout, to, o, if (to == Step.Collect) input.hour else 0f, if (to == Step.Engine) input.scroll else 0f)
-        if (k != n.stillKey) {
+        if (k != n.stillKey || !n.stillImage.hasDisplayList()) {
           n.stillKey = k
           bind(p, layout, from, to, null, input, false)
           n.still.record(p, 0, 0, w, h, 0f, 0f, layout, o)
@@ -241,7 +241,7 @@ internal class SandPainter(private val store: SandStore) {
     val dpPerPx = 1f / (d * z)
     val originX = fromX + (x0 - b.left) * dpPerPx; val originY = fromY + (y0 - b.top) * dpPerPx
     val content = listOf(place, v.hour, layout, o, x1 - x0, y1 - y0, originX, originY, dpPerPx)
-    if (node.content != content) {
+    if (node.content != content || node.isLost) {
       val p = program(placeKey(o)); val look = SandPalette.placeLook(place, v.hour, land); val relief = store.relief(place, land)
       val cover = max(layout.width / SandTables.baseWidth(land), layout.height / SandTables.baseHeight(land))
       for (s in arrayOf(p.height, p.light)) {
@@ -333,6 +333,12 @@ internal class SandPainter(private val store: SandStore) {
       val first = roomW == 0
       roomW = if (first) needW + 8 else max(needW, windowW); roomH = if (first) needH + 8 else max(needH, windowH)
     }
+
+    /**
+     * Android ha buttato quello che c'era disegnato: lo fa coi nodi che per un fotogramma non si vedono (la scheda della fine, scorsa via). [content] non
+     * lo sa, e senza guardare qui si disegnerebbe un nodo vuoto.
+     */
+    val isLost: Boolean get() = !node.hasDisplayList()
 
     /** Lascia andare l'immagine: il luogo non c'e' piu'. */
     fun release() { if (roomW == 0) return; roomW = 0; roomH = 0; content = null; node.discardDisplayList() }

@@ -15,10 +15,15 @@ import kotlinx.coroutines.sync.withLock
  * Il file si legge una volta e resta in memoria finché la sezione è aperta; alla chiusura la copia in chiaro si azzera.
  * Ogni lettura o scrittura di una sezione chiusa dà [VaultException.Locked] (una sezione «solo telefono» si apre da
  * sola).
+ *
+ * R39.5 · E-312 · Una scrittura che non riesce lancia e **non cambia niente**: i valori di prima si leggono ancora, e quella
+ * non entra nel file con la prossima.
  */
 class VaultValues internal constructor(private val section: VaultSection) {
   private val mutex = Mutex()
   private var cache: LinkedHashMap<String, ByteArray>? = null
+  /** [dropCache] arriva da fuori dal [mutex]: lo scambio di [edit] non deve rimettere in memoria quello che lei toglie. */
+  private val cacheLock = Any()
   private val changes = MutableStateFlow(0L)
   private val file: File get() = File(section.dir, "values.fv")
   private val associated: ByteArray
@@ -63,8 +68,7 @@ class VaultValues internal constructor(private val section: VaultSection) {
   fun observeString(key: String): Flow<String?> = changes.map { getString(key) }.distinctUntilChanged()
 
   internal fun dropCache() {
-    val dropped = cache
-    cache = null
+    val dropped = synchronized(cacheLock) { cache.also { cache = null } }
     // Si azzera solo se nessuno la sta leggendo: una lettura in corso tiene la sua mappa, e la lascia al GC.
     if (dropped != null && mutex.tryLock()) {
       try {
@@ -82,13 +86,28 @@ class VaultValues internal constructor(private val section: VaultSection) {
   private suspend fun edit(block: (MutableMap<String, ByteArray>) -> Unit) {
     section.withKey { key ->
       mutex.withLock {
-        val map = load(key)
-        block(map)
-        save(key, map)
+        val before = load(key)
+        // R39.5 · E-312 · Si lavora su una copia: prende il posto della memoria solo quando è sul disco.
+        val next = LinkedHashMap<String, ByteArray>()
+        try {
+          before.forEach { (name, value) -> next[name] = value.copyOf() }
+          block(next)
+          save(key, next)
+        } catch (e: Throwable) {
+          next.wipe()
+          throw e
+        }
+        val kept = synchronized(cacheLock) { (cache === before).also { if (it) cache = next } }
+        // Se la sezione si è chiusa intanto, in memoria non deve restare niente.
+        if (!kept) next.wipe()
+        before.wipe()
+        // Qui e non dopo: chi viene annullato mentre salva ha scritto lo stesso, e chi guarda lo deve sapere.
+        changes.value = changes.value + 1
       }
     }
-    changes.value = changes.value + 1
   }
+
+  private fun Map<String, ByteArray>.wipe() = values.forEach { it.fill(0) }
 
   private fun load(key: ByteArray): LinkedHashMap<String, ByteArray> {
     cache?.let { return it }

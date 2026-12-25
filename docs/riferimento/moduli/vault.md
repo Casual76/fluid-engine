@@ -67,6 +67,8 @@ aggiunta **la chiave si rifà con un solo dialogo**, quello della riserva.
   **mai da sola**.
 - **Una chiave trovata nel Keystore non si toglie mai**, neanche se è di nessuno: la sezione nasce con la prima generazione
   libera (`…k2`, `…b2`) e la scheda se la ricorda.
+- **Una scrittura di `values` che non riesce non cambia niente** (E-312): lancia, e i valori di prima si leggono ancora. Prima
+  la modifica restava in memoria, e la scrittura dopo poteva salvare un file senza le altre voci.
 - `VaultFile.exists` è falso solo se il file di sicuro non c'è. Se non si apre per un errore che passa, `read` dà una
   `IOException` che non è `FileNotFoundException`: «non c'è» e «adesso non si legge» restano due cose diverse.
 - Una sezione nata prima della R39.5 si apre identica: la scheda non si riscrive.

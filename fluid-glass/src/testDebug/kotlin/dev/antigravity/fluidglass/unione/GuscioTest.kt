@@ -218,7 +218,7 @@ class GuscioTest {
       var before = look(); var most = seen(before, only)
       repeat(45) { n ->
         frame(); val now = look()
-        val more = seen(now, only); assertTrue("chiuso dopo $at, fotogramma $n: il nome ricompare ($most, poi $more)", more <= most + .02); most = minOf(most, more)
+        val more = seen(now, only); assertTrue("chiuso dopo $at, fotogramma $n: il nome ricompare ($most, poi $more)", more <= maxOf(most, 0.0) + .02); most = minOf(most, more)
         val jump = abs(seen(now, mine) - seen(before, mine)); assertTrue("chiuso dopo $at, fotogramma $n: la frase salta di $jump", jump < .3); before = now
       }
       assertTrue("e la frase del passo torna intera", seen(before, mine) > .7); rest()

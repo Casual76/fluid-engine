@@ -23,6 +23,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -208,9 +209,17 @@ private fun OnPhoto(solid: Boolean, content: @Composable () -> Unit) {
   }
 }
 
-/** Il comando legge l'ora qui e non nella scheda: trascinandolo si ricompone solo lui, non le foto e il tasto, a ogni fotogramma. */
+/**
+ * Il comando legge l'ora qui e non nella scheda: trascinandolo si ricompone solo il cursore, non le foto e il tasto, a ogni fotogramma.
+ *
+ * La fine sta gia' composta e nascosta mentre si guarda il passo 8, dove la stessa ora la muove l'altro comando: finche' non tocca a lei tiene l'ultima che ha
+ * mostrato, se no si ricomporrebbe a ogni fotogramma di quel trascinamento senza che nessuno la veda.
+ */
 @Composable
-private fun StepScope.Control(modifier: Modifier) = HourControl(story.hour, { story.hour = it; input.hour = it }, modifier)
+private fun StepScope.Control(modifier: Modifier) {
+  val last = remember { floatArrayOf(Snapshot.withoutReadObservation { story.hour }) }
+  HourControl({ if (isActive) story.hour.also { last[0] = it } else last[0] }, { story.hour = it; input.hour = it }, modifier)
+}
 
 @Composable
 private fun StepScope.Polaroid(photo: Photo, width: Float, time: TextStyle, from: Offset, still: Boolean) {

@@ -112,6 +112,61 @@ class AiMemoryByHandTest {
     assertEquals(listOf("abita a Torino"), b.memories.value.map { it.text })
   }
 
+  /** «Ricordati che…», un Ricorda, una scadenza scelta: per la persona sono suoi quanto uno scritto a mano. */
+  @Test fun `E-316 - un ricordo chiesto o confermato dall'utente lo cambia solo lui, anche con Ricorda da solo`() = runBlocking {
+    val rome = AiMemoryProposal("abita a Roma", "casa.citta")
+    val config = AiMemoryConfig(zone = MemoryTestTime.Zone, autoSave = true)
+    val ways = listOf<suspend (AiMemoryBook) -> Unit>(
+      { it.remember(rome, chat, confirmed = true) },
+      {
+        it.setAutoSave(false)
+        it.answer(it.remember(rome, chat).notice!!.id, accept = true)
+        it.setAutoSave(true)
+      },
+      { it.setExpiry(it.remember(rome, chat).memory!!.id, clock.now + 30 * MemoryTestTime.Day) },
+    )
+    for ((n, way) in ways.withIndex()) {
+      val file = AiMemoryStore.inMemory()
+      way(AiMemoryBook.open(file, config, clock))
+      val b = AiMemoryBook.open(file, config, clock) // anche dopo un riavvio
+      val until = b.memories.value.single().expiresAtMillis
+      clock.advance(MemoryTestTime.Day)
+      val again = b.remember(AiMemoryProposal("abita a Roma", topics = listOf("treno"), expiresAtMillis = clock.now + 60 * MemoryTestTime.Day), chat)
+      assertEquals("$n", OutcomeDuplicate, again.result)
+      assertEquals("$n: la scadenza resta la sua", until, b.memories.value.single().expiresAtMillis)
+      assertTrue("$n: le parole pure", b.memories.value.single().topics.isEmpty())
+      val out = b.remember(AiMemoryProposal("abita a Torino", "casa.citta"), chat)
+      assertEquals("$n: al suo posto si chiede", OutcomePending, out.result)
+      assertEquals("abita a Roma", out.notice!!.previousText)
+      assertEquals(listOf("abita a Roma"), b.memories.value.map { it.text })
+    }
+  }
+
+  @Test fun `E-317 - il secondo Ricorda vale, anche al posto di un ricordo piu' recente`() = runBlocking {
+    val b = book(autoSave = false)
+    val ask = b.remember(AiMemoryProposal("abita a Torino", "casa.citta", observedAtMillis = clock.now), chat).notice!!
+    clock.advance(MemoryTestTime.Hour)
+    b.remember(AiMemoryProposal("abita a Lecce", "casa.citta"), AiMemorySource.Manual)
+    assertEquals(OutcomePending, b.answer(ask.id, accept = true).result)
+    assertEquals("abita a Lecce", b.pending.value.single().previousText)
+    // Ha letto «al posto di: abita a Lecce», e tocca di nuovo Ricorda.
+    val second = b.answer(ask.id, accept = true)
+    assertEquals(OutcomeUpdated, second.result)
+    assertEquals(listOf("abita a Torino"), b.memories.value.map { it.text })
+    assertTrue("e si puo' annullare", b.undo(second.notice!!.id))
+    assertEquals(listOf("abita a Lecce"), b.memories.value.map { it.text })
+  }
+
+  @Test fun `E-317 - un Ricorda non fa nascere due ricordi con la stessa chiave`() = runBlocking {
+    val b = book(autoSave = false)
+    val ask = b.remember(AiMemoryProposal("abita a Torino", "casa.citta"), chat).notice!!
+    b.remember(AiMemoryProposal("abita a Torino"), AiMemorySource.Manual)
+    b.remember(AiMemoryProposal("abita a Lecce", "casa.citta"), AiMemorySource.Manual)
+    b.answer(ask.id, accept = true)
+    assertEquals(listOf("abita a Lecce"), b.memories.value.filter { it.key == "casa.citta" }.map { it.text })
+    assertEquals(setOf("abita a Torino", "abita a Lecce"), b.memories.value.map { it.text }.toSet())
+  }
+
   @Test fun `E-317 - un Ricorda non sostituisce una correzione che la domanda non mostrava`() = runBlocking {
     val b = book(autoSave = false)
     val rome = b.remember(AiMemoryProposal("abita a Roma", "casa.citta"), AiMemorySource.Manual).memory!!

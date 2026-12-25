@@ -31,6 +31,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -73,9 +74,9 @@ import dev.antigravity.fluidglass.guide.Journey
 import dev.antigravity.fluidglass.guide.NextButton
 import dev.antigravity.fluidglass.guide.RealGlass
 import dev.antigravity.fluidglass.guide.Slot
+import dev.antigravity.fluidglass.guide.barsInk
 import dev.antigravity.fluidglass.guide.measureWords
 import dev.antigravity.fluidglass.guide.StepWords
-import dev.antigravity.fluidglass.guide.ink
 import dev.antigravity.fluidglass.guide.phraseOf
 import dev.antigravity.fluidglass.guide.spoken
 import dev.antigravity.fluidglass.invite.Invite
@@ -251,21 +252,20 @@ private fun Modifier.watchTouches(journey: Journey): Modifier = pointerInput(jou
 /** Il passo che se ne va non riceve piu' niente, nemmeno la fine di un gesto cominciato li'. */
 private fun Modifier.deaf(): Modifier = pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }
 
-/** Le icone delle barre di sistema seguono la sabbia che hanno sotto, quando il fronte ci e' passato. */
+/**
+ * Le icone delle barre di sistema, chiare o scure secondo quello che hanno sotto ([barsInk]).
+ *
+ * L'inchiostro si legge **componendo**, come chiave dell'effetto. Letto solo dentro un effetto nessuno lo guarda, e le icone restano per sempre quelle
+ * del primo passo. Anche la configurazione e' una chiave: a ogni rotazione o cambio di tema `enableEdgeToEdge` rimette le sue, e l'effetto deve ripartire.
+ */
 @Composable
 private fun SystemBars(journey: Journey) {
   val view = LocalView.current; val activity = LocalActivity.current ?: return
-  val ink by remember(journey) {
-    derivedStateOf {
-      val p = journey.passage; val slot = if (p != null && p.time < p.delay + BarsTurnAt) journey.slots.first { it.step == p.from } else journey.slots.firstOrNull { it.step == p?.to } ?: journey.current
-      slot.ink(journey.input.hour).let { it.statusBar to it.navigationBar }
-    }
-  }
-  SideEffect {
-    WindowCompat.getInsetsController(activity.window, view).apply { isAppearanceLightStatusBars = !ink.first; isAppearanceLightNavigationBars = !ink.second }
+  val ink by remember(journey) { derivedStateOf { journey.barsInk() } }
+  LaunchedEffect(ink, activity, LocalConfiguration.current) {
+    WindowCompat.getInsetsController(activity.window, view).apply { isAppearanceLightStatusBars = !ink.status; isAppearanceLightNavigationBars = !ink.navigation }
   }
 }
 
 /** Secondi: un tocco dato mentre lo schermo sta cambiando era per il passo di prima. */
 private const val DeafFor = .22f
-private const val BarsTurnAt = .21f

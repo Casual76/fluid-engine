@@ -5,8 +5,12 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.PI
+
+/** Il raggio del fronte, da 0 a 1 di strada: parte veloce e si posa. Dentro c'e' gia' il colore nuovo. */
+internal fun frontRadius(reach: Float, progress: Float): Float = reach * (1f - (1f - progress).pow(2.1f)) + 20f * progress
 
 /** Un riquadro in dp della sabbia. */
 @Immutable
@@ -141,6 +145,9 @@ class SandLayout internal constructor(widthPx: Int, heightPx: Int, density: Floa
   internal val glowY = height * .24f
   internal val glowRadius = max(width, height) * 1.05f
   internal val ringScale = if (landscape) 1.2f else 1f
+
+  /** Quanto e' lontano da ([x], [y]) l'angolo piu' lontano della finestra, con un margine: il fronte nato li' ha finito quando ci arriva. */
+  internal fun frontReach(x: Float, y: Float): Float = hypot(max(x, width - x), max(y, height - y)) + 60f
 
   internal fun sameAs(widthPx: Int, heightPx: Int, density: Float, large: Boolean): Boolean =
     this.widthPx == widthPx && this.heightPx == heightPx && this.density == density && largeText == large

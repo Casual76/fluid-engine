@@ -19,7 +19,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -215,8 +214,7 @@ internal class SandPainter(private val store: SandStore) {
       s.look(old, "a"); s.look(new, "b")
       if (front != null) {
         val x = front.center.x / d; val y = front.center.y / d; val u = front.progress.coerceIn(0f, 1f)
-        val far = hypot(max(x, layout.width - x), max(y, layout.height - y)) + 60f
-        val r = far * (1f - (1f - u).pow(2.1f)) + 20f * u
+        val far = layout.frontReach(x, y); val r = frontRadius(far, u)
         s.set("uFr", x, y, r, (1.15f - r / far).coerceIn(0f, 1f) * .999f + .001f)
       } else s.set("uFr", 0f, 0f, -1e4f, 0f)
       s.set("uGamma", -16f, 72f)

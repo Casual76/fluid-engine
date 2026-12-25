@@ -4,7 +4,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step
+import dev.antigravity.fluidglass.places.distanceTo
 import dev.antigravity.fluidglass.world.SandPalette
+import dev.antigravity.fluidglass.world.frontRadius
+import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.sin
 
 /** Le scritte sulla sabbia: scure o chiare, mai in mezzo. */
@@ -35,4 +39,31 @@ internal class SandInk(val phrase: Boolean, val count: Boolean, val statusBar: B
     /** La sabbia di quell'ora e' scura: i colori saltano la fascia in cui nessuna scritta arriva a 4,5:1, quindi un confine solo basta. */
     private fun isDark(hour: Float): Boolean = SandPalette.hourColors(hour).let { .2126f * it[0] + .7152f * it[1] + .0722f * it[2] < .2f }
   }
+}
+
+/** Le icone di Android, chiare o no: in alto l'ora, in basso i tasti o la maniglia dei gesti. */
+internal data class BarsInk(val status: Boolean, val navigation: Boolean)
+
+/**
+ * Le icone seguono **quello che hanno sotto adesso**, non il passo in cui si e' arrivati: il fronte e' un cerchio e in cima alla finestra ci mette
+ * quasi mezzo secondo. In alto conta dove sta scritta l'ora, perche' il fronte non la copre insieme alle icone di destra.
+ */
+internal fun Journey.barsInk(): BarsInk {
+  val dp = stage.density.density; val bar = 24f * dp
+  val clock = Offset(stage.insets.left + 42f * dp, max(stage.insets.top.toFloat(), bar) / 2f)
+  val hand = Offset(stage.size.width / 2f, stage.size.height - max(stage.insets.bottom.toFloat(), bar) / 2f)
+  return BarsInk(isLightAt(clock) { it.statusBar }, isLightAt(hand) { it.navigationBar })
+}
+
+private inline fun Journey.isLightAt(at: Offset, of: (SandInk) -> Boolean): Boolean {
+  // Un luogo aperto copre la sabbia, e in alto e in basso ha il suo velo scuro. Nella fine la scheda passa sotto la sfumatura della sabbia: non conta.
+  if ((step == Step.Place || step == Step.Collect) && guide.pieces.any { distanceTo(it, at.x, at.y) <= 0f }) return true
+  return of(SandInk.of(stepUnder(at), input.hour))
+}
+
+/** Di quale passo e' la sabbia in un punto: durante un passaggio, da che parte del fronte sta. */
+private fun Journey.stepUnder(at: Offset): Step {
+  val p = passage ?: return step; val front = p.front ?: return p.to
+  val d = stage.unit; val x = front.center.x / d; val y = front.center.y / d
+  return if (hypot(at.x / d - x, at.y / d - y) < frontRadius(stage.sand.frontReach(x, y), front.progress)) p.to else p.from
 }

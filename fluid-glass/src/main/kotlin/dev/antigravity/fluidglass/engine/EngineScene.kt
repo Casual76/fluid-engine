@@ -163,6 +163,8 @@ internal class EngineScene(private val frames: (() -> FrameSource)? = null) : St
         }
         // Fuori dall'area che scorre: dare il fuoco al tasto Aspetto non deve spostare la pagina.
         TopFade(scroll)
+        // Su due colonne la pagina sta in uno schermo, sopra i tasti: la sfumatura mangerebbe il bordo dell'ultimo pannello.
+        if (!geometry.twoColumns || s.largeText) BottomFade()
         AppearanceButton()
       }
     }
@@ -361,6 +363,25 @@ internal class EngineScene(private val frames: (() -> FrameSource)? = null) : St
         if (a <= 0f) return@drawBehind
         val solid = s.px(places.backY + ChromePlaces.Radius); val end = solid + s.px(22f)
         drawRect(Brush.verticalGradient(0f to sand, solid / end to sand.copy(alpha = .97f), 1f to sand.copy(alpha = 0f), endY = end), Offset.Zero, Size(size.width, end), a)
+      },
+    )
+  }
+
+  /**
+   * Coi tre tasti di Android la sabbia copre la pagina anche in basso. Li' sotto scorrono insieme pannelli scuri e sabbia chiara, e nessun colore dei
+   * tasti andrebbe bene per tutti e due. La maniglia dei gesti e' sottile, e il suo colore lo sceglie Android guardando la pagina: li' non serve.
+   */
+  @Composable
+  private fun StepScope.BottomFade() {
+    val s = stage
+    if (s.lift <= 0f) return
+    val sand = remember { sandColor(SandPalette.look(Step.Engine, 12f).colors) }
+    Box(
+      Modifier.fillMaxSize().drawBehind {
+        val a = presence
+        if (a <= 0f) return@drawBehind
+        val top = size.height - s.insets.bottom - s.px(22f)
+        drawRect(Brush.verticalGradient(0f to sand.copy(alpha = 0f), s.px(22f) / (size.height - top) to sand.copy(alpha = .97f), 1f to sand, startY = top, endY = size.height), Offset(0f, top), Size(size.width, size.height - top), a)
       },
     )
   }

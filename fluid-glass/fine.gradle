@@ -84,7 +84,8 @@ abstract class GeneraDatiFine extends DefaultTask {
       android: android,
       licenza: 'GPL-3.0',
       deposito: radice,
-      clona: "git submodule add ${radice} engine".toString(),
+      // Agganciato al tag della versione (`engine-release.ps1`), non al ramo principale: chi copia i comandi prende l'engine che l'app racconta.
+      clona: "git submodule add ${radice} engine\ngit -C engine checkout engine-${testo(versione.get().asFile).trim()}\ngit add engine".toString(),
       collega: 'powershell -ExecutionPolicy Bypass -File engine/tools/' + installatore.get().asFile.name + ' -AppRoot .',
       documentazione: "${radice}/blob/${deposito.ref}/${guidaRelativa}".toString(),
       aggiornamenti: "https://raw.githubusercontent.com/${deposito.repoOwner}/${deposito.repoName}/${deposito.ref}/${deposito.manifestPath}".toString(),

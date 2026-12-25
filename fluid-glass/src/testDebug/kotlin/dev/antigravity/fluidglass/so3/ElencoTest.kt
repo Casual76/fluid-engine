@@ -69,7 +69,9 @@ class ElencoTest {
     assertTrue(File(root, "docs/01-integrazione.md").exists())
     val store = File(root, "engine-account/src/main/kotlin/dev/antigravity/fluidengine/account/PampaStoreLinks.kt").readText()
     assertTrue("lo Store e' PampaStoreLinks.DOWNLOAD_PAGE", store.contains("const val DOWNLOAD_PAGE: String = \"${data.store}\""))
-    assertEquals("git submodule add ${data.repository} engine", data.cloneCommand)
+    // Agganciati al tag della versione, non a `main`. Il tag si chiama come lo dice la guida, che e' come lo crea `engine-release.ps1`.
+    assertEquals(listOf("git submodule add ${data.repository} engine", "git -C engine checkout engine-${data.version}", "git add engine"), data.cloneCommand.lines())
+    assertTrue("il tag si chiama cosi'", Regex("""git checkout engine-\d+\.\d+\.\d+""").containsMatchIn(File(root, "docs/01-integrazione.md").readText()))
     val script = data.wireCommand.substringAfter("-File engine/").substringBefore(" ")
     assertTrue("lo script dell'installazione non c'e': $script", File(root, script).exists())
     assertTrue("e accetta -AppRoot", File(root, script).readText().contains("\$AppRoot"))

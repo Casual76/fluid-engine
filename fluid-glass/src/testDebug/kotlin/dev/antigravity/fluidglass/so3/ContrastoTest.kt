@@ -13,6 +13,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -77,7 +80,9 @@ class ContrastoTest {
     val stage = fine.stage
     // Sotto la barra di stato e i tasti le scritte scorse sfumano apposta: non si contano li'.
     val top = if (fine.journey.input.scroll > 0f) stage.px(ChromePlaces(stage).backY + ChromePlaces.Radius + 22f).toInt() else 0
-    fun inside(box: Rect) = box.width >= 4f && box.top >= top && box.bottom <= h && box.left >= 0f && box.right <= w
+    // Come il fondo di un pannello che scorre, finche' sotto c'e' altro (`fadingBottom`): quelle righe si misurano a pannello scorso.
+    val soft = panels().filter { (_, range) -> range.value() < range.maxValue() }.map { (node, _) -> node.boundsInRoot.let { Rect(it.left, it.bottom - 32f * stage.density.density, it.right, it.bottom) } }
+    fun inside(box: Rect) = box.width >= 4f && box.top >= top && box.bottom <= h && box.left >= 0f && box.right <= w && soft.none { it.overlaps(box) }
     val words = ArrayList<Word>()
     for ((node, layout) in fine.texts()) {
       val text = layout.layoutInput.text
@@ -141,6 +146,11 @@ class ContrastoTest {
     shot.recycle()
   }
 
+  /** I pannelli che scorrono per conto loro: la pagina e' larga quanto la finestra, loro no. */
+  private fun panels(): List<Pair<SemanticsNode, ScrollAxisRange>> = fine.nodes().mapNotNull { n ->
+    n.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.takeIf { it.maxValue() > 0f && n.boundsInRoot.width < fine.stage.size.width * .9f }?.let { n to it }
+  }
+
   private data class Word(val text: String, val box: Rect, val inks: List<Int>, val dp: Float, val weight: Int)
 
   private fun report(name: String) {
@@ -202,7 +212,14 @@ class ContrastoTest {
   @Test @Config(qualifiers = "it-w1205dp-h753dp-land-xhdpi") fun `tablet sdraiato`() {
     show(12f)
     measure("tablet")
-    for (tab in listOf("Installa", "Elenco", "Misura")) { fine.click(tab, exact = true); fine.frames(10); measure("tablet $tab") }
+    for (tab in listOf("Installa", "Elenco", "Misura")) {
+      fine.click(tab, exact = true); fine.frames(10); measure("tablet $tab")
+      val (panel, _) = panels().singleOrNull() ?: continue
+      fine.ui { panel.config[SemanticsActions.ScrollBy].action!!(0f, 5000f) }; fine.frames(60)
+      val end = panels().single().second; assertEquals("$tab: in fondo", end.maxValue(), end.value(), 1f); measure("tablet $tab, in fondo")
+    }
+    // Quello che sta sotto la sfumatura si misura scorrendo: la licenza e' l'ultima cosa di «Installa».
+    assertTrue(worst.keys.toString(), worst.keys.any { it.startsWith("tablet Installa, in fondo · GPL-3.0") })
     report("tablet")
   }
 

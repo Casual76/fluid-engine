@@ -230,9 +230,10 @@ half4 main(float2 coord) {
     "quattro staccate" to List(4) { FluidForm.circle(Offset(60f + it % 2 * 120f, 60f + it / 2 * 120f), 34f) },
   )
 
-  private fun rest(pieces: List<FluidForm>, fold: Float = 0f): GlassFieldPlan {
+  private fun rest(pieces: List<FluidForm>, fold: Float = 0f, gather: Float = 0f): GlassFieldPlan {
     val plan = PhysicsRenderPlan().also { buildRestPlan(it, FluidForm.Group(pieces, 22f, restFused = true)) }
     plan.pairFold = fold
+    plan.pairGather = gather
     return physicsFieldPlan(plan, 1f, GlassFieldPlan())
   }
 
@@ -270,6 +271,21 @@ half4 main(float2 coord) {
     assertTrue("scene troppo facili: $listed", listed > 0.05f)
   }
 
+  /** Terzo giro del critico, 25/12: tre gocce, due a un pixel l'una dall'altra, restano tre. La lista non si vede. */
+  @Test
+  fun threeCloseDropsStayingThreeDoNotFollowTheList() {
+    val mask = RuntimeShader(shadow)
+    val before = RuntimeShader(shadowOfBefore)
+    val drops = listOf(150f, 100f, 101f).map { FluidForm.circle(Offset(it, 120f), 40f) }
+    for (sigma in listOf(6f, 20f)) {
+      val gap = worst(mask.shade(rest(drops), sigma), mask.shade(rest(drops.sortedBy { it.frame.center.x }), sigma))
+      val old = worst(before.shade(rest(drops, fold = 1f), sigma, paired = false),
+        before.shade(rest(drops.sortedBy { it.frame.center.x }, fold = 1f), sigma, paired = false))
+      println("tre gocce vicine, sigma $sigma: la lista cambia l'ombra di $gap, col conto di prima di $old")
+      assertTrue("sigma $sigma: l'ombra cambia di $gap", gap < 0.0005f)
+    }
+  }
+
   /**
    * Critico indipendente del 25/12: quattro gocce che si posano due a due sullo stesso posto facevano l'ombra di tre. Copie
    * coincidenti valgono una goccia sola, anche nel collo, e l'ombra è quella delle due gocce ferme.
@@ -288,7 +304,8 @@ half4 main(float2 coord) {
       val still = before.shade(rest(two), sigma, paired = false)
       // Le due gocce nell'ordine in cui stanno ferme: con due che si coprono il programma a otto pezzi dipende dalla lista.
       for (copies in listOf(listOf(0, 0, 1, 1), listOf(0, 1, 0), listOf(0, 1, 0, 1, 1))) {
-        val field = rest(copies.map { two[it] })
+        // Come all'ultimo fotogramma di un viaggio che si posa su due gocce.
+        val field = rest(copies.map { two[it] }, gather = 1f)
         assertTrue(field.paired)
         val gap = worst(mask.shade(field, sigma), still)
         assertTrue("$name, sigma $sigma, copie $copies: l'ombra cambia di $gap", gap < Cut)

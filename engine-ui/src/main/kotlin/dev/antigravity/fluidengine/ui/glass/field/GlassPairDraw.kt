@@ -50,9 +50,10 @@ internal class GlassPairDraw {
 
   /**
    * `pairListed`: quanto l'ombra segue ancora il conto di [GlassShadowMask8], 0..1. Uno con la fusione di prima
-   * ([GlassFieldPlan.pairFold]), e dove le gocce si sono raccolte in due posti: alla posa le disegna il programma a otto
-   * pezzi, e con due gocce che si coprono i due conti differiscono (fino a 24 livelli su 255 sullo scuro). Così l'ombra ci
-   * arriva negli ultimi pixel del viaggio invece di scattare.
+   * ([GlassFieldPlan.pairFold]), e dove un viaggio che si posa su due gocce ([GlassFieldPlan.pairGather]) le ha già
+   * raccolte in due posti: ferme le disegna il programma a otto pezzi, e con due gocce che si coprono i due conti
+   * differiscono (fino a 24 livelli su 255 sullo scuro). Così l'ombra ci arriva negli ultimi pixel invece di scattare. Tre
+   * gocce vere quasi nello stesso posto restano tre: quel conto dipende dalla lista.
    */
   var listed: Float = 0f
     private set
@@ -164,7 +165,7 @@ internal class GlassPairDraw {
       places += single[i]
     }
     val gathered = ((places - 2f) / GatheredPlaces).coerceIn(0f, 1f)
-    listed = max(listed, 1f - gathered * gathered * (3f - 2f * gathered))
+    listed = max(listed, plan.pairGather * (1f - gathered * gathered * (3f - 2f * gathered)))
     invert(n)
     for (i in 1 until n) for (j in 0 until i) {
       val pair = glassPairIndex(i, j)

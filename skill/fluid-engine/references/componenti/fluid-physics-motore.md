@@ -164,8 +164,9 @@ Col materiale nuovo il motore non ha shader suoi: dà il piano al corpo del mate
     quello di prima e la sagoma torna a dipendere dalla lista. `physicsPairsReady` è l'unica risposta, per il campo e per
     l'ordine dei viaggi: senza il programma un viaggio tiene l'ordine della lista, come la forma ferma, e non scatta. Il
     programma si compila solo se la superficie si disegna col materiale nuovo (E-280): col vetro di prima, o a un livello più
-    basso, un viaggio non lo chiede (`physicsPairsOrder`). Un viaggio che parte prima che la superficie esista lo chiede: le sue
-    coppie si scelgono una volta, e indovinare il verdetto si vedrebbe.
+    basso, un viaggio non lo chiede (`physicsPairsOrder`). Prima che la superficie esista non si sa, e i pezzi seguono la
+    lista: una guida esterna già accesa si rifà quando la superficie dichiara il suo vetro (`drawnLiquid`), prima di
+    disegnarla; un `morphTo` tiene la lista fino alla posa.
   - **Costo.** Le coppie sono fino a 28, ma in un punto ne contano poche. La prima versione le provava tutte in ogni pixel, e
     sul Tab S9 con otto gocce andava a un terzo della velocità di prima. Ora `GlassPairDraw`, sulla CPU, prepara ciò che
     serve a saltarle senza spostare niente:
@@ -186,8 +187,10 @@ Col materiale nuovo il motore non ha shader suoi: dà il piano al corpo del mate
     sovrapposizione con una quota (`pairShare`) che la CPU prepara: intera dove i pezzi si coprono a due a due, meno dove si
     coprono in cerchio. Stesso numero in ogni ordine, e due gocce coincidenti (quattro che diventano due) fanno l'ombra di
     una. A `pairListed` uno resta il conto di prima: con la fusione di prima, e negli ultimi pixel di un viaggio che si posa
-    su due gocce, che ferme le disegna il programma a otto pezzi. **Limite:** con due gocce che si coprono quel programma
-    dipende dalla lista; se la meta le elenca in ordine opposto ai posti l'ombra può ancora scattare alla posa.
+    su una o due gocce (`pairGather`), che ferme le disegna il programma a otto pezzi. Tre gocce quasi nello stesso posto
+    che restano tre non lo usano: quel conto dipende dalla lista. **Limite:** con due gocce che si coprono il programma a
+    otto dipende dalla lista; se la meta le elenca in ordine opposto ai posti l'ombra può ancora scattare alla posa (17–19
+    livelli su 255 sullo scuro, prima di E2 14–23).
   - **Lo shader e il gemello Kotlin** si confrontano eseguendo l'AGSL in `R40E2PairShaderTest`, che per l'ombra guarda
     anche il valore: uguale in ogni ordine, e uguale a `GlassShadowMask8` dove deve esserlo.
   - **Cambio di viaggio.** Un viaggio normale col ponte vivo interrotto da uno verso un gruppo `restFused` parte dalla

@@ -385,7 +385,7 @@ class R40E2PairKernelTest {
     }
     assertEquals(sortedSetOf("blend", "pairBlend", "pairReach", "pairWide", "radii", "rects", "soft"), lengths)
     assertEquals("un campo nuovo: se è una misura deve crescere in GlassFieldPlan.grow, se no va qui",
-      sortedSetOf("count", "pairFold", "paired", "pieces", "smooth"), others)
+      sortedSetOf("count", "pairFold", "pairGather", "paired", "pieces", "smooth"), others)
   }
 
   /** Critico indipendente, rilievo 1: premendo i pezzi crescevano, i raggi di coppia no, e il ponte spariva. */
@@ -468,7 +468,7 @@ class R40E2PairKernelTest {
 
   /**
    * E-280: il programma a coppie si compila solo per il materiale nuovo. Col vetro di prima un viaggio non lo chiede e tiene
-   * l'ordine della lista. Prima che ci sia una superficie non si sa, e si chiede.
+   * l'ordine della lista. Prima che ci sia una superficie non si sa, e vale la lista.
    */
   @Test
   fun onlyTheNewMaterialAsksForTheProgramWithPairs() = runTest {
@@ -476,7 +476,7 @@ class R40E2PairKernelTest {
     val to = FluidForm.Group(five.map { it.copy(frame = it.frame.translate(0f, 30f)) }, 22f, restFused = true)
     val list = five.map { it.frame.center.x }
     val places = list.sorted()
-    for ((drawn, order) in listOf(false to list, null to places, true to places)) for (morphs in listOf(false, true)) {
+    for ((drawn, order) in listOf(false to list, null to list, true to places)) for (morphs in listOf(false, true)) {
       val asked = ArrayList<GlassShaderSource>()
       GlassFieldHealth.installForTesting(agsl = true, compile = { asked += it }, onRefused = { _, _ -> })
       val state = FluidPhysicsState(from).apply { drawnLiquid = drawn }
@@ -485,7 +485,7 @@ class R40E2PairKernelTest {
       if (journey == null) state.driveExternally(from, to) { 0.5f }
       advanceTimeBy(100)
       runCurrent()
-      assertEquals(what, drawn != false, GlassShaderSources.BodyPairs8 in asked)
+      assertEquals(what, drawn == true, GlassShaderSources.BodyPairs8 in asked)
       val plan = state.ensurePlan()
       assertEquals(what, order, List(plan.pieceCount) { plan.pieceRects[it * 4] })
       journey?.cancelAndJoin()
@@ -535,11 +535,87 @@ class R40E2PairKernelTest {
       val start = FluidForm.Group(from, 22f, restFused = true)
       val state = FluidPhysicsState(start)
       state.driveExternally(start, FluidForm.Group(target, 22f, restFused = true)) { 0.5f }
+      state.drawnLiquid = true
       val plan = state.ensurePlan()
       return List(plan.pieceCount) { plan.pieceRects[it * 4] }.sorted()
     }
     val straight = halfway(to)
     for (order in listOf(listOf(1, 0, 2), listOf(2, 1, 0), listOf(1, 2, 0))) assertEquals("$order", straight, halfway(order.map { to[it] }))
+  }
+
+  /**
+   * Terzo giro del critico, 25/12: la guida parte prima della superficie, il programma c'è, e la superficie è Classic. Coi
+   * pezzi già per posto il contorno scattava alla posa, fino a 149 livelli. Vale per ogni cambio di vetro a guida accesa.
+   */
+  @Test
+  fun aJourneyFollowsTheGlassThatDrawsIt() {
+    val drops = circles(182.5f, 120.5f, 32f, 110.5f, 120.5f, 32f, 146.5f, 184.5f, 32f)
+    val from = FluidForm.Group(drops, 22f, restFused = true)
+    val to = FluidForm.Group(drops.map { it.copy(frame = it.frame.translate(0f, 20f)) }, 22f, restFused = true)
+    GlassFieldHealth.installForTesting(agsl = true, compile = {}, onRefused = { _, _ -> })
+    val list = drops.map { it.frame.center.x }
+    var progress = 0f
+    val state = FluidPhysicsState(from)
+    fun order(): List<Float> = state.ensurePlan().let { plan -> List(plan.pieceCount) { plan.pieceRects[it * 4] } }
+    state.driveExternally(from, to) { progress }
+    for ((drawn, want) in listOf(false to list, true to list.sorted(), false to list)) {
+      state.drawnLiquid = drawn
+      for (t in listOf(0.5f, Math.nextDown(1f))) {
+        progress = t
+        assertEquals("Liquid $drawn, a $t", want, order())
+      }
+    }
+    // L'ordine in cui la forma ferma li disegna: alla posa non cambia niente.
+    assertEquals(order(), rest(to).let { plan -> List(plan.pieceCount) { plan.pieceRects[it * 4] } })
+  }
+
+  /**
+   * Terzo giro del critico, 25/12: l'ombra segue la lista solo verso (o da) una forma ferma di uno o due pezzi, che disegna
+   * il programma a otto. Tre gocce quasi nello stesso posto che restano tre scattavano di 18 livelli.
+   */
+  @Test
+  fun theShadowFollowsTheListOnlyTowardsTwoPieces() {
+    GlassFieldHealth.installForTesting(agsl = true, compile = {}, onRefused = { _, _ -> })
+    fun driven(from: FluidForm.Group, to: FluidForm.Group, t: Float) =
+      FluidPhysicsState(from).apply { drawnLiquid = true; driveExternally(from, to) { t } }
+    val close = group(160.5f, 160.5f, 40f, 110.5f, 160.5f, 40f, 111.5f, 160.5f, 40f)
+    val above = group(160.5f, 140.5f, 40f, 110.5f, 140.5f, 40f, 111.5f, 140.5f, 40f)
+    for (t in listOf(0f, 0.5f, Math.nextDown(1f), 1f)) assertEquals("tre che restano tre, a $t", 0f, listed(driven(above, close, t)), 0f)
+    val two = group(95f, 120f, 40f, 145f, 120f, 40f)
+    val four = group(60f, 60f, 40f, 180f, 60f, 40f, 60f, 200f, 40f, 180f, 200f, 40f)
+    assertEquals(1f, listed(driven(four, two, Math.nextDown(1f))), 0.001f)
+    assertEquals(1f, listed(driven(two, four, 0f)), 0.001f)
+    // Lontane dalla posa sono quattro posti.
+    assertEquals(0f, listed(driven(four, two, 0.5f)), 0f)
+  }
+
+  private fun group(vararg c: Float) = FluidForm.Group(circles(*c), 22f, restFused = true)
+
+  private fun listed(state: FluidPhysicsState): Float {
+    val field = physicsFieldPlan(state.ensurePlan(), 1f, GlassFieldPlan())
+    assertTrue(field.paired)
+    return GlassPairDraw().prepare(field, visible = 40f, slide = 0f, edge = 1.25f).listed
+  }
+
+  /** Interrotto a un soffio dalla posa su due gocce, verso un gruppo di quattro: l'ombra riparte da ciò che si vede. */
+  @Test
+  fun aJourneyInterruptedNearTwoPiecesKeepsItsShadow() = runTest {
+    GlassFieldHealth.installForTesting(agsl = true, compile = {}, onRefused = { _, _ -> })
+    val two = group(95f, 120f, 40f, 145f, 120f, 40f)
+    val four = group(60f, 60f, 40f, 180f, 60f, 40f, 60f, 200f, 40f, 180f, 200f, 40f)
+    val near = group(95f, 110f, 40f, 145f, 110f, 40f, 95f, 130f, 40f, 145f, 130f, 40f)
+    val state = FluidPhysicsState(near).apply { drawnLiquid = true }
+    val first = launch(EightMillis(testScheduler)) { state.morphTo(two, tween(400, easing = LinearEasing)) }
+    advanceTimeBy(395)
+    runCurrent()
+    val shown = listed(state)
+    assertTrue("a un soffio dalla posa: $shown", shown > 0.5f)
+    val second = launch(EightMillis(testScheduler)) { state.morphTo(four, tween(400, easing = LinearEasing)) }
+    runCurrent()
+    assertEquals("alla ridirezione", shown, listed(state), 0.05f)
+    second.cancelAndJoin()
+    first.cancelAndJoin()
+    assertEquals("fermata dov'è", shown, listed(state), 0.05f)
   }
 
   private class EightMillis(val scheduler: TestCoroutineScheduler) : MonotonicFrameClock {

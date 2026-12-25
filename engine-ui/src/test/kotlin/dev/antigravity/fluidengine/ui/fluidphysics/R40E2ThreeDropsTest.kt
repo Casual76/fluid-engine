@@ -48,8 +48,10 @@ class R40E2ThreeDropsTest {
   private fun group(drops: List<Drop>, blend: Float = 22f, fused: Boolean = true) =
     FluidForm.Group(drops.map { FluidForm.circle(Offset(it.x, it.y), it.r) }, blend, restFused = fused)
 
+  /** Uno stato su una superficie `Liquid`: senza, i pezzi di un viaggio seguono la lista. */
+  private fun drawn(form: FluidForm) = FluidPhysicsState(form).apply { drawnLiquid = true }
   private fun field(state: FluidPhysicsState) = physicsFieldPlan(state.ensurePlan(), 1f, GlassFieldPlan())
-  private fun field(drops: List<Drop>) = field(FluidPhysicsState(group(drops)))
+  private fun field(drops: List<Drop>) = field(drawn(group(drops)))
   private fun GlassFieldPlan.d(x: Float, y: Float) = GlassFieldGeometry.distance(this, x, y)
 
   /** Il campo su una griglia: la prima dimensione è y. */
@@ -128,7 +130,7 @@ class R40E2ThreeDropsTest {
     for ((name, drops) in listOf("passo 4" to step4, "cinque uguali" to equal5)) for (held in listOf(1, 4)) {
       val places = List(5) { it }
       val lists = orders(places, 8)
-      val states = lists.map { FluidPhysicsState(group(it.map(drops::get))) }
+      val states = lists.map { drawn(group(it.map(drops::get))) }
       var gap = 0f
       for (step in 0..60) {
         val now = drops.toMutableList().also { it[held] = it[held].at(it[held].x + step * 2f, it[held].y - step * 0.8f) }
@@ -159,7 +161,7 @@ class R40E2ThreeDropsTest {
       for (t in listOf(0.2f, 0.5f, 0.8f, Math.nextDown(1f), 1f)) {
         var first: Shot? = null
         for (i in from.indices) {
-          val state = FluidPhysicsState(group(from[i]))
+          val state = drawn(group(from[i]))
           state.driveExternally(group(from[i]), group(to[i % to.size])) { t }
           val now = shot(field(state), box, 4f)
           gap = max(gap, gapBetween(first ?: now, now))
@@ -181,7 +183,7 @@ class R40E2ThreeDropsTest {
     var worst = 0f
     for (from in orders(at.map { it.at(it.x, it.y - 30f) }, 6)) for (to in orders(at, 6)) {
       var t = Math.nextDown(1f)
-      val state = FluidPhysicsState(group(from))
+      val state = drawn(group(from))
       state.driveExternally(group(from), group(to)) { t }
       val last = shot(field(state), box)
       t = 1f
@@ -342,7 +344,7 @@ class R40E2ThreeDropsTest {
     val alone = halfWaist(field(listOf(c, d)), 138f, 200f)
     var thinnest = Float.POSITIVE_INFINITY
     for (places in orders(listOf(0, 1, 2), 6)) {
-      val state = FluidPhysicsState(group(listOf(c, d)))
+      val state = drawn(group(listOf(c, d)))
       var gap = 60f
       while (gap >= -56f) {
         val all = listOf(c, d, Drop(176f, 200f - 56f - gap, 28f))
@@ -397,7 +399,7 @@ class R40E2ThreeDropsTest {
     val left = Drop(100f, 100f, 28f)
     val right = Drop(248f, 100f, 28f)
     val tears = orders(listOf(0, 1, 2), 6).map { places ->
-      val state = FluidPhysicsState(group(listOf(left, right)))
+      val state = drawn(group(listOf(left, right)))
       var tear = Float.NaN
       var shift = 0f
       while (shift <= 30f && tear.isNaN()) {
@@ -423,7 +425,7 @@ class R40E2ThreeDropsTest {
     fun b(gap: Float) = Drop(156f + gap, 100f, 28f)
     val places = orders(listOf(0, 1, 2), 6)
     for (first in places) for (second in places) {
-      val state = FluidPhysicsState(group(first.map(listOf(a, b(32f), c)::get)))
+      val state = drawn(group(first.map(listOf(a, b(32f), c)::get)))
       fun open(gap: Float, order: List<Int>): Boolean {
         state.snapTo(group(order.map(listOf(a, b(gap), c)::get)))
         return field(state).d(128f + gap / 2f, 100f) >= 0f
@@ -459,7 +461,7 @@ class R40E2ThreeDropsTest {
         "separate, fuse, separate" to Triple(false, true, false), "fuse, separate, fuse" to Triple(true, false, true),
         "fuse, separate, separate" to Triple(true, false, false),
       )) for (at in listOf(24L, 56L, 104L)) {
-        val state = FluidPhysicsState(group(drops, fused = kinds.first))
+        val state = drawn(group(drops, fused = kinds.first))
         val clock = Clock(testScheduler)
         val first = launch(clock) { state.morphTo(group(apart, fused = kinds.second), tween(400, easing = LinearEasing)) }
         advanceTimeBy(at)
@@ -496,7 +498,7 @@ class R40E2ThreeDropsTest {
       val box = around(listOf(a, b), 6f)
       for ((name, third) in listOf("lontana" to Drop(128f, 260f, 28f), "nata dentro una delle due" to a.at(a.x + 4f, a.y).let { Drop(it.x, it.y, 10f) },
         "sdoppiata" to a)) {
-        val state = FluidPhysicsState(group(listOf(a, b)))
+        val state = drawn(group(listOf(a, b)))
         val two = shot(field(state), box)
         state.snapTo(group(listOf(a, b, third)))
         val three = shot(field(state), box)
@@ -521,8 +523,8 @@ class R40E2ThreeDropsTest {
       val extra = if (third) listOf(Drop(100f, 164f, 28f)) else emptyList()
       val from = group(listOf(Drop(100f, 100f, 28f), Drop(156f + gap, 100f, 28f)) + extra)
       val to = group(listOf(Drop(100f, 100f, 28f), Drop(186f + gap, 100f, 28f)) + extra, blend, fused = false)
-      val rest = 2 * halfWaist(field(FluidPhysicsState(from)), 128f + gap / 2f, 100f)
-      val state = FluidPhysicsState(from)
+      val rest = 2 * halfWaist(field(drawn(from)), 128f + gap / 2f, 100f)
+      val state = drawn(from)
       state.driveExternally(from, to) { 0f }
       val first = 2 * halfWaist(field(state), 128f + gap / 2f, 100f)
       worst = max(worst, abs(first - rest))

@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.CornerRadius
@@ -238,15 +239,23 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
       driveExternally(from, to, progress, 0f, 0f, startFrame = null)
       return
     }
-    val fromSlabs = requireNotNull(slabPiecesOf(from)) { "driveExternally fra gruppi vuole solo lastre: $from" }
-    val toSlabs = requireNotNull(slabPiecesOf(to)) { "driveExternally fra gruppi vuole solo lastre: $to" }
     val current = externalDrive
     if (current != null && current.from == from && current.to == to && current.startFrame == null) return
-    val blend = maxOf(groupBlendOf(from), groupBlendOf(to))
     planeDrive = null
-    externalDrive = ExternalWindowDrive(
+    externalDrive = groupDrive(from, to, progress)
+    transitPlanStamp = Float.NaN
+    transitPlanStart = null
+  }
+
+  /** La guida fra gruppi di [driveExternally], con le coppie scelte per il vetro con cui si disegna adesso ([drawnLiquid]). */
+  private fun groupDrive(from: FluidForm, to: FluidForm, progress: () -> Float): ExternalWindowDrive {
+    val fromSlabs = requireNotNull(slabPiecesOf(from)) { "driveExternally fra gruppi vuole solo lastre: $from" }
+    val toSlabs = requireNotNull(slabPiecesOf(to)) { "driveExternally fra gruppi vuole solo lastre: $to" }
+    val blend = maxOf(groupBlendOf(from), groupBlendOf(to))
+    val byPlace = needsPairs(from, to, drawnLiquid)
+    return ExternalWindowDrive(
       transit = SlabTransit(
-        if (needsPairs(from, to, drawnLiquid)) matchSlabPairs(fromSlabs.inPlaceOrder(), toSlabs.inPlaceOrder()) else matchSlabPairs(fromSlabs, toSlabs),
+        if (byPlace) matchSlabPairs(fromSlabs.inPlaceOrder(), toSlabs.inPlaceOrder()) else matchSlabPairs(fromSlabs, toSlabs),
         blend,
       ).apply {
         configureFusion(from, to)
@@ -257,9 +266,8 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
       overshootInflationX = 0f,
       overshootInflationY = 0f,
       startFrame = null,
+      byPlace = byPlace,
     )
-    transitPlanStamp = Float.NaN
-    transitPlanStart = null
   }
 
   /** Grossolano e sicuro da leggere in composizione: dietro c'è un derivedStateOf. */
@@ -339,8 +347,23 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
   /**
    * R40 · E-280 · Come [liquidBody], ma nullo finché nessuna superficie ha composto questo stato. Lo legge chi decide se
    * chiedere il programma a coppie ([physicsPairsOrder]): la domanda può compilare, e senza `Liquid` non serve a nessuno.
+   *
+   * Una guida può accendersi prima, nella stessa composizione, quando non si sa ancora se i pezzi vanno abbinati per posto
+   * (vetro nuovo) o per lista (tutti gli altri). Quando la superficie lo dice, la guida si rifà se serve: siamo ancora in
+   * composizione, e quella di prima non l'ha disegnata nessuno. Indovinare si vedeva: alla posa saltava un ponte.
    */
   internal var drawnLiquid: Boolean? = null
+    set(value) {
+      if (field == value) return
+      field = value
+      // Senza osservare: chi compone la superficie non deve ricomporsi per una guida che ha appena rifatto.
+      val drive = Snapshot.withoutReadObservation { externalDrive } ?: return
+      if (drive.from is FluidForm.Slab && drive.to is FluidForm.Slab) return
+      if (needsPairs(drive.from, drive.to, value) == drive.byPlace) return
+      externalDrive = groupDrive(drive.from, drive.to, drive.progress)
+      transitPlanStamp = Float.NaN
+      transitPlanStart = null
+    }
 
   /**
    * Se la silhouette la ritaglia lo shader (tier Full) o il clip del layer (tier Balanced).
@@ -406,6 +429,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
    */
   private var heldPaired = false
   private var heldFold = 0f
+  private var heldGather = 0f
 
   /**
    * Vero se la forma, o la meta del viaggio, è un gruppo `restFused`, anche con un pezzo solo: la superficie prepara allora
@@ -474,6 +498,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
     val shown = activeTransit
     val shownPaired = if (shown != null) (shown as? SlabTransit)?.paired == true else heldPaired || origin.isRestFused
     val shownFold = if (shown != null) (shown as? SlabTransit)?.foldAt(shown.progress.value) ?: 0f else heldFold
+    val shownGather = if (shown != null) (shown as? SlabTransit)?.gatherAt(shown.progress.value) ?: 0f else heldGather
     val shownNeck = if (shown != null) shown.neckAt(shown.progress.value) else heldNeck
     val alive = shownNeck != null && shownNeck > -1f
     // Verso un gruppo `restFused`, da un ponte ancora vivo con la fusione di prima: si parte da quella, e la si lascia.
@@ -483,6 +508,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
     if (transit is SlabTransit) {
       if (keepsPairs) transit.keepPairs(origin)
       if (transit.paired) transit.foldStart = if (leavesFold) 1f else shownFold
+      if (shownPaired) transit.gatherStart = maxOf(transit.gatherStart, shownGather)
     }
     if (transit is SlabTransit && shownField != null) transit.inheritField(origin, shownField)
     // Il collo fra i pezzi non riparte da zero se questo viaggio ne interrompe un altro (4.0).
@@ -516,6 +542,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
     heldNeck = null
     heldPaired = false
     heldFold = 0f
+    heldGather = 0f
     transitPlanStamp = Float.NaN
     try {
       // Il viaggio sostituito è orfano: fermarlo libera la coroutine che lo stava animando, senza
@@ -540,6 +567,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
           heldNeck = transit.neckAt(transit.progress.value)
           heldPaired = (transit as? SlabTransit)?.paired == true
           heldFold = (transit as? SlabTransit)?.foldAt(transit.progress.value) ?: 0f
+          heldGather = (transit as? SlabTransit)?.gatherAt(transit.progress.value) ?: 0f
         }
         activeTransit = null
         restPlanForm = null
@@ -556,6 +584,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
     heldNeck = null
     heldPaired = false
     heldFold = 0f
+    heldGather = 0f
     restPlanForm = null
   }
 
@@ -758,7 +787,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
       }
       if (restPlanForm != form) {
         restPlan.clipToBounds = maskInShader
-        buildRestPlan(restPlan, form, heldNeck?.let(::physicsNeckEncode) ?: heldFusion, heldPaired, heldFold)
+        buildRestPlan(restPlan, form, heldNeck?.let(::physicsNeckEncode) ?: heldFusion, heldPaired, heldFold, heldGather)
         if (form is FluidForm.Group && form.restFused) trackBridges(restPlan) else detachedPairs = 0L
         restPlanForm = form
       }
@@ -1081,6 +1110,8 @@ private class ExternalWindowDrive(
   var travelSlab: (() -> FluidForm.Slab?)? = null,
   /** La deformazione di quel contorno ([FluidDropWarp]), condivisa allo stesso modo. */
   var travelWarp: (() -> FluidDropWarp?)? = null,
+  /** Le coppie di [transit] sono scelte per posto e non per lista: vedi [FluidPhysicsState.drawnLiquid]. */
+  val byPlace: Boolean = false,
 ) {
   /** Il traguardo all'oltrepasso [t] > 1: gonfiato attorno al proprio centro (in punto all'1, lui). */
   fun inflatedTarget(to: FluidForm.Slab, t: Float): FluidForm.Slab {
@@ -1194,10 +1225,16 @@ internal class SlabTransit(
   /** Quanto pesa la fusione uno alla volta alla partenza: vedi [foldAt]. */
   var foldStart: Float = 0f
 
+  /** Quanto la partenza e l'arrivo sono una forma ferma di uno o due pezzi: vedi [gatherAt]. */
+  var gatherStart: Float = 0f
+  private var gatherEnd: Float = 0f
+
   /** Il raggio del ponte alla partenza, se è quello di un gruppo che si vedeva fuso; non finito, [blendRadius]. */
   private var startBlend: Float = Float.NaN
 
   fun configureFusion(from: FluidForm, to: FluidForm) {
+    gatherStart = if (slabCountOf(from) <= 2) 1f else 0f
+    gatherEnd = if (slabCountOf(to) <= 2) 1f else 0f
     if (from is FluidForm.Group && from.restFused) {
       origin = from
       neckStart = 1f // Ogni coppia è già limitata dal proprio varco.
@@ -1223,6 +1260,12 @@ internal class SlabTransit(
   /** Quanto pesa ancora la fusione uno alla volta a progresso [t]: [PhysicsRenderPlan.pairFold]. */
   fun foldAt(t: Float): Float =
     if (foldStart > 0f) physicsPairFoldAt(neckClock?.elapsed(t, progress.velocity) ?: t, foldStart) else 0f
+
+  /**
+   * Quanto è vicino, a progresso [t], un capo che da fermo ha uno o due pezzi, 0..1: [PhysicsRenderPlan.pairGather]. Sempre
+   * zero fra gruppi di tre pezzi o più.
+   */
+  fun gatherAt(t: Float): Float = gatherStart + (gatherEnd - gatherStart) * liquidSmoothstep(0f, 1f, t)
 
   fun blendAt(t: Float): Float {
     val target = fusedTarget
@@ -1493,6 +1536,12 @@ internal class PhysicsRenderPlan {
   var pairFold: Float = 0f
 
   /**
+   * Con [paired], quanto si sta arrivando a una forma ferma di uno o due pezzi (o partendo da lì), 0..1: quella la disegna
+   * il programma a otto pezzi, e l'ombra la raggiunge invece di scattare ([SlabTransit.gatherAt], `GlassPairDraw.listed`).
+   */
+  var pairGather: Float = 0f
+
+  /**
    * Vero se il piano è del piano flottante ([buildPlanePlan], F3.2c): il raccordo di ogni pezzo è
    * [physicsPlaneNeckBlend], che conosce le unioni ([pieceUnion]) e l'esponente [neckPinch]. Falso per ogni altro piano.
    */
@@ -1632,6 +1681,7 @@ private fun PhysicsRenderPlan.finishSlabs(count: Int, blend: Float) {
   detachedPairs = 0L
   paired = false
   pairFold = 0f
+  pairGather = 0f
   planeNeck = false
   neckPinch = PhysicsNeckPinchExponent
   pieceUnion.fill(-1)
@@ -1687,6 +1737,7 @@ private fun PhysicsRenderPlan.writeRing(ring: FloatArray, count: Int, smoothPath
   pieceCount = 0
   paired = false
   pairFold = 0f
+  pairGather = 0f
   nominalBlend = 0f
   planeNeck = false
   neckPinch = PhysicsNeckPinchExponent
@@ -1794,16 +1845,16 @@ internal fun buildTransitPlan(plan: PhysicsRenderPlan, transit: Transit, t: Floa
         buildSlabPlan(plan, pairs, transit.blendAt(t), minOf(t, 1f), fusion = 0f,
           startField = if (t > 1f) null else transit.startField)
         plan.fuseByDistance(transit.neckAt(t) ?: 1f)
-        plan.pairUp(transit.paired, transit.foldAt(t))
+        plan.pairUp(transit.paired, transit.foldAt(t), transit.gatherAt(t))
       }
     } else if (t > 1f) {
       buildSlabPlan(plan, transit.overshootPairs(t), transit.blendRadius, 1f, fusion = transit.neckAt(t)?.let(::physicsNeckEncode) ?: 0f)
-      plan.pairUp(transit.paired, transit.foldAt(t))
+      plan.pairUp(transit.paired, transit.foldAt(t), transit.gatherAt(t))
     } else {
       buildSlabPlan(
         plan, transit.pairs, transit.blendAt(t), t, fusion = transit.planFusionAt(t), startField = transit.startField,
       )
-      plan.pairUp(transit.paired, transit.foldAt(t))
+      plan.pairUp(transit.paired, transit.foldAt(t), transit.gatherAt(t))
     }
 
     is RingTransit -> {
@@ -1859,9 +1910,10 @@ internal fun buildSlabPlan(
 }
 
 /** Accende il raggio per coppia ([PhysicsRenderPlan.paired]) se [paired] e i pezzi sono tre o più: con due è la stessa legge. */
-private fun PhysicsRenderPlan.pairUp(paired: Boolean, fold: Float) {
+private fun PhysicsRenderPlan.pairUp(paired: Boolean, fold: Float, gather: Float) {
   this.paired = paired && pieceCount > 2
   pairFold = if (this.paired) fold else 0f
+  pairGather = if (this.paired) gather else 0f
 }
 
 /** Le otto cifre di uno slab fermo: riquadro e raggi, questi tenuti fra zero e mezzo lato. */
@@ -1900,6 +1952,8 @@ internal fun buildRestPlan(
   paired: Boolean = false,
   /** Con [paired], o con un gruppo `restFused`, quanto pesava ancora la fusione uno alla volta. */
   fold: Float = 0f,
+  /** Lo stesso, per quanto era vicina una forma di uno o due pezzi: vedi [SlabTransit.gatherAt]. */
+  gather: Float = 0f,
 ) {
   when (form) {
     is FluidForm.Slab -> {
@@ -1920,7 +1974,7 @@ internal fun buildRestPlan(
         // Una cancellazione durante la salita congela anche la parte di collo già nata.
         plan.fuseByDistance(if (physicsNeckIsTimed(fusion)) physicsNeckDecode(fusion) else 1f)
       }
-      plan.pairUp(paired || form.restFused, fold)
+      plan.pairUp(paired || form.restFused, fold, gather)
     }
 
     is FluidForm.Poly -> {

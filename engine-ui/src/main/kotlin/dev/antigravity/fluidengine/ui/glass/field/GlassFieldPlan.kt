@@ -405,6 +405,9 @@ internal class GlassFieldPlan(val pieces: Int = GlassFieldMaxPieces) {
    */
   var pairFold: Float = 0f
 
+  /** Quanto si arriva a una forma ferma di uno o due pezzi, 0..1, che disegna il nucleo a otto: vedi [GlassPairDraw.listed]. */
+  var pairGather: Float = 0f
+
   /** Una lastra sola, grande [width] x [height], con l'angolo in alto a sinistra nell'origine. */
   fun setSlab(width: Float, height: Float, geometry: GlassSlabGeometry): GlassFieldPlan {
     count = 1
@@ -436,6 +439,7 @@ internal class GlassFieldPlan(val pieces: Int = GlassFieldMaxPieces) {
     pairWide.fill(0f)
     pairReach = 0f
     pairFold = 0f
+    pairGather = 0f
     return this
   }
 
@@ -479,7 +483,7 @@ internal class GlassFieldPlan(val pieces: Int = GlassFieldMaxPieces) {
   /**
    * Cresce tutto il campo di [growth] attorno a ([pivotX], [pivotY]): la superficie premuta. **Ogni lunghezza del piano
    * passa di qui.** Un raggio di fusione rimasto fermo coi pezzi cresciuti assottiglia i ponti, o li spezza (R40 · E2).
-   * [smooth], [paired] e [pairFold] non sono lunghezze. `R40E2PairKernelTest` scorre i campi della classe: uno nuovo che
+   * [smooth], [paired], [pairFold] e [pairGather] non sono lunghezze. `R40E2PairKernelTest` scorre i campi della classe: uno nuovo che
    * manca qui la fa cadere.
    */
   fun grow(pivotX: Float, pivotY: Float, growth: Float) {

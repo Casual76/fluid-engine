@@ -21,11 +21,17 @@
         android:name=".MainActivity"
         android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|fontScale|keyboard|keyboardHidden"
         android:exported="true"
-        android:launchMode="singleTask">
+        android:launchMode="singleTask" />
+    <!-- L'app si apre col nome che aveva fino alla 2.0.0: e' quello che ricordano l'icona messa sulla home e le scorciatoie. Con un nome
+         nuovo il launcher crede che l'app vecchia non ci sia piu', e aggiornando l'icona puo' sparire dal suo posto. -->
+    <activity-alias
+        android:name="dev.antigravity.fluidengine.sample.GalleryActivity"
+        android:exported="true"
+        android:targetActivity=".MainActivity">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
-    </activity>
+    </activity-alias>
   </application>
 </manifest>

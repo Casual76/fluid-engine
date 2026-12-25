@@ -35,6 +35,8 @@ internal fun appLicences(resources: Resources, repository: String): List<FluidLi
   val ours = listOf(
     FluidLicense("Gabarito", "The Gabarito Project Authors", "SIL Open Font License 1.1", "https://github.com/naipefoundry/gabarito", text(R.string.licence_gabarito_role)),
     FluidLicense("liquid-glass", "Bilal Gursen", "MIT", "https://github.com/bilalgursen/liquid-glass", text(R.string.licence_liquidglass_role)),
+    // La porta DataStore dalla 1.1.7, dove l'app tiene l'aspetto scelto. La sua licenza chiede la riga anche a chi la distribuisce compilata.
+    FluidLicense("Protocol Buffers", "Google Inc.", "BSD-3-Clause", "https://github.com/protocolbuffers/protobuf", text(R.string.licence_protobuf_role), maven = "androidx.datastore:datastore-preferences-external-protobuf"),
   )
   return listOf(engine) + carried + ours
 }

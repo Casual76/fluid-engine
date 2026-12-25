@@ -78,7 +78,7 @@ class ElencoTest {
   @Test fun `le licenze dicono l'engine, quello che porta e il carattere`() {
     val licences = appLicences(context.resources, data.repository)
     val names = licences.map { it.name }
-    for (wanted in FluidEngineLicenses.map { it.name } + listOf("Fluid Engine", "Gabarito", "liquid-glass")) assertTrue("manca $wanted", wanted in names)
+    for (wanted in FluidEngineLicenses.map { it.name } + listOf("Fluid Engine", "Gabarito", "liquid-glass", "Protocol Buffers")) assertTrue("manca $wanted", wanted in names)
     assertTrue(licences.all { it.role.isNotBlank() && it.url.startsWith("https://") && it.licence.isNotBlank() })
   }
 

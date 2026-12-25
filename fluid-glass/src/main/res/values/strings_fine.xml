@@ -98,6 +98,7 @@
   <string name="licence_engine_role">The engine of this app. The app is distributed under GPL-3.0.</string>
   <string name="licence_gabarito_role">The typeface of the name, the headings and the hours.</string>
   <string name="licence_liquidglass_role">Design reference for the motion of some of the glass controls. No code was taken.</string>
+  <string name="licence_protobuf_role">How your appearance choices are written on the device.</string>
   <!-- Le righe di crediti dell'engine sono in italiano: queste sono le stesse in inglese, per nome dell'opera. -->
   <string name="licence_role_backdrop">The glass: capture of the background, refracting lens, specular edge, thickness.</string>
   <string name="licence_role_librepods">The buttons (how they grow under your finger, follow it and vibrate) and the pages (how they open, and the back gesture that holds them).</string>

@@ -81,6 +81,7 @@
   <string name="licence_engine_role">Il motore di quest’app. L’app è distribuita sotto GPL-3.0.</string>
   <string name="licence_gabarito_role">Il carattere del nome, dei titoli e delle ore.</string>
   <string name="licence_liquidglass_role">Riferimento di design per il moto di alcuni comandi di vetro. Nessun codice preso.</string>
+  <string name="licence_protobuf_role">Come le scelte di aspetto si scrivono sul dispositivo.</string>
   <!-- In italiano i crediti dell'engine si leggono come li scrive lui: queste voci restano vuote apposta. -->
   <string name="licence_role_backdrop"></string>
   <string name="licence_role_librepods"></string>

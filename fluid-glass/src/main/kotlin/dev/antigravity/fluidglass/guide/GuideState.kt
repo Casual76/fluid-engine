@@ -47,7 +47,7 @@ internal class GuideState(val physics: FluidPhysicsState, val clearInk: FluidPhy
    * zero sarebbe sabbia nuda, e la goccia sotto non si vedrebbe. Quindi l'ultimo terzo della strada lo fa anche svanire.
    */
   val plateCover: Float get() = smooth(PlateGone, PlateFull, plateShare)
-  /** Quanto vetro c'e': svanisce quando il primo pezzo diventa piu' grande della finestra, e resta il luogo. Solo disegnando. */
+  /** Quanto vetro c'e': svanisce quando il pezzo piu' largo, qualunque sia, diventa piu' grande della finestra, e resta il luogo. Solo disegnando. */
   var strength: Float by mutableFloatStateOf(1f); private set
   /** La lente della goccia, a gradini: si legge componendo. */
   var lens: GuideMaterial by mutableStateOf(GuideMaterial.Drop); private set
@@ -117,8 +117,8 @@ internal class GuideState(val physics: FluidPhysicsState, val clearInk: FluidPhy
     if (now.isNotEmpty() && (now != pieces || motion.blendPx != bridge)) {
       pieces = now; stones = motion.stones(now); bridge = motion.blendPx
       physics.snapTo(FluidForm.Group(now, motion.blendPx, restFused = true))
-      val first = now.first().frame.width; val wide = motion.stage.size.width.toFloat()
-      strength = 1f - smooth(wide * .75f, wide + 110f * motion.stage.unit, first)
+      val widest = now.maxOf { it.frame.width }; val wide = motion.stage.size.width.toFloat()
+      strength = 1f - smooth(wide * .75f, wide + 110f * motion.stage.unit, widest)
     }
     plateShare = motion.plateShare; lens = motion.lens
     if (motion.toPlate && now.isNotEmpty()) isShaded = motion.stage.isShade(now.first().frame.center)

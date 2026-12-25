@@ -80,8 +80,8 @@ internal object SandPalette {
     Step.Draw -> Pearl
     Step.Throw -> Coral
     Step.Place -> Night
-    Step.Collect -> hourLight(hour).let { (x, y) ->
-      SandLook(SandKind.Plain, pitch = 20f, angle = -.24f, wave = .9f, base = .7f, elevation = .62f, lightX = x, lightY = y, colors = hourColors(hour))
+    Step.Collect -> groundLight(hour).let { (x, y, much) ->
+      SandLook(SandKind.Plain, pitch = 20f, angle = -.24f, wave = .9f, base = .7f * much, ring = much, elevation = .62f, lightX = x, lightY = y, colors = hourColors(hour))
     }
     Step.Engine -> Cream
   }
@@ -123,7 +123,15 @@ internal object SandPalette {
     return c
   }
 
-  fun isDay(hour: Float): Boolean = wrap(hour).let { it > 5.4f && it < 19.8f }
+  /** Alba e tramonto, e mezze larghezze in ore: dove le ombre cominciano a sbiadire, e dove la luce cambia lato. */
+  private const val Dawn = 5.4f
+  private const val Sunset = 19.8f
+  private const val Twilight = .9f
+  private const val Turning = .25f
+  /** Quanto resta dei solchi nel mezzo del crepuscolo. */
+  private const val Dim = .18f
+
+  fun isDay(hour: Float): Boolean = wrap(hour).let { it > Dawn && it < Sunset }
 
   /** Da dove viene la luce: gira da sinistra a destra passando in alto. Il vettore e' di lunghezza uno. */
   fun hourLight(hour: Float): Pair<Float, Float> {
@@ -132,6 +140,22 @@ internal object SandPalette {
     val a = PI.toFloat() * (1f - t)
     val x = cos(a); val y = -sin(a) * .8f - .25f; val l = hypot(x, y)
     return x / l to y / l
+  }
+
+  /**
+   * La luce sulla sabbia attorno al luogo raccolto: da dove viene, e quanto sono fondi i solchi. Al tramonto il sole e' a destra e la luna a sinistra, e
+   * passando dall'uno all'altra le ombre dei solchi giravano di netto. Come fa il crepuscolo: avvicinandosi al confine le ombre sbiadiscono, e
+   * dall'altra parte tornano dal lato nuovo. In mezzo la luce passa in alto, quando quasi non si vede.
+   */
+  fun groundLight(hour: Float): Triple<Float, Float, Float> {
+    val h = wrap(hour); val from = if (h < 12.6f) h - Dawn else h - Sunset
+    val much = mix(Dim, 1f, ss(Turning, Twilight, abs(from)))
+    if (abs(from) >= Turning) return hourLight(h).let { (x, y) -> Triple(x, y, much) }
+    // Dal lato che lascia a quello che prende, passando in alto: ai due capi e' la luce di sempre.
+    val edge = if (h < 12.6f) Dawn else Sunset
+    val (ax, ay) = hourLight(edge - Turning); val (bx, by) = hourLight(edge + Turning); val t = ss(-Turning, Turning, from)
+    val x = mix(ax, bx, t); val y = mix(ay, by, t) - .8f * sin(PI.toFloat() * t); val l = hypot(x, y)
+    return Triple(x / l, y / l, much)
   }
 
   private fun hourElevation(hour: Float): Float =

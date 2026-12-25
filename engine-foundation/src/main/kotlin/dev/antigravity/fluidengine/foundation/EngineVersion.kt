@@ -13,7 +13,7 @@ package dev.antigravity.fluidengine.foundation
  * `4.0.0-dev`: sopra ogni 3.x per [compareVersions], sotto la 4.0.0, e mai offerta da [isStableVersionNewer].
  */
 object EngineBuild {
-  const val VERSION: String = "4.0.0"
+  const val VERSION: String = "4.0.1"
 }
 
 /**

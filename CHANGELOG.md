@@ -6,7 +6,11 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 
 <!-- nuove versioni qui sopra -->
 
-## 4.0.0 - in lavorazione
+## 4.0.1 - in lavorazione
+- R39.5 — **Solo correzioni: difetti che potevano far perdere dati a una persona, o chiudere l'app a ogni avvio.** Nessuna firma pubblica è cambiata o sparita, e i dati scritti con la 4.0.0 si aprono identici. Da guardare adottandola:
+  - `VaultException.Unavailable` esce più spesso, al posto di `Invalidated`, di `Corrupt` o di una chiave nuova: si riprova, e non si butta niente (E-318, E-315);
+  - un `when` completo su `HostSession` ha il caso `Unreadable` in più: riguarda solo Pampa Store (IA-1);
+  - `AiMemoryBook.answer` può tornare `pending` anche dopo un sì (E-317).
 - R39.5 · Irr19 (`engine-vault`) — **«Questa sezione non si apre più» si distingue da «questo valore è rovinato».** Chiesto da Fluid Keyboard. Con la scheda della sezione rovinata esce `VaultException.CorruptSection(section)`, che è un `Corrupt`: chi lo gestiva non cambia niente, chi vuole può proporre `reset()` solo lì. Una scheda scritta da una versione più nuova resta un `Corrupt` semplice: i dati sono buoni. Prova: `R395Irr19CardTest`.
 - R39.5 · E-320 (`engine-ai`, `engine-ai-mcp`) — **Un file dell'assistente rovinato non si cancella più: va accanto.** Impostazioni, chiavi, connettori e accessi ai connettori ripartivano da vuoto coprendo il file. Ora il file rovinato resta vicino (`….rovinato-<ora>`, gli ultimi due) e `damagedCopiesOf(file)` lo dice: l'app riparte come prima, e può avvisare. Nuovo `AiDataStores.of(context, nome)`, che apre un file di serie una volta per processo. `corruptionHandler()` resta com'era, perché non sa quale file è rovinato: chi si apre il file da sé usi `open(file)`. Prove: `R395E320DamagedStoreTest`, `R395E320ContextStoresTest`.
 - R39.5 · E-316 ed E-317 (`engine-ai-memory`) — **Un ricordo scritto a mano lo cambia solo la persona.** Trovati e corretti da PampAI.
@@ -44,6 +48,8 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   - **La rubrica vuota non copre quella del server.** Se lo stato delle persone è ripartito da vuoto, `exportRubrica` si rifiuta (`IOException`) finché `importRubrica` non ha ripreso la copia, anche dopo un riavvio. `PeopleClient.rubricaRestarted` lo dice; se la copia non si può più aprire, `acceptRestartedRubrica()` la abbandona, ma solo dopo una risposta della persona.
   - **Registro a blob** (`BlobSyncStore`): leggere non salva più. **Promemoria:** un file che non si legge va accanto (`.bak`) invece di sparire. **Aria:** una foto o una trascrizione già pagate non si buttano se all'avvio il disco non risponde.
   - Prove: `FluidStoredFilesTest`, `R395IA1HostTest`, `R395IA1PeopleTest`, `R395BlobSyncStoreTest`, `R395NotifyStoreTest`, `R395ResultsTest`.
+
+## 4.0.0 - in lavorazione
 - R39.4 · Account chiuso (`engine-account`, `engine-account-ui`, `engine-account-host`, `engine-account-testing`) — **Quando Pampa Store tiene chiuso l'Account Pampa, le altre app non invitano più a entrare.** Prima «Accedi con Pampa Store» restava e portava a un avviso «arriva presto».
   - **Contratto (solo un'aggiunta):** la risposta di `state` a chi non è entrato può portare `accountOpen`, un booleano. Solo `false` chiude; se manca, come con lo Store 1.9.1, tutto resta come prima. Chi è dentro riceve la risposta di prima. `AccountState` non cambia.
   - **App, API nuova:** `PampaAccount.accountVisible(context): StateFlow<Boolean>` dice se ha senso mostrare l'account. Per chi è fuori è vero solo dopo una risposta viva dello Store: la copia locale, che può essere di prima della chiusura, non invita nessuno. Quindi, **a ogni avvio dell'app** e non solo al primo, chi è fuori rivede l'invito un attimo dopo, quando lo Store risponde, anche se è aperto o è la 1.9.1; se risponde `unavailable` l'invito aspetta ancora. Chi è dentro si vede dal primo fotogramma, col suo nome, da quando l'app ha scritto una volta il file nuovo `pampa_account_hint`: al primo avvio dopo l'aggiornamento il nome arriva un attimo dopo. Senza Store tutto come prima. Cambia senza riavviare l'app. C'è anche `PampaAccountClient.accountVisible`, per le prove.

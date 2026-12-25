@@ -5,7 +5,7 @@
 # Fluid Engine
 
 Le fondamenta condivise delle app Android di Antigravity, estratte da ClasseViva Expressive. Un repo a sé,
-agganciato a un tag dentro ogni app che lo usa. **Versione documentata: 4.0.0** (schede, catalogo API e changelog allineati).
+agganciato a un tag dentro ogni app che lo usa. **Versione documentata: 4.0.1** (schede, catalogo API e changelog allineati).
 Il ramo 4.0 non ha ancora un tag: dice `4.0.0-dev` finché `engine-release.ps1` non taglia la 4.0.0, e un'app ci si
 aggancia per commit (`engine.commit` in `engine.properties`, vedi `ADOZIONE.md`, «Agganciarsi al ramo 4.0 per commit»).
 

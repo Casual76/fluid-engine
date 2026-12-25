@@ -214,20 +214,20 @@ class PassiTest {
     ui { journey.story.place = "costa"; journey.go(Step.Collect, null, false) }; rest(); rest(); back(); watch("dal passo 8")
   }
 
-  @Test fun `chi torna indietro subito non fa lampeggiare il nome del luogo`() {
-    show(Step.Place); touch(home(1).center); frames(8); back(); frame()
-    // La frase di prima si sta ancora dissolvendo: cambiarla di nuovo adesso farebbe comparire «Cratere» tutto in una volta.
-    repeat(18) { assertEquals("fotogramma $it", "Cratere", journey.current.line?.text); frame() }
-    frames(16); assertNull(journey.current.line); rest()
+  /** Che cosa si vede lo guarda `unione.GuscioTest`; qui, che la scena non aspetta piu' niente per rimettere la sua frase. */
+  @Test fun `chi torna indietro subito rimette subito la frase del passo`() {
+    show(Step.Place); touch(home(1).center); frames(8); assertEquals("Cratere", journey.current.line?.text)
+    back(); frame(); assertNull(journey.current.line); rest()
   }
 
-  @Test fun `il nome del luogo aperto sta su una riga`() {
-    show(Step.Place)
+  @Test fun `il nome del luogo aperto sta su una riga, e i tre sono grandi uguale`() {
+    show(Step.Place); val heights = ArrayList<Float>()
     for (i in 0..2) {
       touch(home(i).center); frames(50); val name = listOf("Duna", "Cratere", "Costa")[i]
       val title = nodes().single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(name) == true && it.config.contains(SemanticsProperties.Heading) }.boundsInRoot
-      assertTrue("$name e' alto ${title.height}", title.height < 100f && title.right <= 336.5f); back(); frames(60); rest()
+      assertTrue("$name e' alto ${title.height}", title.height < 100f && title.right <= 336.5f); heights += title.height; back(); frames(60); rest()
     }
+    assertTrue("i tre nomi sono grandi uguale: $heights", heights.max() - heights.min() < 1f)
   }
 
   @Test fun `il gesto Indietro stringe il luogo sotto il dito, e se ci si ripensa si va avanti`() {

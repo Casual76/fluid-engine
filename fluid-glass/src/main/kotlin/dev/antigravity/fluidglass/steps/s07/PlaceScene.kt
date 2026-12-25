@@ -51,9 +51,7 @@ import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.contract.StepScene
 import dev.antigravity.fluidglass.contract.StepScope
-import dev.antigravity.fluidglass.guide.ChromePlaces
 import dev.antigravity.fluidglass.guide.Gabarito
-import dev.antigravity.fluidglass.guide.PhraseLine
 import dev.antigravity.fluidglass.guide.smooth
 import dev.antigravity.fluidglass.places.NoPlace
 import dev.antigravity.fluidglass.places.PlaceLight
@@ -100,9 +98,6 @@ internal class PlaceScene : StepScene {
   private var dawn = 0f
   private var peeking = false
   private var leaving by mutableStateOf(false)
-  /** Secondi da quando si e' chiesta la frase nuova, e se intanto si e' gia' richiuso: vedi [close]. */
-  private var spoken = 9f
-  private var hushed = false
 
   /** I tre posti sono sempre quelli. Cambia solo quale pezzo ci va, se il vetro aveva gia' dentro un luogo: va al posto del suo. */
   override fun pose(stage: Stage) = PlaceSpots(stage).drops.let { homes -> GuidePose(order.map { homes[it] }, GuideMaterial.Place, blend = 0.dp) }
@@ -165,13 +160,13 @@ internal class PlaceScene : StepScene {
 
   // --- quello che succede
 
-  private fun StepScope.open(i: Int, words: PhraseLine, feel: (FluidHapticEvent) -> Unit) {
+  private fun StepScope.open(i: Int, name: String, feel: (FluidHapticEvent) -> Unit) {
     if (!isActive || chosen >= 0) return
     // Un altro luogo si sta richiudendo e copre ancora questo: passarci davanti adesso sarebbe un salto.
     if (i != top && covered(i)) { waiting = i; ticker.awake(); return }
     guide.lead(order.indexOf(i)); lead(i); chosen = i; top = i; leaving = false; elapsed = 0f; dawn = lights[i].hour; story.place = PlaceKeys[i]
     guide.steer(openPlace(stage), spring = Opening)
-    phrase(words.text, words.size); spoken = 0f; hushed = false; done(); feel(FluidHapticEvent.Open)
+    phrase(name, PhraseSize.Place); done(); feel(FluidHapticEvent.Open)
     ticker.awake()
   }
 
@@ -181,15 +176,11 @@ internal class PlaceScene : StepScene {
     val i = chosen; if (i < 0) return
     chosen = -1; peeking = false
     guide.steer(pose(stage), spring = Closing)
-    goHome(i); feel(FluidHapticEvent.Close)
-    // Una frase cambiata mentre l'altra sta ancora arrivando comparirebbe tutta in un fotogramma: si aspetta che sia arrivata.
-    if (spoken < PhraseTurn) hushed = true else phrase(null)
+    goHome(i); feel(FluidHapticEvent.Close); phrase(null)
   }
 
   private fun StepScope.advance(dt: Float, still: Boolean, open: (Int) -> Unit): Boolean {
     var alive = false
-    if (spoken < PhraseTurn) { spoken += dt; if (still) spoken = PhraseTurn; alive = true }
-    if (hushed && spoken >= PhraseTurn) { hushed = false; phrase(null) }
     if (chosen >= 0 && !peeking && !leaving) {
       elapsed += dt; val light = lights[chosen]
       // Dopo il tramonto si va avanti fino al pomeriggio dopo: la luce non torna mai indietro.
@@ -210,7 +201,7 @@ internal class PlaceScene : StepScene {
     val words = PlaceKeys.map { stringResource(placeName(it)) }; val measurer = rememberTextMeasurer(0)
     val feel = haptics::play
     val s = stage; val labels = remember(s, words) { Labels(s, PlaceSpots(s), words, measurer) }
-    fun openAt(i: Int) = open(i, labels.phrases[i], feel)
+    fun openAt(i: Int) = open(i, words[i], feel)
 
     LaunchedEffect(labels, still) { ticker.awake(); ticker.run { advance(it, still, ::openAt) } }
     // Chi torna qui a meta' passaggio ritrova i suoi luoghi, non quelli del passo che stava arrivando.
@@ -272,8 +263,6 @@ internal class PlaceScene : StepScene {
   private class Labels(stage: Stage, val spots: PlaceSpots, words: List<String>, measurer: TextMeasurer) {
     class Label(val text: TextLayoutResult, val box: Rect)
     val all: List<Label>; val targets: List<Rect>
-    /** Il nome del luogo aperto, al posto della frase. */
-    val phrases: List<PhraseLine>
 
     init {
       fun written(word: String, px: Float) = measurer.measure(word, TextStyle(fontFamily = Gabarito, fontWeight = FontWeight.ExtraBold, fontSize = with(stage.density) { px.toSp() }, letterSpacing = (-.028f).em), density = stage.density)
@@ -281,10 +270,6 @@ internal class PlaceScene : StepScene {
       val texts = words.map { written(it, size) }
       all = texts.mapIndexed { i, t -> Label(t, spots.nameAt(i, t.size.width.toFloat(), size).let { Rect(Offset(it.x, it.y - t.firstBaseline), Size(t.size.width.toFloat(), t.size.height.toFloat())) }) }
       targets = texts.mapIndexed { i, t -> spots.target(i, Size(t.size.width.toFloat(), t.size.height.toFloat()), size) }
-      // RIPIEGO: la frase del guscio lascia posto alla freccia, che in questo passo non c'e', e a 360 dp «Cratere» andrebbe a capo a meta' parola.
-      // Quando il guscio dara' tutta la riga a PhraseSize.Place, qui resta PhraseSize.Place e basta.
-      val big = stage.px(if (stage.landscape) 92f else minOf(stage.phraseSize * 1.72f, stage.width * .21f)); val room = stage.px(ChromePlaces(stage).phraseWidth)
-      phrases = words.map { PhraseLine(it, if (written(it, big).size.width <= room) PhraseSize.Place else PhraseSize.Step) }
     }
   }
 
@@ -296,8 +281,6 @@ internal class PlaceScene : StepScene {
     val Opening = GuideSpring(.62f, .80f)
     val Closing = GuideSpring(.52f, .80f)
     private val Homeward = GuideSpring(.70f, 1f)
-    /** Quanto dura il cambio di frase del guscio, in secondi, con un po' di margine: finche' non e' finito, un altro cambio farebbe un lampo. */
-    private const val PhraseTurn = .55f
     /** Quanto si stringe il luogo aperto quando il gesto Indietro e' tutto tirato. */
     private const val PeekReach = .30f
 

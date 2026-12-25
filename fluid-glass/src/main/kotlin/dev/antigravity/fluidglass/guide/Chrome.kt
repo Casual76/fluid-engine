@@ -126,22 +126,29 @@ internal fun StepWords(slot: Slot, input: JourneyInput, phrases: Boolean, count:
 @Composable
 private fun inkTone(light: Boolean) = animateFloatAsState(if (light) 1f else 0f, spring(1f, stiffnessOf(.24f)), label = "inchiostro")
 
-/** Quando la scena cambia frase, quella di prima se ne va e poi arriva l'altra: mai due insieme leggibili. */
+/**
+ * Quando la scena cambia frase, quella di prima se ne va e poi arriva l'altra: mai due insieme. Chi ci ripensa a meta' riparte da quanto si vede in
+ * quel momento, quindi una frase non compare e non sparisce mai in un fotogramma; e quella che non aveva ancora cominciato a comparire non si vede.
+ */
 @Composable
 private fun Phrase(slot: Slot, line: PhraseLine, light: Boolean, places: ChromePlaces) {
-  var shown by remember { mutableStateOf(line) }; var leaving by remember { mutableStateOf<PhraseLine?>(null) }
-  val swap = remember { Animatable(1f) }; val still = LocalFluidMotionPolicy.current.reducedMotion
-  LaunchedEffect(line) {
-    if (line == shown) return@LaunchedEffect
-    leaving = shown; shown = line
-    if (still) swap.snapTo(1f) else { swap.snapTo(0f); swap.animateTo(1f, tween(450, easing = LinearEasing)) }
-    leaving = null
+  var shown by remember { mutableStateOf(line) }
+  val seen = remember { Animatable(1f) }; val still = LocalFluidMotionPolicy.current.reducedMotion
+  LaunchedEffect(line, still) {
+    if (still) { shown = line; seen.snapTo(1f); return@LaunchedEffect }
+    var pause = 0
+    if (line != shown) { seen.animateTo(0f, tween((PhraseOut * seen.value).roundToInt(), easing = LinearEasing)); shown = line; pause = PhrasePause }
+    if (seen.value < 1f) seen.animateTo(1f, tween((PhraseIn * (1f - seen.value)).roundToInt(), pause, LinearEasing))
   }
   val tone = inkTone(light); val ink = { lerp(DarkInk, LightInk, tone.value) }
-  leaving?.let { PhraseLines(it, slot, places, ink, Modifier.clearAndSetSemantics {}) { 1f - smooth(0f, .4f, swap.value) } }
-  // Il lettore di schermo la sente come titolo: il numero del passo lo dice il riquadro intero (`paneTitle` in JourneyApp).
-  PhraseLines(shown, slot, places, ink, Modifier.clearAndSetSemantics { contentDescription = shown.text.spoken(); heading(); if (slot.line != null) liveRegion = LiveRegionMode.Polite }) { smooth(.5f, 1f, swap.value) }
+  // Il lettore di schermo la sente come titolo, e sente subito quella nuova: il numero del passo lo dice il riquadro intero (`paneTitle` in JourneyApp).
+  PhraseLines(shown, slot, places, ink, Modifier.clearAndSetSemantics { contentDescription = line.text.spoken(); heading(); if (slot.line != null) liveRegion = LiveRegionMode.Polite }) { smooth(0f, 1f, seen.value) }
 }
+
+/** Millisecondi: quanto ci mette una frase ad andarsene, quanto si aspetta, quanto ci mette l'altra ad arrivare (numeri della pagina). */
+private const val PhraseOut = 180
+private const val PhrasePause = 45
+private const val PhraseIn = 225
 
 @Composable
 private fun PhraseLines(line: PhraseLine, slot: Slot, places: ChromePlaces, ink: () -> Color, modifier: Modifier, alpha: () -> Float) {
@@ -150,13 +157,15 @@ private fun PhraseLines(line: PhraseLine, slot: Slot, places: ChromePlaces, ink:
   val style = remember(size) { TextStyle(fontFamily = Gabarito, fontWeight = FontWeight.ExtraBold, fontSize = size, letterSpacing = PhraseSpacing.em, lineHeight = 1f.em, lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)) }
   val paint = remember(resources) { Paint().apply { typeface = resources.getFont(R.font.gabarito_extrabold); textSize = 1000f } }
   val rows = line.text.split('\n')
+  // Il nome di un luogo sta dove non c'e' la freccia, e prende tutta la riga.
+  val wide = if (line.size == PhraseSize.Place) places.right - places.left else places.phraseWidth
   Layout(
     content = { rows.forEach { BasicText(it, style = style, color = { ink() }) } },
     // Prima il posto, poi il nome: il riquadro del lettore di schermo sta dove si vedono le lettere.
     modifier = Modifier.pinned { stage.px(places.left) to stage.px(stage.phraseY) }.then(modifier)
       .graphicsLayer { this.alpha = slot.presence * alpha(); compositingStrategy = CompositingStrategy.ModulateAlpha },
   ) { measurables, _ ->
-    val texts = measurables.map { it.measure(Constraints(maxWidth = stage.px(places.phraseWidth).roundToInt().coerceAtLeast(0))) }
+    val texts = measurables.map { it.measure(Constraints(maxWidth = stage.px(wide).roundToInt().coerceAtLeast(0))) }
     val step = size.toPx()
     // Le righe distano un corpo esatto, da una linea di base all'altra, anche dove una va a capo.
     var y = -texts.first()[FirstBaseline]; val tops = IntArray(texts.size); var last = 0
@@ -188,12 +197,16 @@ private fun phraseSize(stage: Stage, size: PhraseSize): TextUnit {
 @Composable
 internal fun BackButton(stage: Stage, backdrop: GlassBackdropState, visible: Boolean, onBack: () -> Unit) {
   val places = remember(stage) { ChromePlaces(stage) }; val here = shownShare(visible, .35f)
-  if (here > .02f) RoundButton(stage, places.backX, places.backY, 2 * ChromePlaces.Radius * here, backdrop, stringResource(R.string.back), visible, onBack) {
-    FluidIcon(FluidIcons.ArrowBackIosNew, null, Modifier.offset(x = (-1.5f).dp), size = with(stage.density) { stage.px(24f * here).toDp() })
+  val there by remember { derivedStateOf { here() > .02f } }
+  if (there) RoundButton(stage, { places.backX }, places.backY, { ChromePlaces.Radius * here() }, backdrop, stringResource(R.string.back), visible, onBack) {
+    FluidIcon(FluidIcons.ArrowBackIosNew, null, Modifier.offset(x = (-1.5f).dp).side(stage) { 24f * here() })
   }
 }
 
-/** Avanti: tondo da 56 in basso a destra. A gesto riuscito cresce, diventa bianco e fa un piccolo salto. */
+/**
+ * Avanti: tondo da 56 in basso a destra. A gesto riuscito cresce, diventa bianco e fa un piccolo salto. Succede mentre il gesto e' ancora in corso (nel passo 6
+ * la goccia e' appena partita): misure e bianco si leggono misurando e disegnando, e a ricomporsi e' solo il colore della freccia, una volta.
+ */
 @Composable
 internal fun NextButton(stage: Stage, backdrop: GlassBackdropState, visible: Boolean, done: Boolean, onNext: () -> Unit) {
   val places = remember(stage) { ChromePlaces(stage) }; val still = LocalFluidMotionPolicy.current.reducedMotion; val here = shownShare(visible, .40f)
@@ -202,22 +215,31 @@ internal fun NextButton(stage: Stage, backdrop: GlassBackdropState, visible: Boo
     val goal = if (done) 1f else 0f
     if (still) grown.snapTo(goal) else grown.animateTo(goal, spring(.62f, stiffnessOf(.42f), .002f), initialVelocity = if (done && grown.value < 1f) 6f else 0f)
   }
-  if (here <= .02f) return
-  val z = grown.value.coerceIn(0f, 1.3f); val radius = (ChromePlaces.Radius + (ChromePlaces.NextRadius - ChromePlaces.Radius) * z) * here
-  RoundButton(stage, places.right - radius, places.nextY, 2 * radius, backdrop, stringResource(R.string.next), visible, onNext) {
-    val white = z.coerceAtMost(1f)
-    Box(Modifier.matchParentSize().drawBehind { if (white > .02f) drawCircle(Color.White, ((size.minDimension / 2f - stage.px(4f)) * white).coerceAtLeast(0f), alpha = white) })
-    val arrow = Modifier.offset(x = 1.5f.dp).graphicsLayer { rotationZ = 180f }; val side = with(stage.density) { stage.px((23f + 4f * white) * here).toDp() }
-    if (z > .4f) FluidIcon(FluidIcons.ArrowBackIosNew, null, arrow, tint = DarkInk, size = side) else FluidIcon(FluidIcons.ArrowBackIosNew, null, arrow, size = side)
+  val there by remember { derivedStateOf { here() > .02f } }; val dark by remember { derivedStateOf { grown.value > .4f } }
+  if (!there) return
+  val white = { grown.value.coerceIn(0f, 1f) }
+  val radius = { (ChromePlaces.Radius + (ChromePlaces.NextRadius - ChromePlaces.Radius) * grown.value.coerceIn(0f, NextLeap)) * here() }
+  RoundButton(stage, { places.right - radius() }, places.nextY, radius, backdrop, stringResource(R.string.next), visible, onNext) {
+    Box(Modifier.matchParentSize().drawBehind { val w = white(); if (w > .02f) drawCircle(Color.White, ((size.minDimension / 2f - stage.px(4f)) * w).coerceAtLeast(0f), alpha = w) })
+    val arrow = Modifier.offset(x = 1.5f.dp).graphicsLayer { rotationZ = 180f }.side(stage) { (23f + 4f * white()) * here() }
+    if (dark) FluidIcon(FluidIcons.ArrowBackIosNew, null, arrow, tint = DarkInk) else FluidIcon(FluidIcons.ArrowBackIosNew, null, arrow)
   }
 }
 
-/** Un tasto che compare cresce dal suo centro, uno che se ne va si richiude li': il vetro non si dissolve e non si scala, cambia misura. */
+/** Fin dove salta il tasto riuscito, in parti della sua crescita. */
+private const val NextLeap = 1.3f
+
+/** Un quadrato di lato [dp], in dp della sabbia, che cambia misura senza ricomporre: il lato si legge misurando. */
+private fun Modifier.side(stage: Stage, dp: () -> Float): Modifier = layout { m, _ ->
+  val s = stage.px(dp()).roundToInt().coerceAtLeast(0); val p = m.measure(Constraints.fixed(s, s)); layout(s, s) { p.place(0, 0) }
+}
+
+/** Un tasto che compare cresce dal suo centro, uno che se ne va si richiude li': il vetro non si dissolve e non si scala, cambia misura. Si legge misurando. */
 @Composable
-private fun shownShare(visible: Boolean, response: Float): Float {
+private fun shownShare(visible: Boolean, response: Float): () -> Float {
   val share = remember { Animatable(if (visible) 1f else 0f) }; val still = LocalFluidMotionPolicy.current.reducedMotion
   LaunchedEffect(visible) { val goal = if (visible) 1f else 0f; if (still) share.snapTo(goal) else share.animateTo(goal, spring(.9f, stiffnessOf(response), .002f)) }
-  return share.value.coerceAtLeast(0f)
+  return remember(share) { { share.value.coerceAtLeast(0f) } }
 }
 
 /** Chi non vede sente che il gesto e' riuscito. */
@@ -228,13 +250,15 @@ internal fun DoneAnnouncement(slot: Slot) {
   Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = said })
 }
 
+/** Un tasto col centro in [x], [y] e raggio [radius], in dp della sabbia. All'engine si dice una misura che basta sempre, e quella vera gliela da' chi lo misura: cosi' cresce senza ricomporsi. */
 @Composable
-private fun RoundButton(stage: Stage, x: Float, y: Float, size: Float, backdrop: GlassBackdropState, name: String, enabled: Boolean, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+private fun RoundButton(stage: Stage, x: () -> Float, y: Float, radius: () -> Float, backdrop: GlassBackdropState, name: String, enabled: Boolean, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
   FluidGlassIconButton(
-    onClick = { if (enabled) onClick() }, size = with(stage.density) { stage.px(size).toDp() }, backdrop = backdrop,
-    // Il tasto occupa almeno 48 dp anche quando il vetro e' piu' piccolo: si centra su quello che occupa.
-    modifier = Modifier.layout { m, _ -> val p = m.measure(Constraints()); layout(0, 0) { p.place((stage.px(x) - p.width / 2f).roundToInt(), (stage.px(y) - p.height / 2f).roundToInt()) } }
-      .semantics { contentDescription = name },
+    onClick = { if (enabled) onClick() }, size = with(stage.density) { stage.px(2 * ChromePlaces.NextRadius * NextLeap).toDp() }, backdrop = backdrop,
+    modifier = Modifier.layout { m, _ ->
+      val side = stage.px(2 * radius()).roundToInt().coerceAtLeast(0); val p = m.measure(Constraints.fixed(side, side))
+      layout(0, 0) { p.place((stage.px(x()) - side / 2f).roundToInt(), (stage.px(y) - side / 2f).roundToInt()) }
+    }.semantics { contentDescription = name },
     content = { Box(Modifier.matchParentSize(), Alignment.Center, content = content) },
   )
 }

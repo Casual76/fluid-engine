@@ -202,7 +202,7 @@ che li accompagnano, e `ui/page/*`). È una scelta, fatta apposta: i tasti dell'
 esattamente come quelli di LibrePods perché sono i suoi. Chi aggiorna
 un'app a 3.0 la porta sotto GPL-3.0: i sorgenti a chi riceve l'APK, la stessa licenza, e la riga
 nella schermata "informazioni" che `fluidLicensesSection()` già scrive. Il resto dell'engine resta
-com'era (Apache-2.0 dove viene da Kyant).
+com'era (Apache-2.0 dove viene da Kyant). Il testo completo della GPL-3.0 è in [`LICENSE`](LICENSE).
 
 **Il vetro è di Kyant.** Tutta la rifrazione del Fluid Glass — cattura dello sfondo, lente, bordo
 speculare, spessore — è la sua libreria `backdrop`, copiata come sorgente in

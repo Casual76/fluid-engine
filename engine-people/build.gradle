@@ -23,15 +23,11 @@ plugins {
 apply from: "${projectDir}/../versions.gradle"
 
 // E-279 · Moduli che servono solo alle prove. Un'app che non li include deve poter configurare lo stesso la build: le prove di questo
-// modulo allora non si compilano.
+// modulo allora non esistono (svuotare le cartelle non basta: il plugin di Kotlin le rimette).
 def hasAccountTesting = rootProject.findProject(':engine-account-testing') != null
+if (!hasAccountTesting) androidComponents.beforeVariants(androidComponents.selector().all(), { it.enableUnitTest = false })
 
 android {
-  if (!hasAccountTesting) {
-    sourceSets.test.java.srcDirs = []
-    sourceSets.test.kotlin.srcDirs = []
-  }
-
   namespace = 'dev.antigravity.fluidengine.people'
   compileSdk engine.compileSdk
 

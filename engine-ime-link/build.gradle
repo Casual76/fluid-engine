@@ -14,15 +14,11 @@ plugins {
 apply from: "${projectDir}/../versions.gradle"
 
 // E-279 · Moduli che servono solo alle prove. Un'app che non li include deve poter configurare lo stesso la build: le prove di questo
-// modulo allora non si compilano.
+// modulo allora non esistono (svuotare le cartelle non basta: il plugin di Kotlin le rimette).
 def hasAiBridge = rootProject.findProject(':engine-ai-bridge') != null
+if (!hasAiBridge) androidComponents.beforeVariants(androidComponents.selector().all(), { it.enableUnitTest = false })
 
 android {
-  if (!hasAiBridge) {
-    sourceSets.test.java.srcDirs = []
-    sourceSets.test.kotlin.srcDirs = []
-  }
-
   namespace = 'dev.antigravity.fluidengine.imelink'
   compileSdk engine.compileSdk
 

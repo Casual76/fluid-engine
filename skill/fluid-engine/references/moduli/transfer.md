@@ -68,10 +68,7 @@ lo stesso validatore e lo stesso totale → continua; `206` con un altro validat
 `If-Range`) → ricomincia da capo; `200` → il server non riprende (o il file è cambiato): ricomincia da capo, e la riga lo dice
 («Ricomincia da capo dopo una pausa»); `416` con il file già intero → finito. `Accept-Encoding: identity` sempre (con gzip la
 lunghezza e i `Range` sarebbero del contenuto compresso). Alla fine: il peso atteso e l'impronta SHA-256, se l'app li dà. Una
-pausa o un annullamento arrivati prima che il file prenda il nome definitivo (anche all'ultima lettura, sul ramo `416`, durante
-la verifica SHA-256 o mentre il lavoro sta entrando in esecuzione) valgono sempre: il parziale non diventa il file e viene tolto
-su annullamento; dopo la rinomina definitiva il file resta completo, lo stato dice `Completed`, e `remove` non cancella mai il
-file già completo né blocca il canale dei comandi (R39.5 · T9, `R395T9CancelTransferTest`).
+pausa o un annullamento arrivati con l'ultima lettura valgono: il parziale non diventa il file.
 
 **I rinvii** si seguono a mano, fino a cinque, anche quelli che cambiano protocollo (un host di release che passa al suo CDN),
 relativi compresi; il `308` è un rinvio come gli altri, tranne per i pezzi dei caricamenti (`Content-Range`), dove è la conferma.
@@ -91,8 +88,7 @@ pezzi (tre `308` senza progresso) è un errore.
 
 **La pausa vera.** `pause(id)` chiude la connessione dal thread di chi chiama: una lettura bloccata su un server lento si
 ferma subito, il file a metà resta, e `resume(id)` riparte con `Range`. Lo stesso quando il sistema ferma il lavoro
-(l'annullamento chiude la connessione): il trasferimento torna in coda da dov'era, a meno che prima non fosse già arrivato un
-`cancel` o una `pause` (o la rinomina definitiva non fosse già compiuta), che mantengono il loro stato (R39.5 · T9).
+(l'annullamento chiude la connessione): il trasferimento torna in coda da dov'era.
 
 **La velocità e il tempo che manca.** Una media che dimentica piano (costante di tempo 3 s, a occhio), misurata ogni 200 ms;
 il tempo che manca compare dopo 2 s di misure. All'interfaccia arrivano quattro volte al secondo (`progressIntervalMillis`);

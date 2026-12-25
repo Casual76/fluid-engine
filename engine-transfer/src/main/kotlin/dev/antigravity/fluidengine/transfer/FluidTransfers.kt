@@ -215,9 +215,6 @@ class FluidTransfers(
   /** Dove si scrive il file a meta' (il file vero; le prove ci mettono un disco che si riempie). */
   internal var partOutput: (File, Boolean) -> java.io.OutputStream = { file, append -> FileOutputStream(file, append) }
 
-  /** Come si calcola l'impronta del file a meta' (di serie [sha256Of]; le prove ci agganciano un annullamento). */
-  internal var hashFile: (File) -> String = { file -> sha256Of(file) }
-
   init {
     scope.launch {
       ensureLoaded()
@@ -397,38 +394,11 @@ class FluidTransfers(
   override fun cancel(id: String) {
     active[id]?.stop(TransferStop.Cancel)
     command {
-      var toStop: TransferControl? = null
-      var toDiscard: FluidTransferRecord? = null
-      val updated = synchronized(lock) {
-        val running = active[id]
-        val current = records[id] ?: return@synchronized null
-        when {
-          current.state.finished -> null
-          current.state == FluidTransferState.Running && running != null -> {
-            if (running.mark(TransferStop.Cancel)) {
-              toStop = running
-            }
-            null
-          }
-          else -> {
-            if (running != null && running.mark(TransferStop.Cancel)) {
-              toStop = running
-            }
-            toDiscard = current
-            current.copy(
-              state = FluidTransferState.Cancelled,
-              finishedAtMillis = wall(),
-              waitingFor = emptyList(),
-              updatedAtMillis = wall(),
-            ).also { records[id] = it }
-          }
-        }
-      }
-      toStop?.disconnect()
-      if (toDiscard != null) discardPartial(toDiscard!!)
-      if (updated != null) {
-        persist(updated)
-        publish()
+      if (active[id] == null) {
+        val record = synchronized(lock) { records[id] } ?: return@command
+        if (record.state.finished) return@command
+        discardPartial(record)
+        edit(id) { it.copy(state = FluidTransferState.Cancelled, finishedAtMillis = wall(), waitingFor = emptyList()) }
       }
       schedule()
     }
@@ -445,35 +415,18 @@ class FluidTransfers(
     }
   }
 
-  /** Toglie [id] dalla lista: annulla se e' in giro (e cancella il file a meta', mai un file gia' completo). */
+  /** Toglie [id] dalla lista: annulla se e' in giro (e cancella il file a meta'). */
   fun remove(id: String) {
     active[id]?.stop(TransferStop.Cancel)
     command {
-      var toStop: TransferControl? = null
-      var toDiscard: FluidTransferRecord? = null
-      var removed = false
-      synchronized(lock) {
-        val running = active[id]
-        val current = records[id]
-        if (running != null && running.mark(TransferStop.Cancel)) {
-          toStop = running
-        }
-        if (current != null) {
-          // Se il lavoro e' in corso il canale dei comandi non si blocca ad aspettare: execute chiude lo stream e
-          // toglie il solo parziale se non ha gia' rinominato il file definitivo.
-          if (current.state != FluidTransferState.Running && !current.state.finished) toDiscard = current
-          records.remove(id)
-          removed = true
-        }
-      }
-      toStop?.disconnect()
-      if (toDiscard != null) discardPartial(toDiscard!!)
-      if (removed) {
-        integrityFailures.remove(id)
-        forget(id)
-        publish()
-        schedule()
-      }
+      // Chi era in corso si ferma da se' (e toglie il file a meta'): si aspetta che lo abbia fatto.
+      while (active.containsKey(id)) kotlinx.coroutines.delay(10L)
+      val record = synchronized(lock) { records.remove(id) } ?: return@command
+      integrityFailures.remove(id)
+      if (!record.state.finished) discardPartial(record)
+      forget(id)
+      publish()
+      schedule()
     }
   }
 
@@ -587,54 +540,50 @@ class FluidTransfers(
 
   private suspend fun execute(start: FluidTransferRecord, onProgress: suspend (FluidTransferOverview) -> Unit): TransferOutcome {
     val control = TransferControl()
-    // Prima il freno, poi lo stato: una pausa o un annullamento che arriva in mezzo trova l'uno o l'altro.
+    // Prima il freno, poi lo stato: una pausa che arriva in mezzo trova l'uno o l'altro.
     active[start.id] = control
-    val running = synchronized(lock) {
-      if (control.reason != null) return@synchronized null
-      val current = records[start.id] ?: return@synchronized null
-      if (current.state != FluidTransferState.Queued && current.state != FluidTransferState.Waiting) return@synchronized null
-      current.copy(state = FluidTransferState.Running, waitingFor = emptyList(), updatedAtMillis = wall())
-        .also { records[start.id] = it }
+    val running = edit(start.id) {
+      if (it.state == FluidTransferState.Queued || it.state == FluidTransferState.Waiting) {
+        it.copy(state = FluidTransferState.Running, waitingFor = emptyList())
+      } else {
+        it
+      }
     }
-    if (running == null) {
-      if (control.reason != null) applyEarlyStop(start, control)
-      active.remove(start.id, control)
+    if (running?.state != FluidTransferState.Running) {
+      active.remove(start.id)
       return TransferOutcome.Other
     }
-    persist(running)
-    publish()
     val rate = TransferRate()
     live = start.id to rate
-    val session = Session(running, control, rate, onProgress)
+    val session = Session(start.id, control, rate, onProgress)
     try {
       val done = stopOnCancel(control) {
         if (start.request.direction == FluidTransferDirection.Upload) upload(session) else download(session)
       }
-      val finalDone = control.committedBytes ?: done
-      if (!control.isCommitted && control.reason != null) return stopped(start, control)
-      completeRecord(start.id, finalDone, control)
+      edit(start.id) {
+        it.copy(
+          state = FluidTransferState.Completed,
+          bytesDone = done,
+          bytesTotal = if (it.bytesTotal > 0L) it.bytesTotal else done,
+          failure = null,
+          waitingFor = emptyList(),
+          finishedAtMillis = wall(),
+        )
+      }
+      integrityFailures.remove(start.id)
+      trimFinished()
       return TransferOutcome.Completed
     } catch (cancelled: CancellationException) {
-      // Il sistema ha fermato il lavoro (o la coda si chiude): se il file ha gia' preso il nome definitivo
-      // lo stato resta Completed; se intanto era arrivato Annulla (o Pausa), quel comando vince sulla ripresa in coda.
+      // Il sistema ha fermato il lavoro (o la coda si chiude): si riprende da qui al prossimo giro.
       withContext(NonCancellable) {
-        val committed = control.committedBytes
-        if (committed != null) {
-          completeRecord(start.id, committed, control)
-        } else {
-          session.flush()
-          stopped(start, control, fallback = TransferStop.Shutdown)
-        }
+        session.flush()
+        edit(start.id) { if (it.state == FluidTransferState.Running) it.copy(state = FluidTransferState.Queued) else it }
       }
       throw cancelled
     } catch (error: Throwable) {
-      val committed = control.committedBytes
-      if (committed != null) {
-        completeRecord(start.id, committed, control)
-        return TransferOutcome.Completed
-      }
       session.flush()
-      if (control.reason != null) return stopped(start, control)
+      val stop = control.reason
+      if (stop != null) return stopped(start.id, stop)
       val failure = when (error) {
         is TransferException -> error.failure
         is java.net.SocketTimeoutException -> FluidTransferFailure.network("tempo scaduto")
@@ -646,13 +595,11 @@ class FluidTransfers(
       // La rete se n'e' andata a meta': non e' un errore, e' un'attesa.
       val permit = permitFor(synchronized(lock) { records[start.id] } ?: start)
       if (failure.kind == FluidTransferFailure.Network && !permit.allowed) {
-        if (editRunningOrStop(start.id, control) { it.copy(state = FluidTransferState.Waiting, waitingFor = permit.reasons) }) {
-          return stopped(start, control)
-        }
+        edit(start.id) { it.copy(state = FluidTransferState.Waiting, waitingFor = permit.reasons) }
         return TransferOutcome.Other
       }
       var outcome = TransferOutcome.Other
-      val sawStop = editRunningOrStop(start.id, control) {
+      edit(start.id) {
         val attempts = it.attempts + 1
         // R38 · E-122: dopo un file diverso da quello atteso vale il tetto della richiesta, se lo dice, contato a parte
         // dagli altri errori: un file sbagliato ha sempre il suo scaricamento nuovo da zero, entro il tetto.
@@ -670,78 +617,10 @@ class FluidTransfers(
           it.copy(state = FluidTransferState.Failed, failure = failure, attempts = attempts, finishedAtMillis = wall())
         }
       }
-      if (sawStop) return stopped(start, control)
       return outcome
     } finally {
-      active.remove(start.id, control)
+      active.remove(start.id)
       if (live?.first == start.id) live = null
-      publish()
-    }
-  }
-
-  private fun completeRecord(id: String, done: Long, control: TransferControl) {
-    val updated = edit(id) {
-      if (it.state == FluidTransferState.Running && active[id] === control) {
-        it.copy(
-          state = FluidTransferState.Completed,
-          bytesDone = done,
-          bytesTotal = if (it.bytesTotal > 0L) it.bytesTotal else done,
-          failure = null,
-          waitingFor = emptyList(),
-          finishedAtMillis = wall(),
-        )
-      } else {
-        it
-      }
-    }
-    if (updated?.state == FluidTransferState.Completed) {
-      integrityFailures.remove(id)
-      trimFinished()
-    }
-  }
-
-  /** Aggiorna il record ancora [FluidTransferState.Running] sotto `lock`; torna vero se intanto e' arrivato uno stop. */
-  private fun editRunningOrStop(id: String, control: TransferControl, change: (FluidTransferRecord) -> FluidTransferRecord): Boolean {
-    var sawStop = false
-    val updated = synchronized(lock) {
-      if (control.reason != null) {
-        sawStop = true
-        return@synchronized null
-      }
-      val current = records[id] ?: return@synchronized null
-      if (current.state != FluidTransferState.Running || active[id] !== control) return@synchronized null
-      val next = change(current)
-      if (next == current) return@synchronized null
-      next.copy(updatedAtMillis = wall()).also { records[id] = it }
-    }
-    if (sawStop) return true
-    if (updated != null) {
-      persist(updated)
-      publish()
-    }
-    return false
-  }
-
-  private fun applyEarlyStop(start: FluidTransferRecord, control: TransferControl) {
-    var discard = false
-    val updated = synchronized(lock) {
-      val stop = control.reason ?: return@synchronized null
-      val current = records[start.id] ?: return@synchronized null
-      if (current.state != FluidTransferState.Queued && current.state != FluidTransferState.Waiting) return@synchronized null
-      val next = when (stop) {
-        TransferStop.Pause -> current.copy(state = FluidTransferState.Paused, waitingFor = emptyList())
-        TransferStop.Cancel -> {
-          discard = true
-          current.copy(state = FluidTransferState.Cancelled, finishedAtMillis = wall(), waitingFor = emptyList())
-        }
-        is TransferStop.Conditions -> current.copy(state = FluidTransferState.Waiting, waitingFor = stop.reasons)
-        TransferStop.Shutdown -> return@synchronized null
-      }
-      next.copy(updatedAtMillis = wall()).also { records[start.id] = it }
-    }
-    if (discard) discardPartial(start)
-    if (updated != null) {
-      persist(updated)
       publish()
     }
   }
@@ -767,26 +646,15 @@ class FluidTransfers(
     }
   }
 
-  private fun stopped(start: FluidTransferRecord, control: TransferControl, fallback: TransferStop? = null): TransferOutcome {
-    var discard = false
-    val updated = synchronized(lock) {
-      val stop = control.reason ?: fallback ?: return@synchronized null
-      if (stop == TransferStop.Cancel && !control.isCommitted) discard = true
-      val current = records[start.id] ?: return@synchronized null
-      if (current.state != FluidTransferState.Running || active[start.id] !== control) return@synchronized null
-      val next = when (stop) {
-        TransferStop.Pause -> current.copy(state = FluidTransferState.Paused, waitingFor = emptyList())
-        TransferStop.Cancel -> current.copy(state = FluidTransferState.Cancelled, finishedAtMillis = wall(), waitingFor = emptyList())
-        is TransferStop.Conditions -> current.copy(state = FluidTransferState.Waiting, waitingFor = stop.reasons)
-        TransferStop.Shutdown -> current.copy(state = FluidTransferState.Queued)
+  private fun stopped(id: String, stop: TransferStop): TransferOutcome {
+    when (stop) {
+      TransferStop.Pause -> edit(id) { it.copy(state = FluidTransferState.Paused) }
+      TransferStop.Cancel -> {
+        synchronized(lock) { records[id] }?.let(::discardPartial)
+        edit(id) { it.copy(state = FluidTransferState.Cancelled, finishedAtMillis = wall()) }
       }
-      if (next == current) return@synchronized null
-      next.copy(updatedAtMillis = wall()).also { records[start.id] = it }
-    }
-    if (discard) discardPartial(start)
-    if (updated != null) {
-      persist(updated)
-      publish()
+      is TransferStop.Conditions -> edit(id) { it.copy(state = FluidTransferState.Waiting, waitingFor = stop.reasons) }
+      TransferStop.Shutdown -> edit(id) { it.copy(state = FluidTransferState.Queued) }
     }
     return TransferOutcome.Other
   }
@@ -810,9 +678,7 @@ class FluidTransfers(
         headers["Range"] = "bytes=$offset-"
         session.record.validator?.let { headers["If-Range"] = it }
       }
-      val credentials = authorizer.headers(request)
-      session.control.check()
-      val response = http.open("GET", request.url, headers, credentials, session.control::attach)
+      val response = http.open("GET", request.url, headers, authorizer.headers(request), session.control::attach)
       try {
         val total: Long
         var resumable = session.record.resumable
@@ -847,7 +713,6 @@ class FluidTransfers(
             total = response.contentLength.takeIf { it > 0L } ?: request.expectedBytes
           }
           416 -> {
-            session.control.check()
             val known = session.record.bytesTotal
             if (known > 0L && offset >= known) return finishDownload(session, part, target, offset)
             if (restarted) throw TransferException(FluidTransferFailure.server(416))
@@ -892,24 +757,21 @@ class FluidTransfers(
   }
 
   private fun finishDownload(session: Session, part: File, target: File, done: Long): Long {
-    session.control.check()
     val request = session.record.request
     if (request.expectedBytes > 0L && done != request.expectedBytes) {
       part.delete()
       throw TransferException(FluidTransferFailure.integrity("$done byte invece di ${request.expectedBytes}"))
     }
     request.sha256?.takeIf { it.isNotBlank() }?.let { expected ->
-      val actual = onDisk { hashFile(part) }
-      session.control.check()
+      val actual = onDisk { sha256Of(part) }
       if (!actual.equals(expected.trim(), ignoreCase = true)) {
         part.delete()
         throw TransferException(FluidTransferFailure.integrity("impronta diversa"))
       }
     }
-    return session.control.commitOrStop(done) {
-      if (target.exists() && !target.delete()) throw TransferException(FluidTransferFailure.storage("il file vecchio non si toglie"))
-      if (!part.renameTo(target)) throw TransferException(FluidTransferFailure.storage("il file non si rinomina"))
-    }
+    if (target.exists() && !target.delete()) throw TransferException(FluidTransferFailure.storage("il file vecchio non si toglie"))
+    if (!part.renameTo(target)) throw TransferException(FluidTransferFailure.storage("il file non si rinomina"))
+    return done
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -1046,24 +908,21 @@ class FluidTransfers(
 
   /** Un trasferimento in corso: l'avanzamento in memoria, scritto su disco ogni tanto e mostrato quattro volte al secondo. */
   private inner class Session(
-    initial: FluidTransferRecord,
+    val id: String,
     val control: TransferControl,
     val rate: TransferRate,
     val onProgress: suspend (FluidTransferOverview) -> Unit,
   ) {
-    val id: String = initial.id
-    @Volatile private var lastRecord: FluidTransferRecord = initial
     private var lastShown = Long.MIN_VALUE / 2
     private var lastSaved = Long.MIN_VALUE / 2
     private var lastChecked = ticks()
     private var lastSample = Long.MIN_VALUE / 2
     private var pendingBytes: Long? = null
 
-    val record: FluidTransferRecord
-      get() = synchronized(lock) { records[id]?.also { lastRecord = it } ?: lastRecord }
+    val record: FluidTransferRecord get() = synchronized(lock) { records.getValue(id) }
 
     fun update(change: (FluidTransferRecord) -> FluidTransferRecord) {
-      edit(id) { if (it.state == FluidTransferState.Running && active[id] === control) change(it) else it }
+      edit(id, change)
     }
 
     /** L'avanzamento a [bytes]: in memoria sempre, all'interfaccia ogni [FluidTransferConfig.progressIntervalMillis]. */
@@ -1092,13 +951,8 @@ class FluidTransfers(
       lastShown = now
       val save = force || now - lastSaved >= config.persistIntervalMillis
       if (save) lastSaved = now
-      val saved = synchronized(lock) {
-        val current = records[id]?.takeIf { it.state == FluidTransferState.Running && active[id] === control } ?: return@synchronized null
-        val next = current.copy(bytesDone = bytes, updatedAtMillis = wall())
-        records[id] = next
-        if (save) next else null
-      }
-      saved?.let(::persist)
+      synchronized(lock) { records[id]?.let { records[id] = it.copy(bytesDone = bytes, updatedAtMillis = wall()) } }
+      if (save) synchronized(lock) { records[id] }?.let(::persist)
       pendingBytes = null
       publish()
       return true
@@ -1107,11 +961,8 @@ class FluidTransfers(
     /** Scrive l'ultimo avanzamento rimasto in memoria (prima di una pausa, di un errore, di uno stop). */
     fun flush() {
       val bytes = pendingBytes
-      val updated = synchronized(lock) {
-        val current = records[id]?.takeIf { it.state == FluidTransferState.Running && active[id] === control } ?: return@synchronized null
-        if (bytes != null) current.copy(bytesDone = bytes).also { records[id] = it } else current
-      }
-      updated?.let(::persist)
+      synchronized(lock) { records[id]?.let { if (bytes != null) records[id] = it.copy(bytesDone = bytes) } }
+      synchronized(lock) { records[id] }?.let(::persist)
       pendingBytes = null
     }
   }
@@ -1301,55 +1152,26 @@ internal sealed class TransferStop {
 
 /**
  * Il freno di un trasferimento in corso: un comando ([stop]) chiude anche la connessione, cosi' una lettura bloccata
- * (un server lento) si ferma subito. [commitOrStop] e' l'unico punto di decisione prima che il file prenda il nome
- * definitivo: un annullamento arrivato prima vince sempre; uno arrivato dopo trova [isCommitted] vero e lascia il file
- * completo.
+ * (un server lento) si ferma subito.
  */
 internal class TransferControl {
-  private val gate = Any()
-
   @Volatile var reason: TransferStop? = null
     private set
 
-  @Volatile var committedBytes: Long? = null
-    private set
-
   @Volatile private var connection: HttpURLConnection? = null
-
-  val isCommitted: Boolean get() = committedBytes != null
 
   fun attach(connection: HttpURLConnection) {
     this.connection = connection
     if (reason != null) runCatching { connection.disconnect() }
   }
 
-  /** Segna lo stop in memoria (senza I/O); torna falso se il file ha gia' preso il nome definitivo. */
-  fun mark(why: TransferStop): Boolean = synchronized(gate) {
-    if (committedBytes != null) return@synchronized false
-    if (reason == null || (why == TransferStop.Cancel && reason != TransferStop.Cancel)) {
-      reason = why
-    }
-    true
-  }
-
-  fun disconnect() {
-    connection?.let { runCatching { it.disconnect() } }
-  }
-
   fun stop(why: TransferStop) {
-    if (mark(why)) disconnect()
+    if (reason == null) reason = why
+    connection?.let { runCatching { it.disconnect() } }
   }
 
   /** Lancia se qualcuno ha chiesto di fermarsi. */
   fun check() {
-    val why = reason
-    if (why != null) throw IOException("fermato: $why")
-  }
-
-  fun commitOrStop(done: Long, publish: () -> Unit): Long = synchronized(gate) {
-    check()
-    publish()
-    committedBytes = done
-    done
+    if (reason != null) throw IOException("fermato: $reason")
   }
 }

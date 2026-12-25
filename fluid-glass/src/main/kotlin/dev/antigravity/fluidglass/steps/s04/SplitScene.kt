@@ -85,10 +85,13 @@ internal class SplitScene : StepScene {
     else -> stage.at(stage.width * .26f, stage.height * .59f)
   }
 
-  /** La seconda goccia se ne va in alto a destra. Si legge dove sta mentre si disegna, non quando si compone. */
+  /**
+   * La seconda goccia se ne va in alto a destra, dove la porta anche [help]. Si legge dove sta mentre si disegna, non quando si compone. Il tratto e' lungo
+   * apposta: chi lo copia si ferma prima, e la goccia deve staccarsi lo stesso.
+   */
   override fun invite(scope: StepScope): InviteGesture = gesture ?: InviteGesture { u ->
     val s = scope.stage; val from = scope.guide.pieces.getOrNull(Puller)?.frame?.center ?: Offset.Zero
-    lerp(from, if (s.landscape) s.at(s.width / 2f + 260f, s.height * .45f - 70f) else s.at(s.width * .77f, max(s.height * .235f, s.free(step).top / s.unit + 40f)), u)
+    lerp(from, if (s.landscape) s.at(s.width / 2f + 260f, s.height * .45f - 70f) else s.at(s.width * .80f, max(s.height * .20f, s.free(step).top / s.unit + 40f)), u)
   }.also { gesture = it }
 
   @Composable

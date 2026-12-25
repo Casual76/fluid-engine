@@ -52,6 +52,12 @@ internal object FakeAndroidKeyStore {
 
   val entries = LinkedHashMap<String, Entry>()
   var failNextCipherInit = false
+
+  /** R39.5 · Quello che il servizio delle chiavi lancia al posto di rispondere a `getKey` (la chiave c'è). */
+  var onGetKey: (() -> Unit)? = null
+
+  /** R39.5 · Lo stesso per `doFinal`. */
+  var onFinish: (() -> Unit)? = null
   var strongBoxAvailable = false
   var deviceSecure = true
   var biometricsEnrolled = true
@@ -73,6 +79,8 @@ internal object FakeAndroidKeyStore {
   fun reset() {
     entries.clear()
     failNextCipherInit = false
+    onGetKey = null
+    onFinish = null
     strongBoxAvailable = false
     deviceSecure = true
     biometricsEnrolled = true
@@ -164,6 +172,7 @@ class FakeKeyStoreSpi : KeyStoreSpi() {
   private val entries get() = FakeAndroidKeyStore.entries
 
   override fun engineGetKey(alias: String, password: CharArray?): Key? {
+    FakeAndroidKeyStore.onGetKey?.invoke()
     val entry = entries[alias] ?: return null
     return if (entry.secret != null) FakeSecretKey(alias) else FakePrivateKey(alias)
   }
@@ -289,6 +298,7 @@ abstract class FakeKeystoreCipherSpi(private val transformation: String) : Ciphe
 
   private fun guard() {
     val e = entry ?: throw IllegalStateException("non inizializzato")
+    FakeAndroidKeyStore.onFinish?.invoke()
     if (e.invalid) throw IllegalBlockSizeException().apply { initCause(KeyPermanentlyInvalidatedException()) }
     if (e.spec.isUserAuthenticationRequired && FakeAndroidKeyStore.perUse(e.spec) && !FakeAndroidKeyStore.consumeApproval()) {
       throw IllegalBlockSizeException().apply { initCause(KeyStoreException("Key user not authenticated")) }

@@ -1,0 +1,204 @@
+package dev.antigravity.fluidengine.vault
+
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.security.UnrecoverableKeyException
+import javax.crypto.BadPaddingException
+import javax.crypto.IllegalBlockSizeException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * R39.5 · E-315 e IA-2 · **Un inciampo del Keystore non è una chiave persa.** Il servizio delle chiavi che non risponde per
+ * un istante diventava `Invalidated(KeyLost)` o `Corrupt`, e chi le riceve butta: le chiavi API, i file dello Store, un
+ * DataStore intero. Oppure diventava «la chiave non c'è», e l'engine ne faceva una nuova sopra quella buona.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], manifest = Config.NONE)
+class R395E315KeystoreTest {
+  private val dir: File = Files.createTempDirectory("e315").toFile()
+
+  @Before fun install() = StumblingKeyStore.install()
+  @After fun uninstall() = StumblingKeyStore.uninstall()
+
+  /** Il servizio delle chiavi non risponde: come lo dice `getKey`, con la causa. */
+  private fun busy() = UnrecoverableKeyException("Failed to obtain information about key").apply { initCause(Exception("SYSTEM_ERROR")) }
+
+  private inline fun failure(block: () -> Unit): Throwable? = runCatching { block() }.exceptionOrNull()
+
+  private fun assertUnavailable(e: Throwable?) {
+    assertTrue("atteso Unavailable, è $e", e is VaultException.Unavailable)
+    assertEquals(VaultUnavailability.KeystoreError, (e as VaultException.Unavailable).reason)
+  }
+
+  // --- La chiave diretta --------------------------------------------------------------------------------------------
+
+  private fun key() = FluidKeystoreKey("prova.e315", AndroidVaultKeystore())
+
+  @Test fun `il servizio che non risponde è non disponibile, non una chiave persa`() {
+    val sealed = key().seal("segreto".toByteArray())
+    StumblingKeyStore.onGetKey = { throw busy() }
+    assertUnavailable(failure { key().open(sealed) })
+    StumblingKeyStore.calm()
+    assertArrayEquals("segreto".toByteArray(), key().open(sealed))
+  }
+
+  @Test fun `una chiave invalidata per sempre è persa, con la causa o senza`() {
+    val sealed = key().seal("segreto".toByteArray())
+    val forever = listOf(
+      // Android 8–16: `getKey` rifà l'eccezione col solo messaggio, senza causa.
+      UnrecoverableKeyException("User changed or deleted their auth credentials"),
+      UnrecoverableKeyException("Key permanently invalidated"),
+      UnrecoverableKeyException("Failed to obtain information about key").apply { initCause(KeyPermanentlyInvalidatedException()) },
+    )
+    for (error in forever) {
+      StumblingKeyStore.onGetKey = { throw error }
+      assertTrue("${error.message}", failure { key().open(sealed) } is VaultException.Invalidated)
+    }
+    StumblingKeyStore.calm()
+    StumblingKeyStore.keys.clear()
+    assertTrue("una chiave che non c'è più", failure { key().open(sealed) } is VaultException.Invalidated)
+  }
+
+  @Test fun `una chiave che per un istante sembra mancare non si rifà`() {
+    val first = key().seal("prima".toByteArray())
+    StumblingKeyStore.lies = 1 // containsAlias dice «no» per errore, getKey risponde
+    val second = key().seal("seconda".toByteArray())
+    assertEquals("una chiave sola", 1, StumblingKeyStore.created)
+
+    StumblingKeyStore.lies = 1
+    StumblingKeyStore.onGetKey = { throw busy() }
+    assertUnavailable(failure { key().seal("terza".toByteArray()) })
+    StumblingKeyStore.lies = 1
+    assertTrue("nel dubbio la chiave c'è", key().exists)
+    StumblingKeyStore.calm()
+    assertEquals(1, StumblingKeyStore.created)
+    assertArrayEquals("prima".toByteArray(), key().open(first))
+    assertArrayEquals("seconda".toByteArray(), key().open(second))
+  }
+
+  @Test @Config(sdk = [30]) fun `fino ad Android 11 un solo non c'è non basta`() {
+    val sealed = key().seal("segreto".toByteArray())
+    // Il servizio cade fra le due domande: «no» anche da getKey, una volta.
+    StumblingKeyStore.nulls = 1
+    assertArrayEquals("segreto".toByteArray(), key().open(sealed))
+    StumblingKeyStore.nulls = 1
+    StumblingKeyStore.lies = 1
+    key().seal("altro".toByteArray())
+    assertEquals(1, StumblingKeyStore.created)
+    assertArrayEquals("segreto".toByteArray(), key().open(sealed))
+  }
+
+  @Test fun `una cifratura interrotta dal servizio non è un dato rovinato`() {
+    val sealed = key().seal("segreto".toByteArray())
+    val system = Exception("android.security.KeyStoreException: SYSTEM_ERROR")
+    for (error in listOf(IllegalBlockSizeException().apply { initCause(system) }, BadPaddingException().apply { initCause(system) })) {
+      StumblingKeyStore.onFinish = { throw error }
+      assertUnavailable(failure { key().open(sealed) })
+    }
+    StumblingKeyStore.onFinish = { throw IllegalBlockSizeException().apply { initCause(KeyPermanentlyInvalidatedException()) } }
+    assertTrue(failure { key().open(sealed) } is VaultException.Invalidated)
+    StumblingKeyStore.calm()
+    // Rovinato davvero: un byte cambiato, o un pezzo che manca.
+    val touched = sealed.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() }
+    assertTrue(failure { key().open(touched) } is VaultException.Corrupt)
+    assertTrue(failure { key().open(sealed.copyOf(20)) } is VaultException.Corrupt)
+    assertArrayEquals("segreto".toByteArray(), key().open(sealed))
+  }
+
+  @Test fun `cancellare la chiave la cancella anche se sembra mancare`() {
+    key().seal("segreto".toByteArray())
+    StumblingKeyStore.lies = 1
+    key().delete()
+    assertTrue("un «no» falso la dava per distrutta, ed era ancora lì", StumblingKeyStore.keys.isEmpty())
+    key().delete()
+  }
+
+  // --- Una sezione -------------------------------------------------------------------------------------------------
+
+  private fun vault() = FluidVault.create(dir = dir, keystore = AndroidVaultKeystore(), labels = VaultLabels(), clock = { 1_000L })
+
+  @Test fun `una sezione che non si apre per un istante non è persa`() = runBlocking {
+    vault().section("note").values.putString("parola", "Gardenia")
+    StumblingKeyStore.onGetKey = { throw busy() }
+    val section = vault().section("note")
+    assertUnavailable(failure { section.values.getString("parola") })
+    assertFalse("${section.state.value}", section.state.value is VaultSectionState.Lost)
+    StumblingKeyStore.calm()
+    assertEquals("Gardenia", section.values.getString("parola"))
+  }
+
+  /** Le chiavi API di Fluid Weather stanno così: un DataStore cifrato che, se rovinato, riparte vuoto. */
+  @Test fun `un DataStore cifrato non riparte vuoto per un inciampo`() = runBlocking {
+    val name = stringPreferencesKey("key_meteo")
+    fun store(job: Job) = vault().section("provider_keys").preferencesDataStore(
+      "keys", corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }, scope = CoroutineScope(Dispatchers.IO + job),
+    )
+    val first = SupervisorJob()
+    store(first).edit { it[name] = "chiave finta" }
+    first.cancelAndJoin()
+
+    // Un inciampo solo: subito dopo il servizio risponde, e scrivere il vuoto riuscirebbe.
+    val stumbles = listOf<() -> Unit>(
+      { StumblingKeyStore.onGetKey = { StumblingKeyStore.calm(); throw busy() } },
+      { StumblingKeyStore.onFinish = { StumblingKeyStore.calm(); throw IllegalBlockSizeException().apply { initCause(Exception("SYSTEM_ERROR")) } } },
+    )
+    for (stumble in stumbles) {
+      stumble()
+      val job = SupervisorJob()
+      val broken = store(job)
+      val e = failure { broken.data.first() }
+      assertTrue("un errore che un'app con un DataStore si aspetta, è $e", e is IOException)
+      assertEquals("la chiave è ancora lì", "chiave finta", broken.data.first()[name])
+      job.cancelAndJoin()
+    }
+  }
+
+  // --- Ripristinare ------------------------------------------------------------------------------------------------
+
+  @Test fun `il ripristino riprova la chiave, e se risponde non butta niente`() = runBlocking {
+    vault().section("note").values.putString("parola", "Gardenia")
+    val section = vault().section("note")
+    StumblingKeyStore.onGetKey = { throw busy() }
+    assertTrue(failure { section.values.getString("parola") } != null)
+    // L'app propone «Ricomincia», la persona tocca, e intanto il servizio è tornato.
+    StumblingKeyStore.calm()
+    assertUnavailable(failure { section.reset() })
+    assertEquals("Gardenia", section.values.getString("parola"))
+    // Una sezione sana si ripristina quando lo si chiede, com'è sempre stato.
+    section.reset()
+    assertNull(section.values.getString("parola"))
+  }
+
+  @Test fun `il ripristino di una sezione persa davvero va avanti`() = runBlocking {
+    vault().section("note").values.putString("parola", "Gardenia")
+    StumblingKeyStore.keys.clear()
+    val section = vault().section("note")
+    assertTrue(failure { section.values.getString("parola") } is VaultException.Invalidated)
+    section.reset()
+    section.values.putString("parola", "Ortensia")
+    assertEquals("Ortensia", vault().section("note").values.getString("parola"))
+  }
+}

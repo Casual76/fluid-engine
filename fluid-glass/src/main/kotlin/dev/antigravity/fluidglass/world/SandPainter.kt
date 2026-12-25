@@ -351,11 +351,14 @@ internal class SandPainter(private val store: SandStore) {
     /**
      * Lo spazio del nodo cresce al piu' una volta. Android rifa' l'immagine di un nodo quando il nodo cambia misura: un luogo che si apre la
      * cambierebbe a ogni fotogramma. Chi resta piccolo ha lo spazio che gli serve, chi cresce prende subito quello della finestra.
+     *
+     * Sempre con [Spare] pixel in piu'. Ingrandita, la luce chiede un pixel oltre il suo riquadro: se l'immagine finisce esattamente li', Android le da'
+     * un'altezza vuota e la sabbia resta piatta, senza ombre ne' solchi. Visto sul Tab S9 aprendo un luogo a tre quarti di risoluzione (25/12/2026).
      */
     private fun makeRoom(needW: Int, needH: Int, windowW: Int, windowH: Int) {
       if (needW <= roomW && needH <= roomH) return
       val first = roomW == 0
-      roomW = if (first) needW + 8 else max(needW, windowW); roomH = if (first) needH + 8 else max(needH, windowH)
+      roomW = (if (first) needW else max(needW, windowW)) + Spare; roomH = (if (first) needH else max(needH, windowH)) + Spare
     }
 
     /**
@@ -380,6 +383,8 @@ internal class SandPainter(private val store: SandStore) {
 
   private companion object {
     val NoBox = FloatArray(4)
+    /** Il margine di un nodo, in pixel: [SandNode.makeRoom]. */
+    const val Spare = 8
     val Inputs = arrayOf("titoloT", "cifraA0", "cifraA1", "cifraB0", "cifraB1", "rilievo", "traccia")
   }
 }

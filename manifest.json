@@ -15,22 +15,32 @@
       "ref": "main"
     },
     "stable": {
-      "version": "2.0.0",
-      "releaseDate": "2026-11-03",
-      "changelog": "Fluid Glass 2.0.0: la galleria del Fluid Engine 3 — vetro vero, tasti come LibrePods, menu che nascono dal tasto come una goccia, pagine che seguono il dito dal bordo, barra ancorata, interruttori da trascinare. La pagina Da provare raccoglie le prove di ogni beta.",
-      "releaseTag": "stable-fluid-glass-v2.0.0",
-      "apkAsset": "fluid-glass-2.0.0.apk",
-      "sizeBytes": 3361360
+      "version": "4.0.0",
+      "releaseDate": "2026-12-25",
+      "changelog": "Fluid Glass 4.0 è un'app nuova: otto passi per toccare il vetro sulla sabbia.\nSposti il sole, stacchi e lanci gocce, disegni con un dito, apri tre luoghi e ne porti via uno.\nFunziona su telefono, tablet e schermo diviso, in chiaro e in scuro, in italiano e in inglese.\nLa vecchia galleria di componenti e le forme che avevi disegnato non ci sono più.",
+      "releaseTag": "stable-fluid-glass-v4.0.0",
+      "apkAsset": "fluid-glass-4.0.0.apk",
+      "sizeBytes": 5539816,
+      "sha256": "2d5df6b0a0bd10defe13bbac68b19f48431d1a56505573bc3d28415b55cff378"
     },
     "beta": {
-      "version": "2.0.0",
-      "releaseDate": "2026-11-03",
-      "changelog": "Fluid Glass 2.0.0: la galleria del Fluid Engine 3 — vetro vero, tasti come LibrePods, menu che nascono dal tasto come una goccia, pagine che seguono il dito dal bordo, barra ancorata, interruttori da trascinare. La pagina Da provare raccoglie le prove di ogni beta.",
-      "releaseTag": "stable-fluid-glass-v2.0.0",
-      "apkAsset": "fluid-glass-2.0.0.apk",
-      "sizeBytes": 3361360
+      "version": "4.0.0",
+      "releaseDate": "2026-12-25",
+      "changelog": "Fluid Glass 4.0 è un'app nuova: otto passi per toccare il vetro sulla sabbia.\nSposti il sole, stacchi e lanci gocce, disegni con un dito, apri tre luoghi e ne porti via uno.\nFunziona su telefono, tablet e schermo diviso, in chiaro e in scuro, in italiano e in inglese.\nLa vecchia galleria di componenti e le forme che avevi disegnato non ci sono più.",
+      "releaseTag": "stable-fluid-glass-v4.0.0",
+      "apkAsset": "fluid-glass-4.0.0.apk",
+      "sizeBytes": 5539816,
+      "sha256": "2d5df6b0a0bd10defe13bbac68b19f48431d1a56505573bc3d28415b55cff378"
     },
     "history": [
+      {
+        "version": "2.0.0",
+        "releaseDate": "2026-11-03",
+        "changelog": "Fluid Glass 2.0.0: la galleria del Fluid Engine 3 — vetro vero, tasti come LibrePods, menu che nascono dal tasto come una goccia, pagine che seguono il dito dal bordo, barra ancorata, interruttori da trascinare. La pagina Da provare raccoglie le prove di ogni beta.",
+        "releaseTag": "stable-fluid-glass-v2.0.0",
+        "apkAsset": "fluid-glass-2.0.0.apk",
+        "sizeBytes": 3361360
+      },
       {
         "version": "2.0.0-beta.4",
         "releaseDate": "2026-11-02",

@@ -71,6 +71,8 @@ class CifreTest {
     val windows = listOf(
       "telefono" to stage(360, 780), "telefono testo 200%" to stage(360, 780, 2f), "telefono piccolo" to stage(320, 640),
       "tablet sdraiato" to stage(1205, 753), "tablet in piedi" to stage(753, 1205), "mezzo telefono" to stage(360, 390), "mezzo tablet" to stage(602, 753),
+      "mezzo telefono testo 200%" to stage(360, 390, 2f), "mezzo tablet testo 200%" to stage(602, 753, 2f), "due terzi di telefono" to stage(360, 520), "terzo di telefono" to stage(360, 360),
+      "due terzi di telefono testo 200%" to stage(360, 520, 2f),
     )
     val wrong = ArrayList<String>(); val report = StringBuilder()
     for ((name, st) in windows) {
@@ -94,10 +96,8 @@ class CifreTest {
         if (gap < worst) { worst = gap; worstAt = h }
       }
       report.append("cifre e sole, $name: il punto piu' vicino e' a ${"%.1f".format(worst)} dp alle ${"%.2f".format(worstAt)}\n")
-      // **Difetto aperto, non di SO1:** nel mezzo telefono la pista della sabbia e' schiacciata (semiasse verticale 50 dp) e il sole attraversa le
-      // cifre, 20 dp dentro alle 22:30. La pista e le cifre sono di `world/SandLayout`: e' scritto nelle richieste, e quando li' e' corretto
-      // questa eccezione va tolta.
-      if (worst < 3f && name != "mezzo telefono") wrong += "$name: ${"%.1f".format(worst)} dp alle $worstAt"
+      if (worst < 3f) wrong += "$name: ${"%.1f".format(worst)} dp alle $worstAt"
+      if (s.clockScale * 210f < 40f) wrong += "$name: cifre alte ${s.clockScale * 210f} dp"
     }
     println(report)
     assertTrue(wrong.joinToString("\n") + "\n" + report, wrong.isEmpty())

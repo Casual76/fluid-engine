@@ -2,6 +2,7 @@
 
 package dev.antigravity.fluidglass.so2
 
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
@@ -308,6 +309,22 @@ class ScenaTest {
     repeat(80) { frame(); journey.guide.pieces.forEach { p -> assertTrue("fuori durante il passaggio: ${p.frame}", p.frame.right <= w + 30f && p.frame.left >= -30f) } }
     rest()
     assertEquals(1, journey.guide.pieces.size)
+  }
+
+  @Test fun `il gesto Indietro a goccia in volo la ferma e mostra il passo prima, e se ci si ripensa la goccia e' li'`() {
+    show()
+    flick(Offset(-170f, 40f), ms = 48); frames(6)
+    assertTrue("in volo", busy())
+    val back = compose.activity.onBackPressedDispatcher
+    ui { back.dispatchOnBackStarted(BackEventCompat(0f, 400f, 0f, BackEventCompat.EDGE_LEFT)) }; frame()
+    for (i in 1..12) { ui { back.dispatchOnBackProgressed(BackEventCompat(i * 10f, 400f, i / 12f, BackEventCompat.EDGE_LEFT)) }; frame() }
+    assertEquals("finche' il dito non decide si e' ancora qui", Step.Throw, journey.step)
+    assertTrue("si intravede il passo prima", journey.passage!!.peeking && journey.passage!!.front!!.progress > .05f)
+    frames(20); assertEquals("la scia si e' raccolta", 1, journey.guide.pieces.size)
+    ui { back.dispatchOnBackCancelled() }; rest()
+    assertEquals(Step.Throw, journey.step); assertNull(journey.passage); assertFalse("ferma", busy())
+    val still = head(); frames(30); assertEquals(still.x, head().x, .5f); assertEquals(still.y, head().y, .5f)
+    assertTrue("e si rilancia", run { flick(Offset(120f, -150f)); frames(3); busy() }); settled()
   }
 
   @Test fun `la finestra cambia a meta' volo e la goccia resta dentro`() {

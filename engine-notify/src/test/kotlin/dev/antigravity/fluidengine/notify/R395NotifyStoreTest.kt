@@ -40,6 +40,34 @@ class R395NotifyStoreTest {
   }
 
   @Test
+  fun `un cambio chiesto mentre il disco non risponde si aggiunge ai promemoria di prima`() {
+    file.writeText(good)
+    val kept = File(dir, "tenuto")
+    Files.move(file.toPath(), kept.toPath())
+    Files.createSymbolicLink(file.toPath(), file.toPath().fileName)
+    val store = FluidNotifyStore(file)
+    store.started()
+    assertEquals("chi lo ha chiesto lo vede", listOf(9 * 60), store.update { it.copy(digestTimes = listOf(9 * 60)) }.digestTimes)
+    store.flush()
+    assertTrue("nel dubbio il file non si sposta e non si copre", Files.isSymbolicLink(file.toPath()))
+    assertFalse(File(dir, "fluid_notify.json.bak").exists())
+    assertTrue("un riavvio adesso perderebbe quel cambio, e si dice", store.writeFailed)
+    assertEquals(-1, store.unreadable)
+
+    // Il disco risponde di nuovo (un colpo solo: il file non manca mai).
+    Files.move(kept.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    store.update { it.copy(digestChannels = setOf("notizie")) }
+    store.flush()
+    val saved = FluidNotifyCodec.decode(file.readText())
+    assertEquals(listOf("buono"), saved.reminders.map { it.id })
+    assertEquals(listOf(9 * 60), saved.digestTimes)
+    assertEquals(setOf("notizie"), saved.digestChannels)
+    assertEquals(saved, store.read())
+    assertEquals("non manca niente", 0, store.unreadable)
+    assertFalse(store.writeFailed)
+  }
+
+  @Test
   fun `se continua a non rispondere, il file di prima va accanto e non si copre`() {
     file.writeText(good)
     val kept = File(dir, "tenuto")

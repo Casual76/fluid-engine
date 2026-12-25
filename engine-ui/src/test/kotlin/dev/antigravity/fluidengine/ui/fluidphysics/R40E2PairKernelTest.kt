@@ -141,7 +141,7 @@ class R40E2PairKernelTest {
     val declared = Regex("""uniform\s+(?:shader|half4|float[234]?)\s+(\w+)""")
     val pairOnly = setOf(
       "pairBlend", "pairWide", "pairReach", "pairFold", "pieceBridge", "pieceLens", "pairFar", "pairEdge", "pairBox",
-      "pairShare", "neckCount", "neckAt", "neckSize", "neckStrip",
+      "pairShare", "pairListed", "neckCount", "neckAt", "neckSize", "neckStrip",
     )
     for ((form, kernel) in listOf(
       five[0] to GlassBodyKernel.Eight,
@@ -282,13 +282,18 @@ class R40E2PairKernelTest {
       .prepare(fieldOf(rest(FluidForm.Group(drops, 22f, restFused = true))), visible = 40f, slide = 8f, edge = 1.25f).share
     val row = shares(circles(0f, 0f, 30f, 50f, 0f, 30f, 100f, 0f, 30f))
     assertArrayEquals(floatArrayOf(1f, 0f, 1f), row.copyOf(3), 0.0001f)
-    // Tre quadrati uguali con le stesse parti comuni: si coprono tutti, e di tre se ne tolgono due.
+    // Tre che si coprono in cerchio: di tre parti comuni se ne tolgono due.
+    // Fili 0,8 / 0,5 / 0,8: la quota di uno è il suo filo per gli altri due, sulla somma dei prodotti a due a due.
     val ring = shares(circles(0f, 0f, 30f, 20f, 20f, 30f, 40f, 0f, 30f, 400f, 0f, 30f))
-    assertEquals(2f, ring[0] + ring[1] + ring[2], 0.0001f)
-    assertTrue(ring.take(3).all { it in 0.4f..0.9f })
+    assertArrayEquals(floatArrayOf(0.722f, 0.556f, 0.722f), ring.copyOf(3), 0.003f)
     // Due copie: la loro parte comune si toglie per intero, l'altra goccia non c'entra.
     val twins = shares(circles(0f, 0f, 30f, 0f, 0f, 30f, 200f, 0f, 30f))
     assertArrayEquals(floatArrayOf(1f, 0f, 0f), twins.copyOf(3), 0.0001f)
+    // Quattro su due che si coprono: ogni goccia se ne va con la sua copia, e fra i due posti si toglie una volta sola.
+    val four = shares(circles(0f, 0f, 40f, 0f, 0f, 40f, 50f, 0f, 40f, 50f, 0f, 40f))
+    assertEquals(1f, four[glassPairIndex(1, 0)], 0.005f)
+    assertEquals(1f, four[glassPairIndex(3, 2)], 0.005f)
+    assertEquals(3f, four.sum(), 0.005f)
   }
 
   /** Il riquadro oltre cui il pixel esce subito: fuori non c'è vetro, e nemmeno la portata dell'ombra. */
@@ -463,7 +468,7 @@ class R40E2PairKernelTest {
 
   /**
    * E-280: il programma a coppie si compila solo per il materiale nuovo. Col vetro di prima un viaggio non lo chiede e tiene
-   * l'ordine della lista. Prima che ci sia una superficie nemmeno: va per posto solo se il programma è già accettato.
+   * l'ordine della lista. Prima che ci sia una superficie non si sa, e si chiede.
    */
   @Test
   fun onlyTheNewMaterialAsksForTheProgramWithPairs() = runTest {
@@ -471,20 +476,16 @@ class R40E2PairKernelTest {
     val to = FluidForm.Group(five.map { it.copy(frame = it.frame.translate(0f, 30f)) }, 22f, restFused = true)
     val list = five.map { it.frame.center.x }
     val places = list.sorted()
-    for ((drawn, known, order) in listOf(
-      Triple(false, false, list), Triple(null, false, list), Triple(null, true, places), Triple(true, false, places),
-    )) for (morphs in listOf(false, true)) {
+    for ((drawn, order) in listOf(false to list, null to places, true to places)) for (morphs in listOf(false, true)) {
       val asked = ArrayList<GlassShaderSource>()
       GlassFieldHealth.installForTesting(agsl = true, compile = { asked += it }, onRefused = { _, _ -> })
-      if (known) assertTrue(GlassFieldHealth.usable(GlassShaderSources.BodyPairs8))
-      asked.clear()
       val state = FluidPhysicsState(from).apply { drawnLiquid = drawn }
-      val what = "superficie Liquid $drawn, programma già accettato $known, ${if (morphs) "morphTo" else "guida esterna"}"
+      val what = "superficie Liquid $drawn, ${if (morphs) "morphTo" else "guida esterna"}"
       val journey = if (morphs) launch(EightMillis(testScheduler)) { state.morphTo(to, tween(400, easing = LinearEasing)) } else null
       if (journey == null) state.driveExternally(from, to) { 0.5f }
       advanceTimeBy(100)
       runCurrent()
-      assertEquals(what, drawn == true, GlassShaderSources.BodyPairs8 in asked)
+      assertEquals(what, drawn != false, GlassShaderSources.BodyPairs8 in asked)
       val plan = state.ensurePlan()
       assertEquals(what, order, List(plan.pieceCount) { plan.pieceRects[it * 4] })
       journey?.cancelAndJoin()
@@ -522,6 +523,23 @@ class R40E2PairKernelTest {
       if (abs(a) < 6f) jump = max(jump, abs(a - GlassFieldGeometry.distance(before, x.toFloat(), y.toFloat())))
     }
     assertTrue("alla posa il contorno scatta di $jump px", jump < 0.05f)
+  }
+
+  /** La guida parte prima della superficie e il programma viene accettato: il percorso non dipende dall'ordine della meta. */
+  @Test
+  fun aJourneyStartedBeforeTheVerdictTakesTheSamePathInEveryOrder() {
+    val from = circles(40.5f, 160.5f, 20f, 160.5f, 160.5f, 20f, 340.5f, 160.5f, 20f)
+    val to = circles(110.5f, 160.5f, 20f, 210.5f, 160.5f, 20f, 340.5f, 160.5f, 20f)
+    fun halfway(target: List<FluidForm>): List<Float> {
+      GlassFieldHealth.installForTesting(agsl = true, compile = {}, onRefused = { _, _ -> })
+      val start = FluidForm.Group(from, 22f, restFused = true)
+      val state = FluidPhysicsState(start)
+      state.driveExternally(start, FluidForm.Group(target, 22f, restFused = true)) { 0.5f }
+      val plan = state.ensurePlan()
+      return List(plan.pieceCount) { plan.pieceRects[it * 4] }.sorted()
+    }
+    val straight = halfway(to)
+    for (order in listOf(listOf(1, 0, 2), listOf(2, 1, 0), listOf(1, 2, 0))) assertEquals("$order", straight, halfway(order.map { to[it] }))
   }
 
   private class EightMillis(val scheduler: TestCoroutineScheduler) : MonotonicFrameClock {

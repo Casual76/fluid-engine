@@ -645,8 +645,8 @@ float glassShadowMask(float2 q, float sigma, out float seen) {
  * [GlassPairDraw] prepara: uno dove i pezzi si coprono a due a due o in fila, meno dove si coprono in cerchio e toglierle
  * tutte sarebbe troppo. Non c'è un prima e un dopo, e con due pezzi è lo stesso conto. Una sovrapposizione non vale mai più
  * dell'ombra dei due pezzi, così due copie coincidenti pesano come una sola (quattro gocce che diventano due), e la somma
- * non scende mai sotto il pezzo che copre di più. A `pairFold` 1 resta il conto di [GlassShadowMask8], come per la
- * distanza: un viaggio che arriva da lì non scatta al cambio di programma.
+ * non scende mai sotto il pezzo che copre di più. A `pairListed` 1 resta il conto di [GlassShadowMask8]: un viaggio che
+ * arriva da lì, o che si posa su due gocce, non scatta al cambio di programma.
  *
  * ### Il costo
  * Con otto pezzi l'ombra era tre quarti del lavoro di un pixel. Qui un pezzo, una sovrapposizione o un collo più lontani di
@@ -657,6 +657,7 @@ float glassShadowMask(float2 q, float sigma, out float seen) {
 @Language("AGSL")
 internal const val GlassShadowMaskPairs = """
 uniform float pairShare[$GlassFieldMaxPairs];
+uniform float pairListed;
 uniform float neckCount;
 uniform float4 neckAt[$GlassFieldMaxPairs];
 uniform float4 neckSize[$GlassFieldMaxPairs];
@@ -706,7 +707,7 @@ float glassShadowMask(float2 q, float sigma) {
         }
         if (size.w > 0.0) neck += size.w * glassShadowBox(local, strip.xy, sigma);
     }
-    cover = mix(max(cover, most), listed, pairFold);
+    cover = mix(max(cover, most), listed, pairListed);
     return clamp(cover + neck, 0.0, 1.0);
 }"""
 

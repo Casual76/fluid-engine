@@ -48,6 +48,15 @@ internal class GlassPairDraw {
    */
   val share: FloatArray = FloatArray(GlassFieldMaxPairs)
 
+  /**
+   * `pairListed`: quanto l'ombra segue ancora il conto di [GlassShadowMask8], 0..1. Uno con la fusione di prima
+   * ([GlassFieldPlan.pairFold]), e dove le gocce si sono raccolte in due posti: alla posa le disegna il programma a otto
+   * pezzi, e con due gocce che si coprono i due conti differiscono (fino a 24 livelli su 255 sullo scuro). Così l'ombra ci
+   * arriva negli ultimi pixel del viaggio invece di scattare.
+   */
+  var listed: Float = 0f
+    private set
+
   /** `neckCount`: quanti colli hanno un'ombra. */
   var necks: Int = 0
     private set
@@ -117,6 +126,7 @@ internal class GlassPairDraw {
 
   /** Riempie [share] e [single] dai riquadri di [plan]. */
   private fun shares(plan: GlassFieldPlan) {
+    listed = plan.pairFold
     share.fill(0f)
     single.fill(1f)
     network.fill(0.0)
@@ -134,18 +144,27 @@ internal class GlassPairDraw {
       val common = (wide * high / min(areaI, areaJ)).coerceIn(0f, 1f)
       if (common <= 0f) continue
       overlaps = true
-      share[glassPairIndex(i, j)] = common
-      network[i * n + j] -= common.toDouble()
-      network[j * n + i] -= common.toDouble()
-      network[i * n + i] += common.toDouble()
-      network[j * n + j] += common.toDouble()
+      val alike = (wide * high / max(areaI, areaJ)).coerceIn(0f, 1f)
+      // Due pezzi quasi uguali sono quasi uno: il loro filo è fortissimo, e la quota della loro parte comune va a uno.
+      val wire = common / (1f - alike + 0.001f)
+      share[glassPairIndex(i, j)] = wire
+      network[i * n + j] -= wire.toDouble()
+      network[j * n + i] -= wire.toDouble()
+      network[i * n + i] += wire.toDouble()
+      network[j * n + j] += wire.toDouble()
       // Solo le copie vere: due gocce che si coprono per metà restano due.
-      val twin = (wide * high / max(areaI, areaJ)).coerceIn(0f, 1f).let { it * it * it * it }.let { it * it }
+      val twin = alike.let { it * it * it * it }.let { it * it }
       single[i] += twin
       single[j] += twin
     }
     if (!overlaps) return
-    for (i in 0 until n) single[i] = 1f / single[i]
+    var places = 0f
+    for (i in 0 until n) {
+      single[i] = 1f / single[i]
+      places += single[i]
+    }
+    val gathered = ((places - 2f) / GatheredPlaces).coerceIn(0f, 1f)
+    listed = max(listed, 1f - gathered * gathered * (3f - 2f * gathered))
     invert(n)
     for (i in 1 until n) for (j in 0 until i) {
       val pair = glassPairIndex(i, j)
@@ -159,7 +178,7 @@ internal class GlassPairDraw {
   private fun invert(n: Int) {
     inverse.fill(0.0)
     for (i in 0 until n) {
-      network[i * n + i] += 1e-9
+      network[i * n + i] += 1e-6
       inverse[i * n + i] = 1.0
     }
     // Simmetrica e definita positiva: Gauss-Jordan senza scambi di righe.
@@ -337,6 +356,11 @@ internal class GlassPairDraw {
     for (side in at until at + 4) sum += min(max(plan.radii[side], 0f), limit)
     return sum / 4f
   }
+
+  private companion object {
+    /** Da quanti posti oltre i due l'ombra comincia a seguire quella delle due gocce ferme: gli ultimi pixel del viaggio. */
+    const val GatheredPlaces = 0.3f
+  }
 }
 
 /** Gli uniform che ha solo il nucleo a coppie ([GlassFieldKernelPairs]), dopo quelli della geometria a otto pezzi. */
@@ -354,6 +378,7 @@ internal fun RuntimeShader.setGlassPairField(plan: GlassFieldPlan, draw: GlassPa
 /** Le parti comuni e i colli vivi, per la maschera dell'ombra ([GlassShadowMaskPairs]). */
 internal fun RuntimeShader.setGlassPairShadow(draw: GlassPairDraw) {
   setFloatUniform("pairShare", draw.share)
+  setFloatUniform("pairListed", draw.listed)
   setFloatUniform("neckCount", draw.necks.toFloat())
   setFloatUniform("neckAt", draw.neckAt)
   setFloatUniform("neckSize", draw.neckSize)

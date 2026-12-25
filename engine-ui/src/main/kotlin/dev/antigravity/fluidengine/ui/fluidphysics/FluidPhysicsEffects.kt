@@ -643,15 +643,11 @@ internal fun physicsPairsReady(): Boolean =
  * materiale nuovo ([FluidPhysicsState.drawnLiquid]): col vetro di prima, o a un livello più basso, non lo si fa compilare e
  * il viaggio tiene l'ordine della lista.
  *
- * Senza ancora una superficie (una guida accesa nella stessa composizione) non si sa, e si va per posto solo se il programma è
- * **già** accettato. Nel dubbio la lista: col programma accettato la sagoma è la stessa in ogni ordine, senza è la sola che
- * alla posa coincide con la forma ferma. Il contrario perdeva un ponte di colpo, se il rifiuto arrivava a viaggio partito.
+ * Senza ancora una superficie (una guida accesa prima della prima composizione) non si sa, e si chiede. Le coppie di un
+ * viaggio si scelgono una volta: indovinare il verdetto fa saltare un ponte alla posa se poi è un no, e fa dipendere il
+ * percorso dalla lista se è un sì. Una compilazione in più, una volta per processo e solo in quel caso, non si vede.
  */
-internal fun physicsPairsOrder(drawnLiquid: Boolean?): Boolean = when (drawnLiquid) {
-  true -> physicsPairsReady()
-  false -> false
-  null -> GlassCostLevers.pairs && GlassFieldHealth.knownAccepted(GlassShaderSources.BodyPairs8)
-}
+internal fun physicsPairsOrder(drawnLiquid: Boolean?): Boolean = drawnLiquid != false && physicsPairsReady()
 
 /** I raggi di coppia di un gruppo `restFused` con tre pezzi o più ([GlassFieldPlan.paired]), nello spazio di chi disegna. */
 private fun physicsPairPlan(plan: PhysicsRenderPlan, scale: Float, neck: Float, pinch: Float, out: GlassFieldPlan) {

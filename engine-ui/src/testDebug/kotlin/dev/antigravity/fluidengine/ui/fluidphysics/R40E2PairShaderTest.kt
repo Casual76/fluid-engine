@@ -281,9 +281,13 @@ half4 main(float2 coord) {
     for ((name, two) in listOf(
       "staccate" to listOf(FluidForm.circle(Offset(58f, 120f), 36f), FluidForm.circle(Offset(182f, 120f), 36f)),
       "col ponte" to listOf(FluidForm.circle(Offset(76f, 120f), 36f), FluidForm.circle(Offset(160f, 120f), 36f)),
+      // Qui le due regole differiscono, e l'ombra deve arrivare a quella del programma che disegnerà le due gocce ferme.
+      "sovrapposte" to listOf(FluidForm.circle(Offset(95f, 120f), 40f), FluidForm.circle(Offset(145f, 130f), 34f)),
+      "sovrapposte uguali" to listOf(FluidForm.circle(Offset(95f, 120f), 40f), FluidForm.circle(Offset(145f, 120f), 40f)),
     )) for (sigma in listOf(6f, 20f)) {
       val still = before.shade(rest(two), sigma, paired = false)
-      for (copies in listOf(listOf(0, 0, 1, 1), listOf(0, 1, 0), listOf(1, 0, 1, 0, 1))) {
+      // Le due gocce nell'ordine in cui stanno ferme: con due che si coprono il programma a otto pezzi dipende dalla lista.
+      for (copies in listOf(listOf(0, 0, 1, 1), listOf(0, 1, 0), listOf(0, 1, 0, 1, 1))) {
         val field = rest(copies.map { two[it] })
         assertTrue(field.paired)
         val gap = worst(mask.shade(field, sigma), still)

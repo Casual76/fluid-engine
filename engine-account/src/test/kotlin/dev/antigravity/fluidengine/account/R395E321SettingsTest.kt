@@ -17,6 +17,7 @@ import dev.antigravity.fluidengine.storage.EngineSharedAppearance
 import java.io.File
 import java.io.IOException
 import java.lang.reflect.Modifier
+import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -120,6 +121,29 @@ class R395E321SettingsTest {
     file.deleteRecursively()
     file.writeBytes(healthy(ThemeMode.DARK))
     assertEquals(ThemeMode.DARK, withTimeout(20_000) { store.settings.first { it.themeMode == ThemeMode.DARK } }.themeMode)
+  }
+
+  /** E-318 · DataStore rilegge il file a ogni scrittura: se in quel momento il disco inciampa, legge «vuoto». */
+  @Test fun `una scelta salvata mentre il disco inciampa non riporta il resto a quello di serie`() = runBlocking {
+    file.parentFile!!.mkdirs()
+    file.writeBytes(healthy(ThemeMode.DARK))
+    val store = store()
+    assertEquals(ThemeMode.DARK, withTimeout(10_000) { store.settings.first { it.themeMode == ThemeMode.DARK } }.themeMode)
+    val folder = file.parentFile!!
+    val kept = File(folder.parentFile, "tenuta")
+    fun recover() {
+      if (!kept.exists()) return
+      assertEquals(true, folder.delete())
+      Files.move(kept.toPath(), folder.toPath())
+    }
+    // Un file al posto della cartella: il file del tema c'è, e chi lo cerca non lo sa dire.
+    Files.move(folder.toPath(), kept.toPath())
+    assertEquals(true, folder.createNewFile())
+    val e = runCatching { store.update { recover(); it.copy(hapticsEnabled = false) } }.exceptionOrNull()
+    recover()
+    assertEquals("chi salva sa che non è riuscito: $e", true, e is IOException)
+    forgetEngineStore()
+    assertArrayEquals("il file è quello di prima", healthy(ThemeMode.DARK), file.readBytes())
   }
 
   @Test fun `sharedAppearance - con la copia dell'account rovinata non lancia e risponde`() = runBlocking {

@@ -72,6 +72,15 @@ class R395E312ValuesTest {
     assertNull(reopened.getString("mai"))
   }
 
+  /** Lo scambio finale: prima, se non riusciva, il ripiego toglieva il file buono e poi riprovava. */
+  @Test fun `se lo scambio non riesce resta il file di prima`() {
+    val target = File(tmp.root, "scheda.fv").apply { writeText("quella buona") }
+    val temp = tmp.newFolder("nuovo") // una cartella non può prendere il posto di un file
+    val e = runCatching { VaultSection.moveIntoPlace(temp, target) }.exceptionOrNull()
+    assertTrue("si dice: $e", e is IOException)
+    assertEquals("quella buona", target.readText())
+  }
+
   @Test fun `solo una scrittura riuscita avvisa chi guarda`() = runBlocking {
     val values = values().apply { fill() }
     val before = values.changed.first()

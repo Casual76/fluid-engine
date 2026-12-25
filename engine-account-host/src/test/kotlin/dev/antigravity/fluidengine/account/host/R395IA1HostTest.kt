@@ -60,6 +60,20 @@ class R395IA1HostTest {
 
   private inline fun failure(block: () -> Unit): Throwable? = runCatching { block() }.exceptionOrNull()
 
+  // --- I file ------------------------------------------------------------------------------------------------------
+
+  /** Se lo scambio non riesce quello che c'era resta: prima si toglieva, e poi si riprovava. */
+  @Test
+  fun `uno scambio che non riesce non toglie quello che c'è`() {
+    val target = tmp.newFolder("sessione.bin") // una cartella: un file non può prendere il suo posto
+    val e = failure { writeReplacing(target, byteArrayOf(1, 2, 3)) }
+    assertTrue("si dice: $e", e is IOException)
+    assertTrue(target.isDirectory)
+    val file = File(tmp.root, "luoghi.bin").apply { writeText("di prima") }
+    writeReplacing(file, "di adesso".toByteArray())
+    assertEquals("di adesso", file.readText())
+  }
+
   // --- I luoghi e l'aspetto ---------------------------------------------------------------------------------------
 
   @Test

@@ -122,6 +122,14 @@ class R395IA1PeopleTest {
   }
 
   @Test
+  fun `se lo scambio non riesce lo stato di prima resta`() {
+    val file = File(dir, "persone.bin")
+    assertTrue(file.mkdirs()) // una cartella: un file non può prendere il suo posto
+    assertTrue(failure { PeopleStateStore(file, vault).save(PeopleState()) } is IOException)
+    assertTrue("prima si toglieva, e poi si riprovava", file.isDirectory)
+  }
+
+  @Test
   fun `i gruppi nel dubbio non ripartono vuoti`() {
     val file = File(dir, "gruppi.bin")
     GroupArchive(file, vault).edit { it.add("gita") }

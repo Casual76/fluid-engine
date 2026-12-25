@@ -40,6 +40,7 @@ import dev.antigravity.fluidengine.ui.fluidphysics.fluidPhysicsSurface
  */
 @Composable
 internal fun GuideSurface(guide: GuideState, backdrop: GlassBackdropState) {
+  if (guide.glassPieces <= 0) return
   if (guide.needsClear) { if (guide.hasLens) ClearGuide(guide, backdrop) else PlainGuide(guide) }
   if (guide.needsPlate) PlateGuide(guide, backdrop)
 }

@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
  *
  * @param options la resa; nullo, quella di serie per la finestra ([SandOptions.forWindow]).
  * @param pace decide se questo dispositivo ha bisogno di meno pixel ([SandPace]); nullo, la resa non cambia mai. Non vale quando c'e' [options].
+ * @param tune ritocca la resa scelta, per misurare; nullo, niente.
  * @param density pixel per dp della finestra. @param largeText il testo di sistema e' al 200%: il titolo sale, come nella pagina.
  */
 class SandWorld(
@@ -35,6 +36,7 @@ class SandWorld(
   private val largeText: Boolean = false,
   private val assets: AssetManager? = null,
   private val pace: SandPace? = null,
+  private val tune: ((SandOptions) -> SandOptions)? = null,
   private val options: () -> SandOptions? = { null },
 ) : World {
   private val store = SandStore()
@@ -46,7 +48,15 @@ class SandWorld(
   @Volatile private var adopted: Float? = pace?.scale
   private var inPassage = false
 
-  private fun chosen(layout: SandLayout): SandOptions = options() ?: SandOptions.forWindow(layout.widthPx, layout.heightPx).let { o -> adopted?.let { o.copy(scale = minOf(it, o.scale)) } ?: o }
+  private fun chosen(layout: SandLayout): SandOptions {
+    val o = options() ?: SandOptions.forWindow(layout.widthPx, layout.heightPx).let { o -> adopted?.let { o.copy(scale = minOf(it, o.scale)) } ?: o }
+    return tune?.invoke(o) ?: o
+  }
+
+  override fun report(): String? {
+    val p = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) painter?.takeTally() else null
+    return p?.let { "$it ritmo=${pace?.scale ?: "aperto"}" }
+  }
 
   /** Ascolta il ritmo, e adotta la scelta quando un passaggio comincia: il fronte la nasconde. */
   private fun follow(layout: SandLayout, passage: Boolean) {

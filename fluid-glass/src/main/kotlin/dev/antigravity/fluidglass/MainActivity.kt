@@ -20,6 +20,7 @@ import dev.antigravity.fluidglass.aspetto.AspettoSheet
 import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.prefs.JourneyPrefs
 import dev.antigravity.fluidglass.regia.regia
+import dev.antigravity.fluidglass.world.SandOptions
 import dev.antigravity.fluidglass.world.SandPace
 import dev.antigravity.fluidglass.world.SandWorld
 import kotlinx.coroutines.launch
@@ -40,7 +41,7 @@ class MainActivity : ComponentActivity() {
       val run = rememberCoroutineScope()
       FluidTheme(settings, systemBars = false) {
         val density = LocalDensity.current
-        val world = remember(density) { sandWorld(density.density, Stage.largeText(density.fontScale), assets, prefs) }
+        val world = remember(density) { sandWorld(density.density, Stage.largeText(density.fontScale), assets, prefs, take?.levers?.sand) }
         JourneyApp(prefs, world, take, onFirstSand = sand) { open, close ->
           AspettoSheet(open, close, settings) { next -> run.launch { store.updateFromApp(settings, next) } }
         }
@@ -50,8 +51,10 @@ class MainActivity : ComponentActivity() {
   }
 
   /** La resa la sceglie la sabbia; su un dispositivo lento scende una volta sola, e la scelta si ricorda. */
-  private fun sandWorld(density: Float, largeText: Boolean, assets: AssetManager, prefs: JourneyPrefs) = SandWorld(
-    density, largeText, assets, pace = SandPace({ refreshRate() }, known = prefs.sandScale, onDecision = { prefs.sandScale = it }),
+  private fun sandWorld(density: Float, largeText: Boolean, assets: AssetManager, prefs: JourneyPrefs, tune: ((SandOptions) -> SandOptions)?) = SandWorld(
+    density, largeText, assets, tune = tune,
+    // Chi misura con una resa scelta non la cambia da solo, e non lascia la scelta all'avvio dopo.
+    pace = if (tune != null) null else SandPace({ refreshRate() }, known = prefs.sandScale, onDecision = { prefs.sandScale = it }),
   )
 
   @Suppress("DEPRECATION")

@@ -22,6 +22,8 @@ internal enum class SandKind(val code: Int, val flag: String) {
  *   Sul Tab S9 e sull'S25 ha perso piu' fotogrammi della resa intera (22/12/2026): resta solo per il banco.
  * @param scale risoluzione della sabbia rispetto allo schermo: 1, oppure meno e poi ingrandita.
  * @param singleProgram un programma solo per tutte le scene invece di uno per scena: meno compilazioni, piu' lavoro per pixel.
+ * @param flat solo per misurare: niente sabbia, il suo colore. @param frozen solo per misurare: la sabbia di un passo si calcola una volta e resta
+ *   quella, senza solchi attorno al vetro. @param stones solo per misurare: di quanti vetri tiene conto.
  */
 data class SandOptions(
   val heightDivisor: Int = 2,
@@ -30,6 +32,9 @@ data class SandOptions(
   val patchOnly: Boolean = false,
   val scale: Float = 1f,
   val singleProgram: Boolean = false,
+  val flat: Boolean = false,
+  val frozen: Boolean = false,
+  val stones: Int = 8,
 ) {
   companion object {
     /** Oltre questi pixel la sabbia si calcola a tre quarti e si ingrandisce. Il Galaxy S25 ne ha 2,5 milioni, il Tab S9 4,1. */

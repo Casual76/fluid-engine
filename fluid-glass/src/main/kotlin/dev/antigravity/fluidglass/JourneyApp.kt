@@ -83,6 +83,7 @@ import dev.antigravity.fluidglass.prefs.JourneyPrefs
 import dev.antigravity.fluidglass.steps.sceneOf
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 
 /**
  * Il percorso intero: la sabbia sotto, un vetro solo sopra, il passo di adesso e, durante un passaggio, quello che arriva. In fondo i tasti.
@@ -104,6 +105,7 @@ internal fun JourneyApp(
   LaunchedEffect(journey) { watch(journey); journey.run() }
   Prepare(journey, world, onFirstSand)
   SystemBars(journey)
+  take?.log?.let { Register(journey, world, it) }
 
   val backdrop = rememberGlassBackdrop()
   Spacer(Modifier.fillMaxSize().glassBackdropSource(backdrop).drawBehind {
@@ -150,7 +152,7 @@ private fun rememberJourney(prefs: JourneyPrefs, take: RegiaStart?, stage: Stage
   val journey = remember {
     // L'orologio e' uno, ma guida e percorso si svegliano a vicenda: il canale nasce prima di tutti e due.
     val wake = Channel<Unit>(Channel.CONFLATED); val awake: () -> Unit = { wake.trySend(Unit) }
-    val guide = GuideState(physics, clear, plate, stage, awake).also { it.reducedMotion = still }
+    val guide = GuideState(physics, clear, plate, stage, awake).also { it.reducedMotion = still; it.glassPieces = take?.levers?.glass ?: Int.MAX_VALUE }
     Journey(Step.of(seed.step) ?: Step.Drop, Story(seed.place, seed.hour), stage, guide, scenes, wake).also { seed.live = it }
   }
   // Scritti componendo, prima di chi li legge: il vetro e' giusto dal primo fotogramma.
@@ -182,6 +184,12 @@ private fun Prepare(journey: Journey, world: World, onFirstSand: () -> Unit) {
   }
   val still = journey.passage == null && journey.guide.isResting
   LaunchedEffect(next, still, journey.step) { if (next == null && still) journey.warmNext() }
+}
+
+/** Una riga al secondo su che cosa si e' ricalcolato, se si e' disegnato qualcosa. Solo con una Regia che la chiede: non chiede fotogrammi. */
+@Composable
+private fun Register(journey: Journey, world: World, log: (String) -> Unit) = LaunchedEffect(journey, world, log) {
+  while (true) { delay(1000); world.report()?.let { log("passo=${journey.step.key} $it pezzi=${journey.guide.pieces.size}") } }
 }
 
 /** Un passo sullo schermo. Quello che non e' ancora arrivato e' composto e misurato, ma non posato: non si vede, non si tocca e non si legge. */

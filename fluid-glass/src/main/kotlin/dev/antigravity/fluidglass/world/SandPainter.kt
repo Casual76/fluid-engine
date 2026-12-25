@@ -61,6 +61,19 @@ internal class SandPainter(private val store: SandStore) {
   private val clip = Path()
   private val veilPaint = Paint()
 
+  /**
+   * Che cosa si e' ricalcolato dall'ultima domanda. Ogni conto e' una passata d'altezza piu' una di luce. Un nodo che non si ricalcola non costa: Android
+   * ne riusa l'immagine. Sei interi, scritti disegnando.
+   */
+  private val tally = IntArray(6)
+  private var tallyArea = 0L; private var tallyScale = 0f
+  fun takeTally(): String? {
+    val t = tally; if (t[0] == 0) return null
+    val line = "fotogrammi=${t[0]} intera=${t[1]} toppa=${t[2]} areaToppa=${if (t[2] == 0) 0 else tallyArea / t[2]} ferma=${t[3]} luoghi=${t[4]} luoghiPersi=${t[5]} scala=$tallyScale"
+    t.fill(0); tallyArea = 0L
+    return line
+  }
+
   // --- preparazione, su un altro filo
 
   fun prepare(step: Step, layout: SandLayout, options: SandOptions) {
@@ -97,6 +110,7 @@ internal class SandPainter(private val store: SandStore) {
 
   fun draw(canvas: Canvas, layout: SandLayout, o: SandOptions, from: Step, to: Step, front: Front?, input: WorldInput) {
     warmOne(canvas, layout, o)
+    tally[0]++; tallyScale = o.scale
     while (passes.size < load) passes.add(Nodes())
     while (passes.size > load) passes.removeAt(passes.lastIndex)
     for (i in 0 until load) draw(canvas, passes[i], layout, o, from, to, front, input)
@@ -106,14 +120,17 @@ internal class SandPainter(private val store: SandStore) {
     val w = layout.widthPx; val h = layout.heightPx
     val views = input.place?.views.orEmpty()
     val covered = views.any { covers(it, w, h) }
-    if (!covered) {
-      readStones(layout, from, to, front, input)
+    if (!covered && o.flat) {
+      val c = SandPalette.look(to, input.hour).color(0)
+      canvas.drawColor(android.graphics.Color.rgb(c[0].pow(1f / 2.2f), c[1].pow(1f / 2.2f), c[2].pow(1f / 2.2f)))
+    } else if (!covered) {
+      readStones(layout, from, to, front, input, o.stones)
       val p = program(key(from, to, front != null, o))
-      val area = if (o.patchOnly && front == null && input.trace == null && input.ripples.isEmpty() && steady(n, to, input)) patchArea(layout, to) else null
+      val area = if (!(o.patchOnly || o.frozen) || front != null || input.trace != null || input.ripples.isNotEmpty() || !steady(n, to, input)) null else if (o.frozen) IntArray(4) else patchArea(layout, to)
       n.lastHour = input.hour; n.lastScroll = input.scroll
       if (area == null) {
         bind(p, layout, from, to, front, input, true)
-        n.whole.record(p, 0, 0, w, h, 0f, 0f, layout, o)
+        n.whole.record(p, 0, 0, w, h, 0f, 0f, layout, o); tally[1]++
         val gap = hole(views, w, h)
         if (gap == null) n.whole.drawOn(canvas) else strips(gap, w, h) { a, b, c, d -> n.whole.drawOn(canvas, a, b, c, d) }
       } else {
@@ -121,7 +138,7 @@ internal class SandPainter(private val store: SandStore) {
         if (k != n.stillKey || !n.stillImage.hasDisplayList()) {
           n.stillKey = k
           bind(p, layout, from, to, null, input, false)
-          n.still.record(p, 0, 0, w, h, 0f, 0f, layout, o)
+          n.still.record(p, 0, 0, w, h, 0f, 0f, layout, o); tally[3]++
           n.stillImage.setPosition(0, 0, w, h)
           n.still.drawOn(n.stillImage.beginRecording(w, h)); n.stillImage.endRecording()
         }
@@ -129,7 +146,7 @@ internal class SandPainter(private val store: SandStore) {
         if (area[2] > area[0] && area[3] > area[1]) {
           bind(p, layout, from, to, null, input, true)
           n.patch.record(p, area[0], area[1], area[2] - area[0], area[3] - area[1], area[0] / layout.pxPerDp, area[1] / layout.pxPerDp, layout, o)
-          n.patch.drawOn(canvas)
+          n.patch.drawOn(canvas); tally[2]++; tallyArea += (area[2] - area[0]).toLong() * (area[3] - area[1])
         }
       }
     }
@@ -161,12 +178,12 @@ internal class SandPainter(private val store: SandStore) {
     return if (area > .8f * layout.widthPx * layout.heightPx) null else a
   }
 
-  private fun readStones(layout: SandLayout, from: Step, to: Step, front: Front?, input: WorldInput) {
+  private fun readStones(layout: SandLayout, from: Step, to: Step, front: Front?, input: WorldInput, most: Int) {
     val d = layout.pxPerDp; val ring = SandPalette.ringOf(to) * layout.ringScale
     var n = 0; var x0 = 1e9f; var y0 = 1e9f; var x1 = -1e9f; var y1 = -1e9f
     stonePairs.fill(0f); stoneReach = 0f
     for ((at, s) in input.stones.withIndex()) {
-      if (n == 8) break
+      if (n == 8 || n >= most) break
       if (s.presence <= .02f || s.size.width > layout.widthPx + 60f * d) continue
       val x = s.center.x / d; val y = s.center.y / d; val a = s.size.width / d / 2f; val b = s.size.height / d / 2f; val i = n * 4
       stones[i] = x; stones[i + 1] = y; stones[i + 2] = a; stones[i + 3] = b
@@ -248,6 +265,7 @@ internal class SandPainter(private val store: SandStore) {
     val originX = fromX + (x0 - b.left) * dpPerPx; val originY = fromY + (y0 - b.top) * dpPerPx
     val content = listOf(place, v.hour, layout, o, x1 - x0, y1 - y0, originX, originY, dpPerPx)
     if (node.content != content || node.isLost) {
+      tally[4]++; if (node.content == content) tally[5]++
       val p = program(placeKey(o)); val look = SandPalette.placeLook(place, v.hour, land); val relief = store.relief(place, land)
       val cover = max(layout.width / SandTables.baseWidth(land), layout.height / SandTables.baseHeight(land))
       for (s in arrayOf(p.height, p.light)) {

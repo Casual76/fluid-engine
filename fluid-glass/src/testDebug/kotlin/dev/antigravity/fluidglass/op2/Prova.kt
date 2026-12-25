@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -141,6 +142,9 @@ internal class Prova(private val compose: AndroidComposeTestRule<ActivityScenari
     compose.mainClock.autoAdvance = true; compose.waitForIdle(); compose.mainClock.autoAdvance = false
     assertTrue("$where: ${compose.mainClock.currentTime - from} ms di animazioni da fermo", compose.mainClock.currentTime - from <= 16)
   }
+
+  /** Quanti dei prossimi [n] fotogrammi qualcuno ha chiesto: li conta chi li da'. Diversamente da [still] vede anche chi dorme e poi si risveglia. */
+  fun asked(n: Int): Int = (1..n).count { frame(); Recomposer.runningRecomposers.value.any { it.hasPendingWork } }
 
   /** Il campo che l'engine disegna in questo fotogramma. */
   fun field(): Campo = Campo().also { physicsFieldPlan(guide.physics.ensurePlan(), 1f, it.plan) }

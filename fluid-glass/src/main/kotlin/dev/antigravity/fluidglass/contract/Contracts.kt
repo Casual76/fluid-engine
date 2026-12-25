@@ -86,6 +86,8 @@ data class Front(val center: Offset, val progress: Float)
 interface World {
   suspend fun prepare(step: Step, size: IntSize)
   fun DrawScope.draw(from: Step, to: Step, front: Front?, input: WorldInput)
+  /** Che cosa ha disegnato dall'ultima domanda, per il registro delle misure; nullo se niente. */
+  fun report(): String? = null
 }
 
 /**

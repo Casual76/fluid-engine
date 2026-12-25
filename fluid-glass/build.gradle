@@ -125,6 +125,8 @@ dependencies {
   implementation project(':engine-storage')
   implementation project(':engine-update')
   implementation "androidx.activity:activity-compose:${engine.activityCompose}"
+  // La 1.1.1 dell'engine puo' chiudere l'app alla primissima apertura dopo l'installazione. L'engine la cambia nella R40: allora qui si toglie.
+  implementation 'androidx.datastore:datastore-preferences:1.1.7'
 
   debugImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
   debugImplementation 'androidx.compose.ui:ui-test-manifest'

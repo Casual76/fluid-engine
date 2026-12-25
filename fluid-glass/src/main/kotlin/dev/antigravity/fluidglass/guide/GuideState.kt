@@ -18,6 +18,7 @@ import dev.antigravity.fluidglass.contract.GuidePose
 import dev.antigravity.fluidglass.contract.GuideSpring
 import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Stone
+import kotlin.math.max
 import kotlinx.coroutines.flow.first
 
 /**
@@ -35,6 +36,8 @@ internal class GuideState(val physics: FluidPhysicsState, val clearInk: FluidPhy
   private val motion = GuideMotion(stage)
 
   var reducedMotion = false
+  /** Solo per misurare: quanti pezzi disegna l'engine. Zero: niente vetro. Di serie, tutti. */
+  var glassPieces: Int = Int.MAX_VALUE
 
   override var pieces: List<FluidForm.Slab> by mutableStateOf(emptyList()); private set
   var stones: List<Stone> by mutableStateOf(emptyList()); private set
@@ -116,7 +119,7 @@ internal class GuideState(val physics: FluidPhysicsState, val clearInk: FluidPhy
     val now = motion.slabs()
     if (now.isNotEmpty() && (now != pieces || motion.blendPx != bridge)) {
       pieces = now; stones = motion.stones(now); bridge = motion.blendPx
-      physics.snapTo(FluidForm.Group(now, motion.blendPx, restFused = true))
+      physics.snapTo(FluidForm.Group(if (now.size > glassPieces) now.take(max(1, glassPieces)) else now, motion.blendPx, restFused = true))
       val widest = now.maxOf { it.frame.width }; val wide = motion.stage.size.width.toFloat()
       strength = 1f - smooth(wide * .75f, wide + 110f * motion.stage.unit, widest)
     }

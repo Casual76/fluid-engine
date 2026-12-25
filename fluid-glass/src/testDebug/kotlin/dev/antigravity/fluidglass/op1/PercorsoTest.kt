@@ -314,7 +314,7 @@ class PercorsoTest {
     assertEquals("Stacca una goccia. Passo 4 di 8.", pane()); click("Stacca una goccia"); rest(); click("Avanti"); rest()
     assertEquals("Disegna con il dito. Passo 5 di 8.", pane()); click("Disegna una linea"); rest(); click("Avanti"); rest()
     assertEquals("Lancia la goccia. Passo 6 di 8.", pane()); click("Lancia la goccia"); rest(); click("Avanti"); rest()
-    assertEquals("Scegli un luogo. Passo 7 di 8.", pane()); assertFalse("il luogo non si salta", exists("Avanti")); click("Costa"); rest()
+    assertEquals("Scegli un luogo. Passo 7 di 8.", pane()); assertFalse("il luogo non si salta", exists("Avanti")); click("Costa"); while (journey.step != Step.Collect) frame(); rest()
     assertEquals(Step.Collect, journey.step); assertEquals("costa", journey.story.place)
     assertEquals("Trascina giù e raccoglilo. Passo 8 di 8.", pane()); click("Avanti"); rest()
     assertEquals("avanti prima raccoglie", Step.Collect, journey.step); assertEquals("Ecco il tuo comando. Passo 8 di 8.", pane()); click("Avanti"); rest()

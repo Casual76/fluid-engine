@@ -7,10 +7,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import androidx.compose.ui.graphics.asAndroidBitmap
 import dev.antigravity.fluidglass.contract.Front
 import dev.antigravity.fluidglass.contract.PlaceView
@@ -33,6 +35,7 @@ internal class SandImages(private val assets: AssetManager?) {
   private val loaded = ConcurrentHashMap<String, Bitmap>()
   private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
   private val flat = Paint(Paint.ANTI_ALIAS_FLAG)
+  private val veil = Paint()
   private val clip = Path(); private val matrix = Matrix(); private val box = RectF()
 
   fun prepare(step: Step, layout: SandLayout) {
@@ -127,7 +130,20 @@ internal class SandImages(private val assets: AssetManager?) {
     val t = ((h - Times[i].second) / (end - Times[i].second)).coerceIn(0f, 1f)
     if (t > .01f) image("${v.place}-${next.first}", layout)?.let { cover(canvas, it, v.alpha * t) }
     paint.alpha = 255
+    // Il velo sotto le scritte, come con gli shader: senza, il bianco di una frase sulla costa a mezzogiorno non si legge.
+    v.veil?.let { veil ->
+      val c = SandPalette.veil(SandPlace.of(v.place), v.hour)
+      band(canvas, c, veil.topAlpha * v.alpha, b.top + veil.top * .25f, b.top + veil.top, b.top)
+      band(canvas, c, veil.bottomAlpha * v.alpha, b.bottom - veil.bottom * .35f, b.bottom - veil.bottom, b.bottom)
+    }
     canvas.restore()
+  }
+
+  /** Una fascia piena dal bordo [edge] fino a [full], che sfuma fino a [gone]: `band` di [SandPainter]. */
+  private fun band(canvas: Canvas, c: FloatArray, alpha: Float, full: Float, gone: Float, edge: Float) {
+    if (alpha <= .005f || full == gone) return
+    veil.shader = LinearGradient(0f, full, 0f, gone, IntArray(6) { i -> Color.argb((alpha * (1f - ss(0f, 1f, i / 5f)) * 255f + .5f).toInt(), (c[0] * 255f).toInt(), (c[1] * 255f).toInt(), (c[2] * 255f).toInt()) }, null, Shader.TileMode.CLAMP)
+    canvas.drawRect(box.left, min(edge, gone), box.right, max(edge, gone), veil)
   }
 
   private fun cover(canvas: Canvas, bitmap: Bitmap, alpha: Float) {

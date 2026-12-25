@@ -17,7 +17,16 @@ plugins {
 
 apply from: "${projectDir}/../versions.gradle"
 
+// E-279 · Moduli che servono solo alle prove. Un'app che non li include deve poter configurare lo stesso la build: le prove di questo
+// modulo allora non si compilano.
+def hasAccountTesting = rootProject.findProject(':engine-account-testing') != null
+
 android {
+  if (!hasAccountTesting) {
+    sourceSets.test.java.srcDirs = []
+    sourceSets.test.kotlin.srcDirs = []
+  }
+
   namespace = 'dev.antigravity.fluidengine.account.sync'
   compileSdk engine.compileSdk
 
@@ -54,5 +63,5 @@ dependencies {
   testImplementation "androidx.test:core:1.7.0"
   testImplementation "androidx.work:work-testing:${engine.work}"
   // Lo Store finto (E-149): stato, token, chiavi, uscita da remoto e avvisi.
-  testImplementation project(':engine-account-testing')
+  if (hasAccountTesting) testImplementation project(':engine-account-testing')
 }

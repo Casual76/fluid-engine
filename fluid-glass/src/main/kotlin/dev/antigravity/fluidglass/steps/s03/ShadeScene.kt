@@ -253,7 +253,8 @@ internal class ShadeScene : StepScene {
 
   // --- l'invito
 
-  override fun invite(scope: StepScope): InviteGesture = gesture ?: InviteGesture { u ->
+  /** Tutta la strada, fino in mezzo all'ombra: fermandosi a due terzi il dito mostrato lasciava la targa quasi sul confine, e chi lo copiava non la vedeva cambiare. */
+  override fun invite(scope: StepScope): InviteGesture = gesture ?: InviteGesture(accompanies = false) { u ->
     val stage = scope.stage
     val from = if (spotX.isNaN()) centreOf(stage, shaded = false) else spot(stage)
     // La pagina porta il dito un poco di lato e sotto: dove la targa finirebbe su qualcosa, dove va davvero.

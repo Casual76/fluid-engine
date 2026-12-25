@@ -63,7 +63,12 @@ interface StepScene {
  *   il vetro non si accorge di niente. Nella pagina lo fa solo il passo 1, 0,35 secondi dopo che il dito compare: 260 dp al secondo, piu' largo e piu' basso.
  */
 @Immutable
-class InviteGesture(val accompanies: Boolean = true, val onTouch: (() -> Unit)? = null, val path: (Float) -> Offset)
+class InviteGesture(val accompanies: Boolean = true, val onTouch: (() -> Unit)? = null, val path: (Float) -> Offset) {
+  /** Dove si vede davvero il dito, da 0 a 1. E' questo che la gente copia: le prove guardano questo, non [path]. */
+  fun shown(u: Float): Offset = path(if (accompanies) u * Accompany else u)
+
+  private companion object { const val Accompany = .62f }
+}
 
 /** Quello che passa da un passo all'altro e sopravvive alla morte dell'app: il luogo scelto e la sua ora. */
 @Stable

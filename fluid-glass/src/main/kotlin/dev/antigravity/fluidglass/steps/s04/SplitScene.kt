@@ -99,19 +99,25 @@ internal class SplitScene : StepScene {
    * La seconda goccia se ne va in alto a destra, dove la porta anche [help]. Si legge dove sta mentre si disegna, non quando si compone. Il tratto e' lungo
    * apposta: chi lo copia si ferma prima, e la goccia deve staccarsi lo stesso.
    */
-  override fun invite(scope: StepScope): InviteGesture = gesture ?: InviteGesture { u ->
+  override fun invite(scope: StepScope): InviteGesture = gesture ?: InviteGesture(accompanies = false) { u ->
     val s = scope.stage; val from = scope.guide.pieces.getOrNull(Puller)?.frame?.center ?: Offset.Zero
-    val to = if (s.landscape) s.at(s.width / 2f + 260f, s.height * .45f - 70f) else s.at(s.width * .80f, max(s.height * .20f, s.free(step).top / s.unit))
-    lerp(from, from + (to - from) * longer(s, (to - from).getDistance()), u)
+    val aim = if (s.landscape) s.at(s.width / 2f + 260f, s.height * .45f - 70f) else s.at(s.width * .80f, max(s.height * .20f, s.free(step).top / s.unit))
+    lerp(from, reach(s, from, aim), u)
   }.also { gesture = it }
 
   /**
-   * Di quanto si allunga un tratto lungo [far] pixel, perche' ne bastino tre quarti. La goccia si stacca a una distanza che cresce con le gocce, e in una
-   * finestra bassa come mezzo telefono il punto d'arrivo qui sopra da solo e' troppo vicino.
+   * Dove finisce davvero il tratto che va da [from] verso [aim]: abbastanza lontano perche' ne bastino tre quarti. La goccia si stacca a una distanza che
+   * cresce con le gocce, e in una finestra bassa come mezzo telefono [aim] da solo e' troppo vicino. Il dito resta sotto i tasti e il contatore, e
+   * lontano dai lati, dove Android ascolta il gesto Indietro: se in alto non c'e' posto, la strada che manca la fa di fianco.
    */
-  private fun longer(stage: Stage, far: Float): Float {
-    val drop = pose(stage).pieces[Puller].frame.width / (2f * Drops[Puller].third)
-    return if (far <= 0f) 1f else max(1f, drop * Natural * Copied / far)
+  private fun reach(stage: Stage, from: Offset, aim: Offset): Offset {
+    val drop = pose(stage).pieces[Puller].frame.width / (2f * Drops[Puller].third); val far = (aim - from).getDistance()
+    if (far <= 0f) return aim
+    val long = max(far, drop * Natural * Copied); val end = from + (aim - from) * (long / far)
+    val y = max(end.y, min(stage.free(step).top, from.y)); val up = y - from.y; val beside = sqrt(max(0f, long * long - up * up))
+    val x = if (y == end.y) end.x else if (aim.x < from.x) from.x - beside else from.x + beside
+    val side = min(stage.px(Side), stage.size.width / 2f)
+    return Offset(x.coerceIn(side, stage.size.width - side), y)
   }
 
   @Composable
@@ -286,7 +292,9 @@ internal class SplitScene : StepScene {
     /** A quanti dp si stacca la seconda goccia, tirata come fa l'invito. */
     private const val Natural = 106f
     /** Quanto e' piu' lungo il tratto dell'invito: copiato per tre quarti, passa lo strappo con un po' di margine. */
-    private const val Copied = 1.36f
+    private const val Copied = 1.42f
+    /** Quanto sta lontano dai lati il dito mostrato, in dp: la fascia del gesto Indietro ne prende 24. */
+    private const val Side = 28f
     /** Quanto si sporgono al massimo le altre gocce, in dp. */
     const val Lean = 9f
     /** Il contraccolpo della rottura, in dp al secondo. */

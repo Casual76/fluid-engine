@@ -137,7 +137,7 @@ private class Finger(private val unit: Float) {
     val from = gesture.path(0f)
     val to = gesture.path(1f)
     val tap = (to - from).getDistanceSquared() < unit * unit
-    val at = gesture.path(if (gesture.accompanies) e * Accompany else e)
+    val at = gesture.shown(e)
     val shrink = 1f - .13f * InviteTiming.press(c)
     if (tap) {
       val r = InviteTiming.ring(c)
@@ -153,7 +153,7 @@ private class Finger(private val unit: Float) {
       for (k in 3 downTo 1) {
         val back = e - k * .07f
         if (back <= 0f) continue
-        val p = gesture.path(if (gesture.accompanies) back * Accompany else back)
+        val p = gesture.shown(back)
         if ((p - at).getDistanceSquared() < radius * radius * .09f) continue
         val a = alpha * (.34f - .09f * k)
         drawCircle(Color.White, radius * shrink * (1f - .13f * k), p, alpha = a)
@@ -166,6 +166,4 @@ private class Finger(private val unit: Float) {
     // Un filo scuro fuori dal bianco: sulla sabbia bianca del disegno e sul giallo il dito si vede lo stesso.
     drawCircle(Color.Black, radius * shrink + 1.7f * unit, at, alpha = .28f * alpha, style = edge)
   }
-
-  private companion object { const val Accompany = .62f }
 }

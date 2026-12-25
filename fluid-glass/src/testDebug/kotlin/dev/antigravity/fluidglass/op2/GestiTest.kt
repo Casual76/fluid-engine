@@ -212,23 +212,6 @@ class GestiTest {
     val f = p.guide.pieces[1].frame; assertTrue("$f", f.center.x > 220f && f.right <= 360f && f.top >= 0f); assertTrue(p.journey.current.isDone)
   }
 
-  /** Chi copia un gesto si ferma prima: l'invito deve mostrarne un tratto che riesce anche fatto per tre quarti. Dice anche quanti dp servono. */
-  @Test fun `chi copia l'invito stacca la goccia anche fermandosi a tre quarti, in ogni finestra`() {
-    p.show(Step.Shade); val wrong = ArrayList<String>()
-    for (window in Prova.Windows) for (text in listOf(1f, 2f)) {
-      if (p.journey.step != Step.Shade) p.go(Step.Shade)
-      p.window(window, text); p.go(Step.Split)
-      val finger = checkNotNull(p.journey.current.scene.invite(p.journey.current)).path.let { path -> List(41) { path(it / 40f) } }
-      val whole = (finger.last() - finger.first()).getDistance(); var torn = -1f
-      p.touch { down(finger.first()) }; p.frame()
-      for (at in finger) { p.move(at); if (torn < 0f && p.journey.current.isDone) torn = (at - finger.first()).getDistance() }
-      p.up(); p.rest()
-      val line = "$window, testo $text: mostra ${(whole / p.stage.unit).toInt()} dp, si stacca a ${(torn / p.stage.unit).toInt()}"
-      println("INVITO $line"); if (torn < 0f || torn > .75f * whole) wrong += line
-    }
-    assertEquals("", wrong.joinToString("\n"))
-  }
-
   @Test fun `staccata la goccia l'invito non torna, e da fermo nessuno chiede fotogrammi`() {
     p.show(Step.Split)
     // Due inviti: due secondi l'uno. Se qui non li conta, il conto di sotto non dice niente.

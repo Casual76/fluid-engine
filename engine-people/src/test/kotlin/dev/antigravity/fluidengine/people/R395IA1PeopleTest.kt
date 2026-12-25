@@ -1,10 +1,13 @@
 package dev.antigravity.fluidengine.people
 
+import dev.antigravity.fluidengine.account.chat.ChatWire
 import dev.antigravity.fluidengine.people.chat.ChatPrefs
 import dev.antigravity.fluidengine.account.crypto.PampaCrypto
 import dev.antigravity.fluidengine.people.chat.ChatSignIn
 import dev.antigravity.fluidengine.people.chat.PeopleChatArchive
 import dev.antigravity.fluidengine.people.chat.PeopleChatGrants
+import dev.antigravity.fluidengine.people.chat.PeopleChatHost
+import dev.antigravity.fluidengine.people.chat.PeopleChatMethods
 import dev.antigravity.fluidengine.people.client.PeopleApi
 import dev.antigravity.fluidengine.people.groups.GroupArchive
 import dev.antigravity.fluidengine.people.store.PeopleChatSeals
@@ -15,6 +18,8 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -172,6 +177,21 @@ class R395IA1PeopleTest {
     val later = PeopleChatGrants(file)
     assertEquals(ChatPrefs(receipts = false), later.prefs("acc-1"))
     assertEquals(mapOf("dev.pampa.mail" to 1_000L), later.granted("acc-1"))
+  }
+
+  /** `PeopleChatHost.session()` che lancia vuol dire «per ora non lo so»: Mail riprova, e tiene il suo permesso. */
+  @Test
+  fun `una sessione che non si legge non è un'uscita nemmeno per la Chat`() = runBlocking {
+    val host = object : PeopleChatHost {
+      override fun signedIn(): ChatSignIn? = throw IOException("la sessione adesso non si legge")
+      override fun people(): PeopleClient? = null
+      override fun installedAt(packageName: String): Long? = 1_000L
+    }
+    val chat = PeopleChatMethods(host, PeopleChatGrants(File(dir, "permessi.json")), PeopleChatArchive(dir, vault))
+    for (method in listOf(ChatWire.HELLO, ChatWire.PULL)) {
+      val answer = chat.handle("dev.pampa.mail", method, JsonObject(emptyMap()))
+      assertEquals("$method: $answer", JsonPrimitive("unavailable"), answer["reason"])
+    }
   }
 
   @Test

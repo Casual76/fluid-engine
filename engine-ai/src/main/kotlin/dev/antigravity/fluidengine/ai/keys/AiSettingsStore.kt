@@ -8,7 +8,6 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import dev.antigravity.fluidengine.ai.provider.ModelCatalog
 import dev.antigravity.fluidengine.ai.provider.ModelCatalogue
 import dev.antigravity.fluidengine.ai.provider.ModelTier
@@ -282,10 +281,7 @@ data class AiSettingsDefaults(
   val openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE,
 )
 
-private val Context.aiSettingsStore: DataStore<Preferences> by preferencesDataStore(
-  name = "ai",
-  corruptionHandler = AiDataStores.corruptionHandler(),
-)
+private val Context.aiSettingsStore: DataStore<Preferences> get() = AiDataStores.of(this, "ai")
 
 /**
  * Le preferenze dell'assistente, tutte in un file DataStore `ai`. Le chiavi stanno altrove

@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ai.keys
 
+import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
@@ -7,7 +8,9 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.preferencesDataStoreFile
 import dev.antigravity.fluidengine.ai.provider.SelectionRevision
+import dev.antigravity.fluidengine.foundation.setAsideDamaged
 import java.io.File
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.EmptyCoroutineContext
@@ -35,10 +38,16 @@ import kotlinx.coroutines.withContext
  * Un file si apre **una volta sola per processo**: due `DataStore` sullo stesso file fanno cadere
  * l'app. Chi gia' apre `ai` e `ai_keys` da se' puo' continuare a farlo (il costruttore che prende il
  * [DataStore] non e' cambiato), ma non deve usare anche quelli a `Context`.
+ *
+ * R39.5 · E-320 · Prima di ripartire da vuoto, [open] e [of] mettono **accanto** il file rovinato
+ * (`<nome>.rovinato-<ora>`, gli ultimi due): `damagedCopiesOf(file)` di `engine-foundation` li elenca.
  */
 object AiDataStores {
 
-  /** Un file illeggibile riparte da vuoto: le preferenze tornano ai default, le chiavi vanno reinserite. */
+  /**
+   * Un file illeggibile riparte da vuoto: le preferenze tornano ai default, le chiavi vanno reinserite. Non sa quale file
+   * e', quindi non lo mette accanto: per quello si apre con [open] o [of].
+   */
   fun corruptionHandler(): ReplaceFileCorruptionHandler<Preferences> = ReplaceFileCorruptionHandler { emptyPreferences() }
 
   /**
@@ -49,10 +58,20 @@ object AiDataStores {
     file: File,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
   ): DataStore<Preferences> = PreferenceDataStoreFactory.create(
-    corruptionHandler = corruptionHandler(),
+    corruptionHandler = ReplaceFileCorruptionHandler {
+      setAsideDamaged(file)
+      emptyPreferences()
+    },
     scope = scope,
     produceFile = { file },
   )
+
+  private val named = HashMap<String, DataStore<Preferences>>()
+
+  /** R39.5 · Il file di serie [name] dell'app (`files/datastore/<name>.preferences_pb`), aperto una volta per processo. */
+  fun of(context: Context, name: String): DataStore<Preferences> = synchronized(named) {
+    named.getOrPut(name) { open((context.applicationContext ?: context).preferencesDataStoreFile(name)) }
+  }
 }
 
 /**

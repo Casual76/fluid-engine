@@ -7,7 +7,6 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.ai.provider.StoreRevisions
 import dev.antigravity.fluidengine.vault.VaultException
@@ -34,10 +33,7 @@ data class KeyState(
   val verified: Boolean get() = present && verifiedAtMillis != null
 }
 
-private val Context.aiKeysStore: DataStore<Preferences> by preferencesDataStore(
-  name = "ai_keys",
-  corruptionHandler = AiDataStores.corruptionHandler(),
-)
+private val Context.aiKeysStore: DataStore<Preferences> get() = AiDataStores.of(this, "ai_keys")
 
 /**
  * Le chiavi dei provider IA, cifrate col Keystore e in un file DataStore tutto loro (come
@@ -47,9 +43,9 @@ private val Context.aiKeysStore: DataStore<Preferences> by preferencesDataStore(
  * Se il Keystore non riesce piu' a decifrare (telefono ripristinato, chiave invalidata) la voce
  * si cancella e l'utente vede "reinserisci la chiave": meglio di un errore 401 senza spiegazione.
  *
- * Dalla 3.0.0 anche un **file corrotto** si butta (il costruttore a `Context` e [open] usano
- * [AiDataStores.corruptionHandler]): le chiavi vanno reinserite, ma l'app riparte invece di fallire
- * ogni lettura e ogni scrittura per sempre.
+ * Dalla 3.0.0 anche un **file corrotto** si lascia (il costruttore a `Context` e [open] passano da
+ * [AiDataStores], che dalla R39.5 lo mette accanto): le chiavi vanno reinserite, ma l'app riparte invece
+ * di fallire ogni lettura e ogni scrittura per sempre.
  */
 class AiKeyStore(
   private val store: DataStore<Preferences>,

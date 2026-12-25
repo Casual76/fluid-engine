@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import dev.antigravity.fluidengine.ai.keys.AiDataStores
 import dev.antigravity.fluidengine.ai.keys.KeystoreCipher
 import dev.antigravity.fluidengine.ai.keys.SecretCipher
@@ -397,12 +396,6 @@ class McpAuthorization(
   }
 }
 
-private val Context.mcpConnectorsStore: DataStore<Preferences> by preferencesDataStore(
-  name = "ai_mcp_connectors",
-  corruptionHandler = AiDataStores.corruptionHandler(),
-)
+private val Context.mcpConnectorsStore: DataStore<Preferences> get() = AiDataStores.of(this, "ai_mcp_connectors")
 
-private val Context.mcpTokensStore: DataStore<Preferences> by preferencesDataStore(
-  name = "ai_mcp_tokens",
-  corruptionHandler = AiDataStores.corruptionHandler(),
-)
+private val Context.mcpTokensStore: DataStore<Preferences> get() = AiDataStores.of(this, "ai_mcp_tokens")

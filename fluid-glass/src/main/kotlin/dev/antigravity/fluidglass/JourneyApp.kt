@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -85,6 +87,9 @@ import kotlinx.coroutines.channels.Channel
 /**
  * Il percorso intero: la sabbia sotto, un vetro solo sopra, il passo di adesso e, durante un passaggio, quello che arriva. In fondo i tasti.
  *
+ * Tutto sta dentro il colore di testo del tema ([LocalContentColor]). L'engine lo usa per quello che si scrive su un vetro che sta dalla parte del
+ * tema; senza, resta il nero di serie di Compose, e in tema scuro le frecce e «All'ombra» uscivano nere sul vetro scuro.
+ *
  * @param world la sabbia per questa densita'. @param onFirstSand la prima sabbia e' pronta: da qui in poi si puo' disegnare.
  * @param watch per le prove: il percorso appena nato. @param sheet il foglio Aspetto, sopra tutto.
  */
@@ -92,7 +97,7 @@ import kotlinx.coroutines.channels.Channel
 internal fun JourneyApp(
   prefs: JourneyPrefs, world: World, take: RegiaStart? = null, scenes: (Step) -> StepScene = ::sceneOf, onFirstSand: () -> Unit = {}, watch: (Journey) -> Unit = {},
   sheet: @Composable (open: Boolean, close: () -> Unit) -> Unit = { _, _ -> },
-) = BoxWithConstraints(Modifier.fillMaxSize()) {
+) = CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) { BoxWithConstraints(Modifier.fillMaxSize()) {
   val stage = stageOf(IntSize(constraints.maxWidth, constraints.maxHeight))
   if (stage.size.width <= 0 || stage.size.height <= 0) return@BoxWithConstraints
   val journey = rememberJourney(prefs, take, stage, scenes)
@@ -122,7 +127,7 @@ internal fun JourneyApp(
     CompositionLocalProvider(LocalFluidGlassModalHostState provides sheets) { sheet(journey.isAppearanceOpen) { journey.isAppearanceOpen = false } }
     FluidGlassModalHost(sheets, backdrop)
   }
-}
+} }
 
 /** La finestra di adesso. Cambia girando il tablet, dividendo lo schermo, cambiando il testo di sistema o le barre. */
 @Composable

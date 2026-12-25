@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -159,11 +157,7 @@ internal class ShadeScene : StepScene {
         .action(label) { scope.send(!inShade(scope.stage, scope.guide.pieces.first().frame.center)) }
         .semantics { stateDescription = word },
     )
-    // L'engine sceglie fra il colore di testo del tema (dalla parte del tema) e il suo (dall'altra): quello del tema glielo si dice qui, o in
-    // tema scuro resta il nero di serie di Compose, e «All'ombra» usciva nera sulla targa scura.
-    if (words) CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-      OnGlass(0, Modifier) { Words(stage, dark) }
-    }
+    if (words) OnGlass(0, Modifier) { Words(stage, dark) }
   }
 
   @Composable

@@ -638,6 +638,17 @@ internal fun physicsFieldPlan(
 internal fun physicsPairsReady(): Boolean =
   GlassCostLevers.pairs && !GlassFieldHealth.refused(GlassShaderSources.BodyPairs8)
 
+/**
+ * R40 · E-280 · [physicsPairsReady] per chi non disegna: l'ordine di un viaggio. Il programma a coppie serve solo al
+ * materiale nuovo ([FluidPhysicsState.drawnLiquid]): col vetro di prima, o a un livello più basso, non lo si fa compilare e
+ * il viaggio tiene l'ordine della lista. Senza ancora una superficie non si sa: si guarda solo se un rifiuto c'è già.
+ */
+internal fun physicsPairsOrder(drawnLiquid: Boolean?): Boolean = when (drawnLiquid) {
+  true -> physicsPairsReady()
+  false -> false
+  null -> GlassCostLevers.pairs && !GlassFieldHealth.knownRefused(GlassShaderSources.BodyPairs8)
+}
+
 /** I raggi di coppia di un gruppo `restFused` con tre pezzi o più ([GlassFieldPlan.paired]), nello spazio di chi disegna. */
 private fun physicsPairPlan(plan: PhysicsRenderPlan, scale: Float, neck: Float, pinch: Float, out: GlassFieldPlan) {
   var reach = 0f

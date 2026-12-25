@@ -246,7 +246,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
     planeDrive = null
     externalDrive = ExternalWindowDrive(
       transit = SlabTransit(
-        if (needsPairs(from, to)) matchSlabPairs(fromSlabs.inPlaceOrder(), toSlabs.inPlaceOrder()) else matchSlabPairs(fromSlabs, toSlabs),
+        if (needsPairs(from, to, drawnLiquid)) matchSlabPairs(fromSlabs.inPlaceOrder(), toSlabs.inPlaceOrder()) else matchSlabPairs(fromSlabs, toSlabs),
         blend,
       ).apply {
         configureFusion(from, to)
@@ -335,6 +335,12 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
    * in composizione; si legge in disegno.
    */
   internal var liquidBody: Boolean = false
+
+  /**
+   * R40 · E-280 · Come [liquidBody], ma nullo finché nessuna superficie ha composto questo stato. Lo legge chi decide se
+   * chiedere il programma a coppie ([physicsPairsOrder]): la domanda può compilare, e senza `Liquid` non serve a nessuno.
+   */
+  internal var drawnLiquid: Boolean? = null
 
   /**
    * Se la silhouette la ritaglia lo shader (tier Full) o il clip del layer (tier Balanced).
@@ -590,7 +596,7 @@ class FluidPhysicsState internal constructor(initial: FluidForm) {
     val originSlabs = slabPiecesOf(origin)
     val targetSlabs = slabPiecesOf(target)
     val transit = if (originSlabs != null && targetSlabs != null) {
-      val pairs = if (needsPairs(origin, target, paired)) {
+      val pairs = if (needsPairs(origin, target, drawnLiquid, paired)) {
         val matched = matchSlabPairs(originSlabs.inPlaceOrder(), targetSlabs.inPlaceOrder())
         if (keepOrder) matched.sortedBy { (from, _) -> originSlabs.indexOfFirst { it === from } } else matched
       } else {
@@ -1354,11 +1360,11 @@ private fun slabCountOf(form: FluidForm): Int = when (form) {
 
 /**
  * Vero se il viaggio fra [from] e [to] ha tre pezzi o più e un capo `restFused`: la sagoma non dipende dalla lista, e i
- * pezzi si abbinano per posto. Senza il programma a coppie ([physicsPairsReady]) dipende: il viaggio tiene l'ordine della
+ * pezzi si abbinano per posto. Senza il programma a coppie ([physicsPairsOrder]) dipende: il viaggio tiene l'ordine della
  * lista, lo stesso della forma ferma.
  */
-private fun needsPairs(from: FluidForm, to: FluidForm, paired: Boolean = false): Boolean =
-  (paired || from.isRestFused || to.isRestFused) && maxOf(slabCountOf(from), slabCountOf(to)) > 2 && physicsPairsReady()
+private fun needsPairs(from: FluidForm, to: FluidForm, drawnLiquid: Boolean?, paired: Boolean = false): Boolean =
+  (paired || from.isRestFused || to.isRestFused) && maxOf(slabCountOf(from), slabCountOf(to)) > 2 && physicsPairsOrder(drawnLiquid)
 
 /**
  * Le stesse lastre nell'ordine di dove stanno: [matchSlabPairs] serve i pezzi nell'ordine in cui arrivano, e due liste con

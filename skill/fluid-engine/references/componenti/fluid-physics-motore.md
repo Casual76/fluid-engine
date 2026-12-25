@@ -162,7 +162,9 @@ Col materiale nuovo il motore non ha shader suoi: dà il piano al corpo del mate
   - **È un programma a parte.** Due pezzi, i gruppi senza `restFused`, i contenitori e il piano flottante restano a
     `GlassBody8ShaderString`, che non è cambiato di un carattere. Se il compilatore rifiuta il nuovo, il gruppo torna a
     quello di prima e la sagoma torna a dipendere dalla lista. `physicsPairsReady` è l'unica risposta, per il campo e per
-    l'ordine dei viaggi: senza il programma un viaggio tiene l'ordine della lista, come la forma ferma, e non scatta.
+    l'ordine dei viaggi: senza il programma un viaggio tiene l'ordine della lista, come la forma ferma, e non scatta. Il
+    programma si compila solo se la superficie si disegna col materiale nuovo (E-280): col vetro di prima, o a un livello più
+    basso, un viaggio non lo chiede (`physicsPairsOrder`).
   - **Costo.** Un punto dove il secondo pezzo è più lontano del primo di `pairReach` esce prima delle coppie, e una coppia a
     raggio zero non si calcola. Con gocce vicine l'uscita aiuta poco, perché il raggio è largo quasi quanto loro: entro 40 dp
     dal vetro le coppie si calcolano nel 49% dei punti con tre gocce, nell'88% con cinque, nel 97% con otto. Lo misura

@@ -1,5 +1,8 @@
 package dev.antigravity.fluidengine.ui.fluidphysics
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import dev.antigravity.fluidengine.ui.fluid.GlassRole
@@ -13,6 +16,7 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassFieldMaxPairs
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldMaxPieces
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldSample
+import dev.antigravity.fluidengine.ui.glass.field.GlassShaderSource
 import dev.antigravity.fluidengine.ui.glass.field.GlassShaderSources
 import dev.antigravity.fluidengine.ui.glass.field.GlassWarmFamily
 import dev.antigravity.fluidengine.ui.glass.field.glassPairIndex
@@ -22,6 +26,13 @@ import java.security.MessageDigest
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.random.Random
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -34,6 +45,7 @@ import org.junit.Test
  * R40 · E2 · Il nucleo con un raggio per coppia: chi lo usa, chi no, e che dove contano due gocce sole sia quello di prima.
  * Come si comporta la sagoma sta in [R40E2ThreeDropsTest].
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class R40E2PairKernelTest {
   @After
   fun forgetVerdicts() = GlassFieldHealth.resetForTesting()
@@ -336,7 +348,7 @@ class R40E2PairKernelTest {
       val to = FluidForm.Group(drops.map { it.copy(frame = it.frame.translate(0f, 20f)) }, 22f, restFused = true)
       for ((moment, t, still) in listOf(Triple("partenza", 0f, from), Triple("posa", Math.nextDown(1f), to))) {
         val rest = physicsFieldPlan(FluidPhysicsState(still).ensurePlan(), 1f, GlassFieldPlan())
-        val state = FluidPhysicsState(from)
+        val state = FluidPhysicsState(from).apply { drawnLiquid = true }
         state.driveExternally(from, to) { t }
         val moving = physicsFieldPlan(state.ensurePlan(), 1f, GlassFieldPlan())
         assertFalse(rest.paired)
@@ -369,6 +381,39 @@ class R40E2PairKernelTest {
     // Senza AGSL (Android 9–12) nessuno ha rifiutato niente: la geometria tiene la sua legge, e il ponte non si disegna.
     GlassFieldHealth.installForTesting(agsl = false, compile = {}, onRefused = { _, _ -> })
     assertTrue(fieldOf(rest(fused)).paired)
+  }
+
+  /**
+   * E-280: il programma a coppie si compila solo per il materiale nuovo. Col vetro di prima un viaggio non lo chiede e tiene
+   * l'ordine della lista; prima che ci sia una superficie nemmeno, ma si comporta come se ci fosse.
+   */
+  @Test
+  fun onlyTheNewMaterialAsksForTheProgramWithPairs() = runTest {
+    val from = FluidForm.Group(five, 22f, restFused = true)
+    val to = FluidForm.Group(five.map { it.copy(frame = it.frame.translate(0f, 30f)) }, 22f, restFused = true)
+    val list = five.map { it.frame.center.x }
+    val places = list.sorted()
+    for ((drawn, order) in listOf(false to list, null to places, true to places)) for (morphs in listOf(false, true)) {
+      val asked = ArrayList<GlassShaderSource>()
+      GlassFieldHealth.installForTesting(agsl = true, compile = { asked += it }, onRefused = { _, _ -> })
+      val state = FluidPhysicsState(from).apply { drawnLiquid = drawn }
+      val what = "superficie Liquid $drawn, ${if (morphs) "morphTo" else "guida esterna"}"
+      val journey = if (morphs) launch(EightMillis(testScheduler)) { state.morphTo(to, tween(400, easing = LinearEasing)) } else null
+      if (journey == null) state.driveExternally(from, to) { 0.5f }
+      advanceTimeBy(100)
+      runCurrent()
+      assertEquals(what, drawn == true, GlassShaderSources.BodyPairs8 in asked)
+      val plan = state.ensurePlan()
+      assertEquals(what, order, List(plan.pieceCount) { plan.pieceRects[it * 4] })
+      journey?.cancelAndJoin()
+    }
+  }
+
+  private class EightMillis(val scheduler: TestCoroutineScheduler) : MonotonicFrameClock {
+    override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+      delay(8)
+      return onFrame(scheduler.currentTime * 1_000_000L)
+    }
   }
 
   /** Il programma si prepara appena si vede un gruppo `restFused`, anche di un pezzo solo, e non per chi non lo usa. */

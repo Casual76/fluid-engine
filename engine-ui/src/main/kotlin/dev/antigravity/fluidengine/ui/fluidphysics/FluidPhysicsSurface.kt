@@ -321,6 +321,7 @@ internal fun Modifier.fluidPhysicsSurfaceInked(
   }
   val resolvedTier = glass.tier
   state.maskInShader = resolvedTier == FluidPhysicsTier.Full
+  state.drawnLiquid = glass.liquid
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   state.density = LocalDensity.current.density
 

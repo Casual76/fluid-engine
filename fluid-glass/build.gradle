@@ -8,6 +8,8 @@ plugins {
 }
 
 apply from: "${projectDir}/../versions.gradle"
+// I dati della fine (componenti, versione, indirizzi, il frammento di codice), letti dal repository a ogni build.
+apply from: "${projectDir}/fine.gradle"
 
 // La chiave vera vive fuori dal repo, in local.properties (git-ignorato): le stesse voci `pampa.*` di sample/build.gradle.
 // Senza chiave la release si firma di debug e lo dice: compila ovunque, ma non e' pubblicabile.

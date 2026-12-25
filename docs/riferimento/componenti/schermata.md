@@ -252,6 +252,8 @@ mentre si muovono ([pagine.md](pagine.md), «Una barra per host»).
   esempio uno per scheda, aprendo o chiudendo la barra laterale, o ruotando il tablet, il titolo restava ingrandito e fuori
   posto, o spariva, fino al cambio di scheda. Ora resta sopra il primo elemento, della sua misura, durante la corsa e da
   fermo. L'app non cambia niente.
+  **In una colonna stretta** (R39.4, E-155): sul tablet, con una lista a 360 dp e il campo di ricerca sempre in alto, scorrendo il
+  titolo agganciato poteva mancare dalla barra, anche a pagina ferma, con o senza host. Ora compare sempre. L'app non cambia niente.
 - *Col telefono in orizzontale il titolo parte agganciato* (F8.107, M-111 di Pampa Mail, scelta D-92 di Alessio). Con la
   finestra **più bassa di 480 dp e più larga che alta** (il confine dell'altezza compatta: un telefono in orizzontale; il
   Tab S9 in orizzontale, alto 753 dp, e un pieghevole aperto no) il titolo grande non si mostra: il titolo sta nella barra

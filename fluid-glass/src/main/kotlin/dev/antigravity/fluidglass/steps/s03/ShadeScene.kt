@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
@@ -175,10 +174,8 @@ internal class ShadeScene : StepScene {
       minOf(1f, (size.width - stage.px(Padding)) / (widest + IconShare * px + stage.px(Gap)), size.height * HighShare / (IconShare * px))
     }
     val icon = with(density) { (px * fit * IconShare).toDp() }
-    // Larga quanto le serve, non quanto il pezzo: il riquadro ha la misura del pezzo **d'arrivo**, che lasciando il passo e' una goccia stretta,
-    // e la scritta che sta svanendo si tagliava («Al sol»). La scritta resta testo vero: la leggono il lettore di schermo e le prove della regola
-    // «niente si sovrappone».
-    Row(Modifier.wrapContentWidth(unbounded = true).semantics { testTag = WordsTag }, verticalAlignment = Alignment.CenterVertically) {
+    // Testo vero: lo leggono il lettore di schermo e le prove della regola «niente si sovrappone».
+    Row(Modifier.semantics { testTag = WordsTag }, verticalAlignment = Alignment.CenterVertically) {
       FluidIcon(if (dark) StepIcons.Moon else StepIcons.Sun, null, size = icon)
       Spacer(Modifier.width(with(density) { stage.px(Gap).toDp() }))
       BasicText(if (dark) shady else sunny, style = style.copy(color = LocalContentColor.current, fontSize = base * fit), maxLines = 1, softWrap = false)

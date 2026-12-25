@@ -106,8 +106,10 @@ internal class Slot(private val journey: Journey, override val step: Step, val s
   override fun Modifier.arriving(): Modifier = graphicsLayer { alpha = presence; compositingStrategy = CompositingStrategy.ModulateAlpha }
 
   override fun Modifier.onPiece(piece: Int, minimum: Dp): Modifier = layout { measurable, _ ->
-    // Chi se ne va tiene la misura che aveva: il pezzo sta gia' diventando quello del passo dopo, e la scritta andrebbe a capo.
-    val now = journey.guide.goalSize(piece); val goal = if (journey.passage?.from == step) sizes[piece] ?: now else now.also { sizes[piece] = it }; val low = minimum.roundToPx()
+    // Chi se ne va tiene la misura che aveva: il pezzo sta gia' diventando quello dell'altro passo, e la scritta andrebbe a capo. In un passaggio che
+    // torna indietro se ne va quello che stava arrivando.
+    val leaving = journey.passage?.let { (if (it.reversed) it.to else it.from) == step } == true
+    val now = journey.guide.goalSize(piece); val goal = if (leaving) sizes[piece] ?: now else now.also { sizes[piece] = it }; val low = minimum.roundToPx()
     val placeable = measurable.measure(Constraints.fixed(max(low, goal.width.within(stage.size.width)), max(low, goal.height.within(stage.size.height))))
     // Non occupa posto: si posa e basta. La misura e' quella d'arrivo, cosi' la scritta non cambia mentre il pezzo viaggia.
     layout(0, 0) { journey.guide.pieces.getOrNull(piece)?.frame?.center?.let { placeable.place((it.x - placeable.width / 2f).roundToInt(), (it.y - placeable.height / 2f).roundToInt()) } }

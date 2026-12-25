@@ -87,6 +87,12 @@ class ContrastoTest {
       val inks = (text.spanStyles.map { it.item.color } + style.color).filter { it.isSpecified && it.alpha > .99f }.map { it.toArgb() }.distinct()
       if (inks.isNotEmpty()) words += Word(text.text, box, inks, with(stage.density) { style.fontSize.toPx() } / stage.unit, (style.fontWeight ?: FontWeight.Normal).weight)
     }
+    // Anche l'ora del comando e' disegnata, in bianco: comincia 6 dp a destra del cursore, larga una cinquantina, alta 14, corpo 18 grassetto.
+    for (node in fine.nodes()) {
+      if (node.config.getOrNull(SemanticsProperties.ContentDescription)?.singleOrNull() != "Ora del luogo") continue
+      val b = node.boundsInRoot; val d = stage.density.density; val box = Rect(b.right + 6 * d, b.center.y - 8 * d, b.right + 52 * d, b.center.y + 8 * d)
+      if (inside(box)) words += Word(node.config.getOrNull(SemanticsProperties.StateDescription).orEmpty(), box, listOf(Color.WHITE), 18f, 700)
+    }
     // Le parole dei segmenti sono disegnate: l'inchiostro e' il punto del segmento piu' lontano dal fondo.
     for (node in fine.nodes()) {
       if (node.config.getOrNull(SemanticsProperties.Role) != Role.Tab) continue

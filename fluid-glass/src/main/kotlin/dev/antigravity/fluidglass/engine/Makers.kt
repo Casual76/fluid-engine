@@ -81,7 +81,6 @@ import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidglass.R
 import dev.antigravity.fluidglass.contract.Stage
 import java.util.Collections
-import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -368,7 +367,7 @@ private fun MeasureTab(stage: Stage, state: MakersState, frames: (() -> FrameSou
 private fun Report(stage: Stage, report: FrameReport?) {
   val top = Modifier.padding(top = stage.dp(10f)).semantics { liveRegion = LiveRegionMode.Polite }
   if (report == null) { PanelText(stringResource(R.string.fine_measure_none), stage, 14.5f, top, FontWeight.Bold); return }
-  val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+  val locale = LocalConfiguration.current.locales[0]
   fun ms(v: Float) = String.format(locale, "%.1f", v)
   Column(top) {
     PanelText(stringResource(R.string.fine_measure_typical, ms(report.median), ms(report.p95)), stage, 15.5f, weight = FontWeight.Bold)

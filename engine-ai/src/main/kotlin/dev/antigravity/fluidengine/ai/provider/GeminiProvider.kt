@@ -103,8 +103,15 @@ class GeminiProvider(
               partialResponse = true
               GeminiCodec.parseStreamChunk(payload, state).forEach { emit(it) }
             }
-            state.raw()?.let { emit(ChatDelta.Raw(it)) }
-            emit(ChatDelta.Finish(state.finish ?: FinishReason.STOP, state.usage, rateLimit, state.citations.values.toList()))
+            if (!state.malformed) state.raw()?.let { emit(ChatDelta.Raw(it)) }
+            emit(
+              ChatDelta.Finish(
+                state.finish ?: FinishReason.STOP,
+                state.usage,
+                rateLimit,
+                if (state.malformed) emptyList() else state.citations.values.toList(),
+              ).apply { declaredError = state.malformed },
+            )
           } finally {
             usage = state.usage
             this.rateLimit = rateLimit
@@ -533,6 +540,8 @@ object GeminiCodec {
     var finish: FinishReason? = null
     var usage: Usage? = null
     val citations = linkedMapOf<String, Citation>()
+    /** R39.5 · A3: vero se lo stream ha chiuso con `MALFORMED_FUNCTION_CALL` (errore dichiarato, non valore sconosciuto). */
+    internal var malformed: Boolean = false
     fun raw(): JsonArray? = parts.takeIf { it.isNotEmpty() }?.let { JsonArray(it) }
   }
 
@@ -542,6 +551,14 @@ object GeminiCodec {
     chunk["promptFeedback"]["blockReason"].string()?.let { throw AiError.BadRequest(200, "bloccato: $it", BadReason.BLOCKED) }
     val deltas = mutableListOf<ChatDelta>()
     val candidate = chunk["candidates"].at(0)
+    val reason = candidate["finishReason"].string()
+    if (state.malformed || reason == "MALFORMED_FUNCTION_CALL") {
+      state.malformed = true
+      state.parts.clear()
+      state.finish = FinishReason.OTHER
+      usage(chunk["usageMetadata"])?.let { state.usage = it }
+      return deltas
+    }
     candidate["content"]["parts"].asArray().forEach { part ->
       if (part["thought"].string()?.toBooleanStrictOrNull() == true) {
         // R39 · P-94: un riassunto dei pensieri (con `includeThoughts`) e' un ChatDelta.Thinking, non testo. Come prima non
@@ -562,8 +579,8 @@ object GeminiCodec {
       }
     }
     citations(candidate).forEach { state.citations.putIfAbsent(it.url, it) }
-    candidate["finishReason"].string()?.let { reason ->
-      state.finish = if (reason == "MALFORMED_FUNCTION_CALL") FinishReason.OTHER else finishReason(reason, state.callIndex > 0)
+    reason?.let {
+      state.finish = finishReason(it, state.callIndex > 0)
     }
     usage(chunk["usageMetadata"])?.let { state.usage = it }
     return deltas

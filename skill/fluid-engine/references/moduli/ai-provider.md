@@ -547,9 +547,9 @@ val calls = assembler.build()             // List<ToolCall>, con id anche per Ge
 - `ModelCapabilities.accepts(part)`: testo sempre; immagine se `vision`; documento se `documents`. E' la funzione con cui l'orchestratore decide se una parte entra come tale, passa dal fallback dell'app o diventa una riga.
 
 **Trappole.**
-- `ChatTurn.message.text == null` e' una risposta **senza parole**: succede con `FinishReason.LENGTH` (Gemini conta il thinking nel tetto di uscita) e con la chiamata malformata di Gemini (`MALFORMED_FUNCTION_CALL` -> messaggio vuoto, `FinishReason.OTHER`).
+- `ChatTurn.message.text == null` e' una risposta **senza parole**: succede con `FinishReason.LENGTH` (Gemini conta il thinking nel tetto di uscita) e con la chiamata malformata di Gemini (`MALFORMED_FUNCTION_CALL` -> messaggio vuoto, `FinishReason.OTHER`, dalla R39.5 anche nello stream, senza emettere parti grezze e scartando le chiamate gia' ricevute).
   L'orchestratore la riprova e non la tratta mai come successo; chi chiama `complete` direttamente deve fare lo stesso controllo.
-- Gli errori escono **come `AiError`** (vedi [ai-chiavi-rete-voce.md](ai-chiavi-rete-voce.md)), anche quelli arrivati dentro un 200 (`error` nel corpo o in un pezzo di stream, `blockReason` di Gemini). Un'eccezione non-`AiError` e' un bug del provider o dell'involucro.
+- Gli errori escono **come `AiError`** (vedi [ai-chiavi-rete-voce.md](ai-chiavi-rete-voce.md)), anche quelli arrivati dentro un 200 (`error` nel corpo o in un pezzo di stream, `finish_reason: "error"` anche in `OpenAiCompatCodec.parseCompletion` dalla R39.5, `blockReason` di Gemini). Un'eccezione non-`AiError` e' un bug del provider o dell'involucro.
 - `stream` e' **freddo** e ogni raccolta e' una richiesta nuova: non raccoglierlo due volte.
 - `ToolCall.arguments` puo' essere `{"_raw": "..."}` se il modello ha scritto JSON rotto (vedi `ToolCallAssembler`). Dalla 4.0 (F9.10g) l'orchestratore non fa partire lo strumento e risponde al modello con un errore chiaro; chi usa `ChatProvider` da solo lo riconosce con `ToolCallAssembler.unreadable(arguments)`.
 - `ChatRequest.jsonSchema` su Groq/OpenRouter parte come `response_format: json_schema` **strict**, ma dalla 4.0 (F9.10d) nella forma che la famiglia regge (`StructuredOutput`): su Groq solo gpt-oss ha lo schema stretto,

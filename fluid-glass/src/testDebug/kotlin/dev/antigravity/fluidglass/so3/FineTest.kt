@@ -18,7 +18,6 @@ import dev.antigravity.fluidglass.control.clockText
 import dev.antigravity.fluidglass.engine.FineData
 import dev.antigravity.fluidglass.engine.FineGeometry
 import dev.antigravity.fluidglass.engine.FrameSample
-import dev.antigravity.fluidglass.engine.controlAtCollect
 import dev.antigravity.fluidglass.op1.DispositivoDiProva
 import kotlin.math.abs
 import org.junit.After
@@ -232,15 +231,18 @@ class FineTest {
     assertTrue("le licenze nel foglio", fine.has("Licenze e crediti") || fine.has("Aspetto"))
   }
 
-  @Test fun `la goccia del passo 8 diventa la scheda, e il comando parte da dove stava`() {
+  @Test fun `la goccia del passo 8 diventa la scheda, e il comando parte da dove stava`() = arrives()
+  @Test @Config(qualifiers = "it-w1205dp-h753dp-land-mdpi") fun `anche sul tablet il comando parte da dove stava`() = arrives()
+
+  private fun arrives() {
     fine.show(Step.Collect)
     fine.ui { fine.journey.next() }; fine.settle(Step.Collect)
+    // Il cursore di un passo e il cursore dell'altro: nello stesso punto e grandi uguale, se no nel passaggio se ne vedono due.
+    val old = fine.find("Ora del luogo")!!.boundsInRoot
     fine.ui { fine.journey.next() }
-    fine.frames(3)
-    val start = controlAtCollect(fine.stage)
-    val early = fine.find("Ora del luogo") ?: error("manca il comando")
-    // Ai primi fotogrammi il comando sta ancora vicino a dove lo aveva il passo 8.
-    assertTrue("parte da ${start.center}, sta in ${early.boundsInRoot.center}", abs(early.boundsInRoot.center.y - start.center.y) < fine.stage.px(90f))
+    fine.frame()
+    val early = (fine.find("Ora del luogo") ?: error("manca il comando")).boundsInRoot
+    assertEquals("sinistra", old.left, early.left, fine.stage.px(6f)); assertEquals("alto", old.center.y, early.center.y, fine.stage.px(6f)); assertEquals("larghezza", old.width, early.width, fine.stage.px(8f))
     fine.settle(Step.Engine)
     val card = fine.card
     val landed = fine.find("Ora del luogo")!!.boundsInRoot

@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -155,11 +156,12 @@ internal class CollectScene : StepScene {
         val p = m.measure(Constraints.fixed(size.width.roundToInt(), size.height.roundToInt()))
         layout(c.maxWidth, c.maxHeight) {
           val f = guide.pieces.firstOrNull()?.frame
-          if (collected && f != null) p.place((f.center.x - p.width / 2f).roundToInt(), (f.center.y + min(f.width, f.height) / 2f * ControlDown - p.height / 2f).roundToInt())
+          if (collected && f != null) p.place((f.center.x - p.width / 2f).roundToInt(), (controlY(f) - p.height / 2f).roundToInt())
         }
-      }.then(if (collected) Modifier.apart() else Modifier),
-      // Non piu' grande della goccia che lo porta: mentre lei cresce lui cresce con lei, e se ne va col passo.
-      born = { val f = guide.pieces.firstOrNull()?.frame; if (f == null || !collected) 0f else born * min(1f, min(f.width, f.height) / shape.small.frame.width) * if (isActive) 1f else presence },
+        // Andando via svanisce dov'e', senza rimpicciolirsi: nella fine il suo gemello compare nello stesso punto e grande uguale, e i due sembrano uno.
+      }.arriving().then(if (collected) Modifier.apart() else Modifier),
+      // Non piu' grande della goccia che lo porta: mentre lei cresce lui cresce con lei.
+      born = { val f = guide.pieces.firstOrNull()?.frame; if (f == null || !collected) 0f else born * min(1f, min(f.width, f.height) / shape.small.frame.width) },
     )
   }
 
@@ -227,11 +229,19 @@ internal class CollectScene : StepScene {
 
     /** Quanto sotto il centro della goccia sta il comando, e quanto e' grande: in raggi della goccia. */
     const val ControlDown = .44f
-    const val ControlWidth = 1.40f
-    const val ControlHeight = .36f
+    private const val ControlWidth = 1.40f
+    private const val ControlHeight = .36f
 
     fun controlSize(stage: Stage, shape: CollectShape): Size =
       Size(stage.px(shape.radius * ControlWidth), max(stage.px(shape.radius * ControlHeight), 48f * stage.density.density))
+    /** Il mezzo del comando, sulla goccia [f]. */
+    private fun controlY(f: Rect): Float = f.center.y + min(f.width, f.height) / 2f * ControlDown
+
+    /** Dove sta il comando a luogo raccolto e goccia ferma, in pixel della finestra: da qui parte quello della fine. */
+    fun controlAtRest(stage: Stage): Rect {
+      val shape = CollectShape(stage); val f = shape.small.frame; val size = controlSize(stage, shape)
+      return Rect(Offset(f.center.x - size.width / 2f, controlY(f) - size.height / 2f), size)
+    }
 
     private const val NodStart = .35f
     private const val NodLength = .60f

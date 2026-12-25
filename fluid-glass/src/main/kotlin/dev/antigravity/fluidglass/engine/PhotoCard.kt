@@ -168,7 +168,7 @@ internal fun StepScope.PhotoCard(
     OnPhoto(solid) { FluidGlassNested {
       Control(
         Modifier.layout { measurable, _ ->
-          val from = controlAtCollect(s).translate(-card.topLeft)
+          val from = CollectScene.controlAtRest(s).translate(-card.topLeft)
           val e = travel(sinceArrival)
           val at = Rect(androidx.compose.ui.geometry.lerp(from.topLeft, controlTo.topLeft, e), androidx.compose.ui.geometry.lerp(from.size, controlTo.size, e))
           val placeable = measurable.measure(Constraints.fixed(at.width.roundToInt().coerceAtLeast(0), at.height.roundToInt().coerceAtLeast(0)))
@@ -182,7 +182,7 @@ internal fun StepScope.PhotoCard(
       val label = stringResource(R.string.fine_shoot)
       Box(
         Modifier.layout { measurable, _ ->
-          val from = controlAtCollect(s).translate(-card.topLeft)
+          val from = CollectScene.controlAtRest(s).translate(-card.topLeft)
           val e = travel(sinceArrival)
           val born = Rect(Offset(from.right - tall, from.center.y - tall / 2f), Size(tall, tall))
           val at = androidx.compose.ui.geometry.lerp(born.topLeft, shutterTo.topLeft, e)
@@ -251,18 +251,6 @@ private fun StepScope.Polaroid(photo: Photo, width: Float, time: TextStyle, from
 
 /** Quante foto si possono posare sulla scheda, al massimo: tre, quattro col tablet sdraiato, una col testo grande. */
 internal fun maxPhotos(geometry: FineGeometry, largeText: Boolean): Int = if (largeText) 1 else if (geometry.twoColumns) 4 else 3
-
-/** Dove stava il comando nel passo 8 (dalla pagina di riferimento), in pixel della finestra: da li' arriva nella fine. */
-internal fun controlAtCollect(stage: Stage): Rect {
-  val radius = if (stage.landscape) stage.height * .27f else min(stage.width * .434f, stage.height * .235f)
-  val middle = stage.height * if (stage.landscape) .375f else .415f
-  // La goccia del passo 8, stretta quanto serve nelle finestre piccole, e il comando sotto di lei (`CollectScene`).
-  val drop = stage.fit(Step.Collect, GuidePose(listOf(stage.circle(stage.width / 2f, middle, radius)), GuideMaterial.Place, blend = 0.dp)).pieces.single().frame
-  val r = drop.width / 2f / stage.unit
-  val w = stage.px(r * 1.51f); val h = stage.px(max(48f, r * .385f))
-  val center = drop.center.y + stage.px(r * .54f)
-  return Rect(Offset((stage.size.width - w) / 2f, center - h / 2f), Size(w, h))
-}
 
 /** La molla del passaggio (risposta 0,52 s, smorzamento 0,80, come il vetro-guida), da 0 a 1. */
 internal fun travel(seconds: Float): Float {

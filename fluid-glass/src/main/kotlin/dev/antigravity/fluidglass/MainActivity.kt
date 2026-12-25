@@ -18,8 +18,12 @@ import dev.antigravity.fluidengine.ui.fluid.fluidFirstFrame
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import dev.antigravity.fluidglass.aspetto.AspettoSheet
 import dev.antigravity.fluidglass.contract.Stage
+import dev.antigravity.fluidglass.contract.Step
+import dev.antigravity.fluidglass.contract.StepScene
 import dev.antigravity.fluidglass.prefs.JourneyPrefs
 import dev.antigravity.fluidglass.regia.regia
+import dev.antigravity.fluidglass.steps.s04.SplitScene
+import dev.antigravity.fluidglass.steps.sceneOf
 import dev.antigravity.fluidglass.world.SandOptions
 import dev.antigravity.fluidglass.world.SandPace
 import dev.antigravity.fluidglass.world.SandWorld
@@ -42,7 +46,9 @@ class MainActivity : ComponentActivity() {
       FluidTheme(settings, systemBars = false) {
         val density = LocalDensity.current
         val world = remember(density) { sandWorld(density.density, Stage.largeText(density.fontScale), assets, prefs, take?.levers?.sand) }
-        JourneyApp(prefs, world, take, onFirstSand = sand) { open, close ->
+        val tearAt = take?.levers?.tearAt ?: 0f
+        val scenes: (Step) -> StepScene = { step -> sceneOf(step).also { if (it is SplitScene) it.tearAt = tearAt } }
+        JourneyApp(prefs, world, take, if (tearAt > 0f) scenes else ::sceneOf, onFirstSand = sand) { open, close ->
           AspettoSheet(open, close, settings) { next -> run.launch { store.updateFromApp(settings, next) } }
         }
         if (take != null) regia.Overlay(take)

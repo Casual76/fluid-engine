@@ -74,6 +74,16 @@ internal class SplitScene : StepScene {
     return rest.copy(pieces = rest.pieces.mapIndexed { i, s -> moved[i]?.let { resting(stage, s.at(Offset(it.x * stage.size.width, it.y * stage.size.height))) } ?: s })
   }
 
+  /**
+   * Solo per scegliere in mano: a quanti dp di dito si stacca la goccia tirata come fa l'invito; zero, la strada di sempre. Il ponte non cambia: e' la
+   * goccia che va un po' piu' avanti del dito finche' non si stacca, e poi resta avanti di quel tanto.
+   */
+  internal var tearAt = 0f
+  private fun ahead(drag: Offset, stage: Stage): Offset {
+    val far = drag.getDistance(); if (tearAt <= 0f || far <= 0f) return Offset.Zero
+    return drag * (min(far, stage.px(tearAt)) / far * max(0f, Natural / tearAt - 1f))
+  }
+
   /** Dove si ferma una goccia lasciata li': tutta in vista, e non sopra una scritta o un tasto. */
   private fun resting(stage: Stage, drop: FluidForm.Slab): FluidForm.Slab =
     stage.fit(step, GuidePose(listOf(drop.at(stage.inside(drop.frame.center, drop.frame.size))))).pieces.single()
@@ -164,7 +174,7 @@ internal class SplitScene : StepScene {
 
     private fun pull(hand: Hand, c: PointerInputChange) {
       hand.tracker.addPointerInputChange(c); hand.travel = max(hand.travel, (c.position - hand.down).getDistance())
-      hand.center = stage.inside(c.position + hand.grip, sizeOf(hand.piece))
+      hand.center = stage.inside(c.position + hand.grip + ahead(c.position - hand.down, stage), sizeOf(hand.piece))
       guide.hold(hand.piece, hand.center)
       look()
     }
@@ -263,6 +273,8 @@ internal class SplitScene : StepScene {
     private const val Blend = 22f
     /** Quanto spazio in altezza vuole il grappolo, in dp: e' alto 164, e in quello che avanza una goccia deve potersi staccare. */
     private const val Room = 230f
+    /** A quanti dp si stacca la seconda goccia, tirata come fa l'invito. */
+    private const val Natural = 106f
     /** Quanto si sporgono al massimo le altre gocce, in dp. */
     const val Lean = 9f
     /** Il contraccolpo della rottura, in dp al secondo. */

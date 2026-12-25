@@ -17,6 +17,8 @@ import dev.antigravity.fluidglass.world.SandOptions
  *
  *     adb shell am start -S -n dev.antigravity.fluidglass.film/dev.antigravity.fluidglass.MainActivity --es film.step collect --es film.place costa
  *
+ * `film.strappo` 80 o 60: nel passo 4 la goccia si stacca dopo quei dp di dito, invece di 106. Da provare in mano.
+ *
  * Le leve di misura, da sole o insieme: `film.vetro` 0..8 (pezzi di vetro disegnati), `film.sassi` 0..8 (vetri che la sabbia vede), `film.sabbia`
  * `tinta`, `ferma` o `toppa`, `film.scala` 1, 0.75 o 0.5, `film.ombre` 1..9 (passi dell'ombra). Con `film.registro 1` una riga al secondo, tag
  * `FluidGlassApp`: che cosa ha ricalcolato la sabbia, con quale programma si disegna il gruppo di gocce, a che punto e' il riscaldamento del vetro.
@@ -31,7 +33,10 @@ val regia: Regia = object : Regia {
       place = extras.getString("film.place")?.takeIf { it in PlaceKeys },
       phrases = extras.getString("film.phrases") != "0",
       bare = extras.getString("film.nudo") == "1",
-      levers = Levers(glass = extras.getString("film.vetro")?.toIntOrNull() ?: Int.MAX_VALUE, sand = sand(extras)),
+      levers = Levers(
+        glass = extras.getString("film.vetro")?.toIntOrNull() ?: Int.MAX_VALUE, tearAt = extras.getString("film.strappo")?.toFloatOrNull()?.takeIf { it in 40f..106f } ?: 0f,
+        sand = sand(extras),
+      ),
       log = if (extras.getString("film.registro") == "1") { line -> Log.i("FluidGlassApp", "$line ${glass()}") } else null,
     )
   }

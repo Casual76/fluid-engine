@@ -32,7 +32,8 @@ data class RegiaStart(
  * Le leve di misura. Le scrive solo la Regia, quindi solo `debug` e `film`: di serie non cambiano niente.
  *
  * @param glass quanti pezzi del vetro-guida disegna l'engine; zero, il vetro non c'e'. La sabbia e il dito continuano a vederli tutti.
+ * @param tearAt passo 4: a quanti dp di dito si stacca la goccia; zero, la strada di sempre.
  * @param sand cambia la resa della sabbia ([SandOptions]); nullo, quella di serie. Con una leva la resa non scende da sola.
  */
 @Immutable
-data class Levers(val glass: Int = Int.MAX_VALUE, val sand: ((SandOptions) -> SandOptions)? = null)
+data class Levers(val glass: Int = Int.MAX_VALUE, val tearAt: Float = 0f, val sand: ((SandOptions) -> SandOptions)? = null)

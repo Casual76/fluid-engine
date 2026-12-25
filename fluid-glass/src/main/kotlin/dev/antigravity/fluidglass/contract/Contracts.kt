@@ -49,9 +49,12 @@ interface WorldInput {
   val scroll: Float                         // pixel: di quanto e' scorsa la fine. La sabbia della fine sale con lei
 }
 
-/** Un vetro posato sulla sabbia. [blend] e' il raccordo coi pezzi prima di lui, lo stesso del vetro, [presence] va da 0 (non c'e') a 1. */
+/** Un vetro posato sulla sabbia. [bridges] e' il raccordo con ogni vetro prima di lui nella lista, lo stesso del vetro; [presence] va da 0 (non c'e') a 1. */
 @Immutable
-data class Stone(val center: Offset, val size: Size, val corner: Float, val blend: Float = 0f, val presence: Float = 1f)
+data class Stone(val center: Offset, val size: Size, val corner: Float, val bridges: List<Float> = emptyList(), val presence: Float = 1f) {
+  /** Il piu' largo dei suoi raccordi: zero se non si tiene a nessuno di quelli prima di lui. */
+  val blend: Float get() = bridges.maxOrNull() ?: 0f
+}
 
 /** Un'onda: dove e' nata, da quanti secondi, quanto e' forte (0..1). Dopo 2,6 secondi non si vede piu'. */
 @Immutable

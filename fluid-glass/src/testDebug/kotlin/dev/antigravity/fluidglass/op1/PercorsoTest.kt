@@ -65,6 +65,7 @@ import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.contract.World
 import dev.antigravity.fluidglass.contract.WorldInput
+import dev.antigravity.fluidglass.guide.Bridges
 import dev.antigravity.fluidglass.guide.Journey
 import dev.antigravity.fluidglass.prefs.JourneyPrefs
 import dev.antigravity.fluidglass.world.SandWorld
@@ -232,11 +233,13 @@ class PercorsoTest {
 
   @Test fun `sabbia e vetro hanno la stessa sagoma, anche mentre il ponte si allunga`() {
     show(Step.Split)
-    val from = journey.guide.pieces[1].frame.center; val field = GlassFieldPlan()
+    val from = journey.guide.pieces[1].frame.center; val field = GlassFieldPlan(); val bridges = Bridges()
     for (i in 0..30) {
       ui { journey.current.guide.hold(1, from + Offset(100f, -60f) * (i / 30f)) }; frame()
-      physicsFieldPlan(journey.guide.physics.ensurePlan(), 1f, field)
-      journey.input.stones.forEachIndexed { n, s -> assertEquals("raccordo del pezzo $n, passo $i", field.blend[n], s.blend, .1f) }
+      val plan = journey.guide.physics.ensurePlan(); physicsFieldPlan(plan, 1f, field); bridges.read(journey.guide.pieces, plan.nominalBlend)
+      journey.input.stones.forEachIndexed { n, s -> for (j in 0 until n) assertEquals("raccordo fra $n e $j, passo $i", bridges.between(n, j), s.bridges[j], .1f) }
+      val glass = engineField(field) ?: continue
+      for (x in 0..360 step 12) for (y in 0..780 step 12) { val d = glass(x.toFloat(), y.toFloat()); if (d > -2f) assertEquals("punto $x,$y, passo $i", d, bridges.field(x.toFloat(), y.toFloat()), .1f) }
     }
   }
 

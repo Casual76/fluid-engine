@@ -194,7 +194,10 @@ def rendi(v, d, altezza=2, ombre=9, livelli=2, pietre=True, cifre_json=None, tit
     alto = max(tipi) == 4; u["uGamma"] = [-16, 28 + max(A.get("za", 0), B.get("za", 0)) if alto else 72]
     sa = [q for q in v["sassi"] if pietre][:8]; u["uN"] = len(sa); p, q = np.zeros((8, 4)), np.zeros((8, 4))
     for i, s in enumerate(sa): p[i] = [s["x"], s["y"], s["w"] / 2, s["h"] / 2]; q[i] = [s["r"], s["b"], s["f"], s["anelli"]]
-    u["uP"], u["uQ"] = p, q
+    # La pagina da' un raggio a ogni pezzo; gli shader ne vogliono uno per coppia: con al piu' due pezzi vicini e' lo stesso.
+    k = np.zeros(28)
+    for i, s in enumerate(sa): k[i * (i - 1) // 2:i * (i + 1) // 2] = s["b"]
+    u["uP"], u["uQ"], u["uK"], u["uKm"], u["uVista"] = p, q, k, k.max(), 1e5
     if sa:
         x0, y0 = (p[:len(sa), :2] - p[:len(sa), 2:]).min(0); x1, y1 = (p[:len(sa), :2] + p[:len(sa), 2:]).max(0); u["uBox"] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2]
     else: u["uBox"] = [0] * 4

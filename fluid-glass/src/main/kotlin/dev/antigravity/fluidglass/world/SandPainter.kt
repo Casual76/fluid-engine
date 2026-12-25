@@ -56,7 +56,7 @@ internal class SandPainter(private val store: SandStore) {
    */
   var load = 1
 
-  private val stones = FloatArray(32); private val stoneShapes = FloatArray(32); private val stoneBox = FloatArray(4); private var stoneCount = 0
+  private val stones = FloatArray(32); private val stoneShapes = FloatArray(32); private val stonePairs = FloatArray(28); private var stoneReach = 0f; private var stoneSight = 0f; private val stoneAt = IntArray(8); private val stoneBox = FloatArray(4); private var stoneCount = 0
   private val ripples = FloatArray(24)
   private val clip = Path()
   private val veilPaint = Paint()
@@ -164,15 +164,21 @@ internal class SandPainter(private val store: SandStore) {
   private fun readStones(layout: SandLayout, from: Step, to: Step, front: Front?, input: WorldInput) {
     val d = layout.pxPerDp; val ring = SandPalette.ringOf(to) * layout.ringScale
     var n = 0; var x0 = 1e9f; var y0 = 1e9f; var x1 = -1e9f; var y1 = -1e9f
-    for (s in input.stones) {
+    stonePairs.fill(0f); stoneReach = 0f
+    for ((at, s) in input.stones.withIndex()) {
       if (n == 8) break
       if (s.presence <= .02f || s.size.width > layout.widthPx + 60f * d) continue
       val x = s.center.x / d; val y = s.center.y / d; val a = s.size.width / d / 2f; val b = s.size.height / d / 2f; val i = n * 4
       stones[i] = x; stones[i + 1] = y; stones[i + 2] = a; stones[i + 3] = b
-      stoneShapes[i] = s.corner / d; stoneShapes[i + 1] = s.blend / d; stoneShapes[i + 2] = s.presence.coerceIn(0f, 1f); stoneShapes[i + 3] = ring
+      stoneShapes[i] = s.corner / d; stoneShapes[i + 1] = 0f; stoneShapes[i + 2] = s.presence.coerceIn(0f, 1f); stoneShapes[i + 3] = ring
+      // I vetri saltati qui sopra non hanno posto: i raccordi si leggono coi posti della lista e si scrivono coi loro.
+      stoneAt[n] = at
+      for (j in 0 until n) { val k = (s.bridges.getOrNull(stoneAt[j]) ?: 0f) / d; stonePairs[n * (n - 1) / 2 + j] = k; stoneReach = max(stoneReach, k) }
       x0 = min(x0, x - a); y0 = min(y0, y - b); x1 = max(x1, x + a); y1 = max(y1, y + b); n++
     }
     stoneCount = n
+    // Come il margine di [patchArea], piu' quanto un ponte puo' abbassare la distanza: con otto vetri meno di 0,45 raccordi.
+    stoneSight = max(ring, 40f) + (if (from == Step.Drop || to == Step.Drop) 62f else 14f) + .45f * stoneReach
     if (n == 0) stoneBox.fill(0f) else { stoneBox[0] = (x0 + x1) / 2; stoneBox[1] = (y0 + y1) / 2; stoneBox[2] = (x1 - x0) / 2; stoneBox[3] = (y1 - y0) / 2 }
   }
 
@@ -198,7 +204,7 @@ internal class SandPainter(private val store: SandStore) {
       } else s.set("uFr", 0f, 0f, -1e4f, 0f)
       s.set("uGamma", -16f, 72f)
       s.set("uGiu", if (front != null && from == Step.Engine || front == null && to == Step.Engine) input.scroll / d else 0f, if (to == Step.Engine) input.scroll / d else 0f)
-      s.set("uN", if (glass) stoneCount.toFloat() else 0f); s.set("uP", stones); s.set("uQ", stoneShapes)
+      s.set("uN", if (glass) stoneCount.toFloat() else 0f); s.set("uP", stones); s.set("uQ", stoneShapes); s.set("uK", stonePairs); s.set("uKm", stoneReach); s.set("uVista", stoneSight)
       s.set("uCalma", layout.calmBelow); s.set("uCalmaSu", layout.calmAbove); s.set("uDu", layout.dune)
       s.set("uEl", layout.orbitX, layout.orbitY, layout.orbitA, layout.orbitB)
       s.set("uOnde", ripples)
@@ -245,7 +251,7 @@ internal class SandPainter(private val store: SandStore) {
       val p = program(placeKey(o)); val look = SandPalette.placeLook(place, v.hour, land); val relief = store.relief(place, land)
       val cover = max(layout.width / SandTables.baseWidth(land), layout.height / SandTables.baseHeight(land))
       for (s in arrayOf(p.height, p.light)) {
-        s.look(look, "a"); s.set("uGamma", -16f, 28f + look.relief); s.set("uN", 0f); s.set("uP", stones); s.set("uQ", stoneShapes)
+        s.look(look, "a"); s.set("uGamma", -16f, 28f + look.relief); s.set("uN", 0f); s.set("uP", stones); s.set("uQ", stoneShapes); s.set("uK", stonePairs); s.set("uKm", 0f); s.set("uVista", 0f)
         s.set("uGiu", 0f, 0f); s.set("uCalma", 1e5f, 1f); s.set("uCalmaSu", -1e5f, 1f)
         s.set("rilievo", relief.bitmap); s.set("uZT", relief.bitmap.width.toFloat(), relief.bitmap.height.toFloat()); s.set("uZk", SandTables.SlopeSpan / cover)
         s.set("uZR", layout.width / 2f - relief.width / 2f * cover, layout.height * SandTables.focusY(land) - (SandTables.baseHeight(land) * SandTables.focusY(land) + (relief.height - SandTables.baseHeight(land)) / 2f) * cover,

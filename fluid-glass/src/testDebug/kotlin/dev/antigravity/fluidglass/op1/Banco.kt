@@ -55,9 +55,11 @@ internal class VetroSulPc : AutoCloseable {
     FluidGlassDiagnostics.warmUpEnabled = false
     FluidGlassProbeDiagnostics.resetForTesting()
     FluidGlassProbeDiagnostics.thumbnailReaderForTesting = ::thumbnail
-    for (source in listOf(GlassShaderSources.Body8.text, GlassShaderSources.BodyFilms8.text)) {
+    // Per nome: `GlassBodyPairs8`, il vetro con un raggio per coppia, c'e' solo nell'engine che lo sa disegnare.
+    val many = setOf("GlassBody8ShaderString", "GlassBodyFilms8ShaderString", "GlassBodyPairs8ShaderString")
+    for (source in GlassShaderSources.all.filter { it.name in many }.map { it.text }) {
       for (n in 8 downTo 1) try {
-        val shader = RuntimeShader(source.replace("i < 8; ++i", "i < $n; ++i"))
+        val shader = RuntimeShader(source.replace("i < 8; ++i", "i < $n; ++i").replace("j < 8; ++j", "j < $n; ++j"))
         if (n < 8 && cache.putIfAbsent(source, shader) == null) mine += source
         pieces = minOf(pieces, n)
         break

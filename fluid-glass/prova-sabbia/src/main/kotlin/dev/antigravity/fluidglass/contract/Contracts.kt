@@ -45,9 +45,9 @@ interface World {
 
 // --- Misure in pixel della finestra, gia' scorse: chi scorre sposta i vetri, la sabbia si sposta da se'.
 
-/** Un vetro posato sulla sabbia. [blend] e' il raggio del ponte col pezzo prima, [presence] va da 0 (non c'e') a 1. */
+/** Un vetro posato sulla sabbia. [bridges] e' il raccordo con ogni vetro prima di lui nella lista, [presence] va da 0 (non c'e') a 1. */
 @Immutable
-data class Stone(val center: Offset, val size: Size, val corner: Float, val blend: Float = 0f, val presence: Float = 1f)
+data class Stone(val center: Offset, val size: Size, val corner: Float, val bridges: List<Float> = emptyList(), val presence: Float = 1f)
 
 /** Un'onda: dove e' nata, da quanti secondi, quanto e' forte (0..1). Dopo 2,6 secondi non si vede piu'. */
 @Immutable

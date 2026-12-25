@@ -176,13 +176,13 @@ internal class GuideMotion(stage: Stage) {
   fun slabs(): List<FluidForm.Slab> = shown().map { it.slab() }
 
   /**
-   * Gli stessi pezzi per la sabbia. Il raccordo e' quello che l'engine da' a ogni pezzo, non il raggio del ponte: con un numero fisso, mentre il ponte
+   * Gli stessi pezzi per la sabbia. Il raccordo e' quello che l'engine da' a ogni coppia, non il raggio del ponte: con un numero fisso, mentre il ponte
    * si allunga, il vetro coprirebbe sabbia che si crede fuori, e le strisce sotto si spezzerebbero.
    */
   fun stones(now: List<FluidForm.Slab> = slabs()): List<Stone> {
     bridges.read(now, blendPx)
     return shown().mapIndexed { i, p ->
-      val s = now[i]; Stone(s.frame.center, Size(s.frame.width, s.frame.height), s.cornerRadii.topLeft, bridges.blends[i], p.presence.value.coerceIn(0f, 1f))
+      val s = now[i]; Stone(s.frame.center, Size(s.frame.width, s.frame.height), s.cornerRadii.topLeft, List(i) { bridges.between(i, it) }, p.presence.value.coerceIn(0f, 1f))
     }
   }
 

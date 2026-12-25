@@ -61,8 +61,8 @@ class Copione(private val banco: Banco, private val world: SandWorld, private va
   private val zoomX = layout.width / (if (largo) 1205f else 360f); private val zoomY = layout.height / (if (largo) 753f else 780f)
   private val solco = Solco(layout)
 
-  private fun posa(s: Step): List<Stone> = pose.getValue(s).map { p ->
-    val k = min(zoomX, zoomY); Stone(Offset(p.x * zoomX, p.y * zoomY) * d, Size(p.w * k, p.h * k) * d, p.r * k * d, p.b * k * d)
+  private fun posa(s: Step): List<Stone> = pose.getValue(s).mapIndexed { i, p ->
+    val k = min(zoomX, zoomY); Stone(Offset(p.x * zoomX, p.y * zoomY) * d, Size(p.w * k, p.h * k) * d, p.r * k * d, List(i) { p.b * k * d })
   }
 
   private val t get() = banco.t

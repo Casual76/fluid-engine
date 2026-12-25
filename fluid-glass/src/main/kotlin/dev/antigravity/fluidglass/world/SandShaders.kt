@@ -26,11 +26,77 @@ uniform float4 uS0b, uS1b, uS2b, uS3b, uS4b;
 uniform float4 uFr;
 #fine
 uniform float2 uGamma, uCalma, uCalmaSu, uGiu;
-uniform float uN;
+uniform float uN, uKm, uVista;
+// I vetri: in uP centro e mezzi lati; in uQ angolo, un posto libero, presenza, raggio dei solchi ad anello.
 uniform float4 uP[8], uQ[8];
+uniform float uK[28];
 float ss(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0., 1.); return t * t * (3. - 2. * t); }
 float3 rum(float2 p) { return float3(rumore.eval(p * 8. + .5).rgb); }
 float sedici(float2 c) { return (c.x * 65280. + c.y * 255.) / 65535.; }
+float rr(float2 p, float2 b, float r) { float2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+// I vetri uniti, con un raggio per coppia in uK (il piu' grande in uKm): la distanza, e in w0 e w1 quanto conta ogni vetro.
+// La formula e' GlassPairDistanceBlock dell'engine: l'ordine dei vetri non conta. Il gemello in Kotlin e' Bridges.field.
+// Oltre uVista da ogni vetro la distanza non tocca piu' ne' solchi ne' luce: li' le coppie non si calcolano.
+float unione(float2 p, out float4 w0, out float4 w1) {
+  float a[8];
+  float w[8];
+  float d = 1e4, dopo = 1e4;
+  for (int i = 0; i < 8; i++) a[i] = 1e4;
+  for (int i = 0; i < 8; i++) {
+    if (float(i) >= uN) break;
+    a[i] = rr(p - uP[i].xy, uP[i].zw, uQ[i].x) + (1. - uQ[i].z) * 50.;
+    dopo = min(dopo, max(a[i], d));
+    d = min(d, a[i]);
+  }
+  float somma = 0., u = d;
+  for (int i = 0; i < 8; i++) { w[i] = a[i] <= d ? 1e-12 : 0.; somma += w[i]; }
+  if (dopo - d < uKm && d < uVista) {
+    float coppie = 0., arco = 0.;
+    for (int i = 1; i < 8; i++) {
+      if (float(i) >= uN) break;
+      for (int j = 0; j < 7; j++) {
+        if (j >= i) break;
+        float k = uK[i * (i - 1) / 2 + j];
+        if (k > 0.) {
+          float s = a[i] - a[j], v = max(1. - abs(s) / k, 0.), c = max(.25 * k * v * v - min(a[i], a[j]) + d, 0.);
+          float g = c * c, h = .5 + .5 * clamp(s / k, -1., 1.);
+          w[j] += g * h; w[i] += g * (1. - h); somma += g; arco += g * k;
+          u = min(u, d - c); coppie += c > 0. ? 1. : 0.;
+        }
+      }
+    }
+    if (coppie > 1.) {
+      float t[8];
+      float m = 0., n = 0.;
+      for (int i = 0; i < 8; i++) t[i] = a[i] - d;
+      for (int i = 1; i < 8; i++) {
+        if (float(i) >= uN) break;
+        for (int j = 0; j < 7; j++) {
+          if (j >= i) break;
+          float k = uK[i * (i - 1) / 2 + j] / somma;
+          t[i] -= k * w[j]; t[j] -= k * w[i];
+        }
+      }
+      for (int i = 0; i < 8; i++) m += w[i] / somma * t[i];
+      float passo = .4 * max(arco / somma, .001 * uKm);
+      for (int i = 0; i < 8; i++) { w[i] *= exp(clamp((m - t[i]) / passo, -8., 8.)); n += w[i]; }
+      somma = n;
+    }
+    float z = d;
+    for (int i = 0; i < 8; i++) {
+      if (float(i) >= uN) break;
+      z += w[i] / somma * (a[i] - d);
+      for (int j = 0; j < 7; j++) {
+        if (j >= i) break;
+        z -= uK[i * (i - 1) / 2 + j] * (w[i] / somma) * (w[j] / somma);
+      }
+    }
+    u = min(u, z);
+  }
+  w0 = float4(w[0], w[1], w[2], w[3]) / somma;
+  w1 = float4(w[4], w[5], w[6], w[7]) / somma;
+  return u;
+}
 #se TITOLO
 uniform shader titoloT;
 uniform float4 uTR;
@@ -83,18 +149,12 @@ uniform float2 uTex, uOri;
 uniform float4 uOnde[6];
 #fine
 float solco(float f) { float c = .5 + .5 * cos(f * 6.2831853); return c * sqrt(c); }
-float rr(float2 p, float2 b, float r) { float2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+// Distanza dal vetro, e fin dove arrivano i solchi ad anello.
 float2 sassi(float2 p) {
-  float d = 1e4, R = 0.;
-  for (int i = 0; i < 8; i++) {
-    if (float(i) >= uN) break;
-    float4 P = uP[i], Q = uQ[i];
-    float a = rr(p - P.xy, P.zw, Q.x) + (1. - Q.z) * 50.;
-    float k = max(Q.y, .001), h = clamp(.5 + .5 * (a - d) / k, 0., 1.);
-    d = mix(a, d, h) - k * h * (1. - h);
-    R = mix(Q.w * Q.z, R, h);
-  }
-  return float2(d, R);
+  float4 w0, w1;
+  float d = unione(p, w0, w1), R = 0.;
+  for (int i = 0; i < 4; i++) R += w0[i] * uQ[i].w * uQ[i].z + w1[i] * uQ[i + 4].w * uQ[i + 4].z;
+  return float2(d, uN > 0. ? R : 0.);
 }
 float gradini(float d, float lw, float prof) {
   float x = clamp(-d / lw, 0., 1.) * 2.;
@@ -233,18 +293,17 @@ uniform float2 uPunto, uLc;
 uniform float uLr, uOmV, uFumo;
 float4 leggi(float2 p) { return float4(altezza.eval(clamp((p - uOri) / uTex, uLim.xy, uLim.zw))); }
 float H(float2 p) { return sedici(leggi(p).rg) * uGamma.y + uGamma.x; }
+float2 verso(float2 p, float4 P, float4 Q) {
+  float2 r = p - P.xy, q = abs(r) - P.zw + Q.x, m = max(q, 0.);
+  float l = length(m);
+  return (l > 0. ? m / max(l, 1e-4) : (q.x > q.y ? float2(1., 0.) : float2(0., 1.))) * float2(r.x < 0. ? -1. : 1., r.y < 0. ? -1. : 1.);
+}
+// Distanza dal vetro e direzione che se ne allontana.
 float3 sassi(float2 p) {
-  float d = 1e4; float2 g = float2(0.);
-  for (int i = 0; i < 8; i++) {
-    if (float(i) >= uN) break;
-    float4 P = uP[i], Q = uQ[i];
-    float2 r = p - P.xy, q = abs(r) - P.zw + Q.x, m = max(q, 0.);
-    float l = length(m), a = l + min(max(q.x, q.y), 0.) - Q.x + (1. - Q.z) * 50.;
-    float2 n = (l > 0. ? m / max(l, 1e-4) : (q.x > q.y ? float2(1., 0.) : float2(0., 1.))) * float2(r.x < 0. ? -1. : 1., r.y < 0. ? -1. : 1.);
-    float k = max(Q.y, .001), h = clamp(.5 + .5 * (a - d) / k, 0., 1.);
-    d = mix(a, d, h) - k * h * (1. - h);
-    g = mix(n, g, h);
-  }
+  float4 w0, w1;
+  float d = unione(p, w0, w1);
+  float2 g = float2(0.);
+  for (int i = 0; i < 4; i++) g += w0[i] * verso(p, uP[i], uQ[i]) + w1[i] * verso(p, uP[i + 4], uQ[i + 4]);
   return float3(d, g);
 }
 float gradino(float d, float lw) {
@@ -328,7 +387,8 @@ half4 main(float2 xy) {
   half3 a2 = half3(normalize(float3(-l2.y * .9 - l2.x * .5, l2.x * .9 - l2.y * .5, 1.1)));
   half ak = max(dot(n, a2), half(0.)) / a2.z, sh = 0., cau = 0.;
   if (uOmV > 0. && S.x < 40. && S.x > -2.) {
-    float d1 = sassi(p + l2 * (6. + uOmV * 14.)).x, fuori = ss(-2., 1.5, S.x), c = (d1 + 9.) / 2.7;
+    float4 w0, w1;
+    float d1 = unione(p + l2 * (6. + uOmV * 14.), w0, w1), fuori = ss(-2., 1.5, S.x), c = (d1 + 9.) / 2.7;
     sh = half(ss(7., -13., d1) * fuori);
     cau = half(exp(-c * c) * ss(.45, 1., dot(normalize(S.yz + 1e-4), -l2)) * fuori);
   }

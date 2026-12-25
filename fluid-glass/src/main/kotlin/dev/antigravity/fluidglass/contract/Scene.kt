@@ -109,6 +109,12 @@ interface StepScope {
   fun goTo(step: Step)
   /** Il tasto avanti chiede prima a [handler]: vero se ci ha pensato lui (il passo 8, che prima raccoglie). Nullo lo toglie. */
   fun onNext(handler: (() -> Boolean)?)
+  /**
+   * Si sta per andare altrove: avanti, Indietro, o il gesto Indietro che comincia a sbirciare. [handler] si chiama **prima** che il vetro parta, ed e'
+   * l'ultimo momento in cui questo passo lo muove: qui si ferma quello che vola. Si iscrive una volta, in [StepScene.arrive]; vale anche per chi ci
+   * ripensa e poi se ne va di nuovo.
+   */
+  fun onLeave(handler: (() -> Unit)?)
   /** Il foglio Aspetto. */
   fun openAppearance()
 

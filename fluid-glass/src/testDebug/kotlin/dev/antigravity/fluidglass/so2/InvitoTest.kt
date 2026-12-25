@@ -29,13 +29,14 @@ class InvitoTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private var calls = 0
   private var touches by mutableIntStateOf(0)
+  private var held by mutableStateOf(false)
   private var shown by mutableStateOf(true)
 
   private fun show() {
     compose.mainClock.autoAdvance = false
     compose.setContent {
       // Un gesto nuovo a ogni ricomposizione, come fa il guscio: l'invito non deve ripartire per questo.
-      if (shown) Invite(InviteGesture(onTouch = { calls++ }) { Offset(100f, 100f + 200f * it) }, touches)
+      if (shown) Invite(InviteGesture(onTouch = { calls++ }) { Offset(100f, 100f + 200f * it) }, touches, held)
     }
   }
 
@@ -64,6 +65,15 @@ class InvitoTest {
     until(first + 1.2f); assertEquals(0, calls)
     until(first + .15f + first + touch - .1f); assertEquals("aspetta di nuovo da capo", 0, calls)
     until(first + .15f + first + touch + .25f); assertEquals(1, calls)
+  }
+
+  @Test fun `con un dito fermo sullo schermo non compare, e aspetta da quando si alza`() {
+    show()
+    until(1f); compose.runOnUiThread { touches++; held = true }
+    until(1f + 3 * InviteTiming.Period); assertEquals("a dito giu'", 0, calls)
+    val up = 1f + 3 * InviteTiming.Period; compose.runOnUiThread { held = false }
+    until(up + first + touch - .1f); assertEquals(0, calls)
+    until(up + first + touch + .25f); assertEquals(1, calls)
   }
 
   @Test fun `tolto prima che si posi non chiama niente`() {

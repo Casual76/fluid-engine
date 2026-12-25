@@ -81,7 +81,7 @@ class StrisceTest {
         val world = remember { SandWorld(density.density, Stage.largeText(density.fontScale), context.assets) { null } }
         Box(Modifier.fillMaxSize()) {
           JourneyApp(remember { JourneyPrefs(context) }, world, RegiaStart(step), watch = { journey = it })
-          overlay?.let { Invite(it, 0) }
+          overlay?.let { Invite(it, 0, false) }
         }
       }
     }

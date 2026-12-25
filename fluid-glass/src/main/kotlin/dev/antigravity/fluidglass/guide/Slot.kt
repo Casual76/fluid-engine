@@ -62,6 +62,7 @@ internal class Slot(private val journey: Journey, override val step: Step, val s
   var line: PhraseLine? by mutableStateOf(null); private set
   var light: Boolean? by mutableStateOf(null); private set
   var handler: (() -> Boolean)? = null; private set
+  private var leaver: (() -> Unit)? = null
   /**
    * Il vetro che questo passo indossa, o indossava quando si e' andati altrove: le sue scritte seguono quello, non il vetro del passo che
    * arriva. Se no, lasciando la targa all'ombra, «All'ombra» tornerebbe nera per il tempo di svanire.
@@ -87,12 +88,16 @@ internal class Slot(private val journey: Journey, override val step: Step, val s
   override val sinceArrival: Float get() = journey.passage?.takeIf { it.to == step }?.let { it.time.coerceAtLeast(0f) } ?: StepScope.Settled
 
   /** Il passo ricomincia. */
-  fun renew() { isDone = false; line = null; light = null; handler = null; material = scene.pose(stage).material }
+  fun renew() { isDone = false; line = null; light = null; handler = null; leaver = null; material = scene.pose(stage).material }
+
+  /** Da adesso si va altrove: il passo ferma quello che ha in volo. Lo chiama il percorso, finche' il passo e' ancora quello di adesso. */
+  fun leave() { leaver?.invoke() }
 
   override fun done() { if (isActive) isDone = true }
   override fun next(from: Offset?, seamless: Boolean) { if (isActive) step.after?.let { journey.go(it, from, seamless) } }
   override fun goTo(step: Step) { if (isActive) journey.go(step, null, false) }
   override fun onNext(handler: (() -> Boolean)?) { this.handler = handler }
+  override fun onLeave(handler: (() -> Unit)?) { leaver = handler }
   override fun openAppearance() { if (isActive) journey.isAppearanceOpen = true }
   override fun phrase(text: String?, size: PhraseSize) { line = text?.let { PhraseLine(it, size) } }
   override fun lightInk(light: Boolean?) { this.light = light }

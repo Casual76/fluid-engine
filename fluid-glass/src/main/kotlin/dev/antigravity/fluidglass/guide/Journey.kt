@@ -61,6 +61,8 @@ internal class Journey(
   var slots: List<Slot> by mutableStateOf(emptyList()); private set
   /** Quante volte si e' toccato lo schermo: l'invito ricomincia ad aspettare. */
   var touches by mutableIntStateOf(0); private set
+  /** Vero finche' c'e' un dito sullo schermo, anche fermo: l'invito non compare. */
+  var isTouched by mutableStateOf(false); private set
   var isAppearanceOpen by mutableStateOf(false)
   /** Vero se si sta usando la tastiera e non il dito. Lo sa la finestra. */
   var byKeyboard: () -> Boolean = { false }
@@ -82,7 +84,8 @@ internal class Journey(
   }
 
   fun awake() { wake.trySend(Unit) }
-  fun touched() { touches++ }
+  fun touched() { touches++; isTouched = true }
+  fun released() { isTouched = false }
 
   val current: Slot get() = slots.first { it.step == step }
   /**
@@ -113,6 +116,7 @@ internal class Journey(
   private fun begin(target: Step, origin: Offset?, seamless: Boolean, peek: Boolean = false) {
     wanted = null
     val from = step; val leaving = current
+    leaving.leave()
     val arriving = slots.firstOrNull { it.step == target } ?: slotOf(target)
     val first = guide.pieces.firstOrNull()?.frame
     val open = first != null && first.width > stage.size.width
@@ -140,6 +144,7 @@ internal class Journey(
   }
 
   private fun turn(p: Passage) {
+    current.leave()
     p.reversed = !p.reversed
     val slot = slots.first { it.step == if (p.reversed) p.from else p.to }
     if (p.from == Step.Engine) { if (p.reversed) input.returnScroll() else input.leaveScroll() }

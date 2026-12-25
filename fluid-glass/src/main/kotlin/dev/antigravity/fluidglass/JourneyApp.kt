@@ -121,7 +121,7 @@ internal fun JourneyApp(
     if (take?.bare != true) Buttons(journey, backdrop)
     val now = journey.current
     val gesture = now.scene.takeIf { journey.passage == null && !now.isDone && !LocalFluidMotionPolicy.current.reducedMotion && take?.script == null }?.invite(now)
-    if (gesture != null) Invite(gesture, journey.touches)
+    if (gesture != null) Invite(gesture, journey.touches, journey.isTouched)
     // Un host solo, e solo per il foglio Aspetto.
     val sheets = rememberFluidGlassModalHostState()
     CompositionLocalProvider(LocalFluidGlassModalHostState provides sheets) { sheet(journey.isAppearanceOpen) { journey.isAppearanceOpen = false } }
@@ -227,15 +227,16 @@ private fun BackGesture(journey: Journey) {
   }
 }
 
-/** Ogni dito che si posa si conta (l'invito aspetta di nuovo), e nel primo istante di un passaggio non arriva a nessuno. */
+/** Ogni dito che si posa si conta e si segue finche' resta giu' (l'invito aspetta), e nel primo istante di un passaggio non arriva a nessuno. */
 private fun Modifier.watchTouches(journey: Journey): Modifier = pointerInput(journey) {
   awaitEachGesture {
     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
     journey.touched()
-    if ((journey.passage?.takeIf { !it.reversed }?.time ?: 1f) < DeafFor) {
-      down.consume()
-      do { val e = awaitPointerEvent(PointerEventPass.Initial); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
-    }
+    val deaf = (journey.passage?.takeIf { !it.reversed }?.time ?: 1f) < DeafFor
+    if (deaf) down.consume()
+    try {
+      do { val e = awaitPointerEvent(PointerEventPass.Initial); if (deaf) e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
+    } finally { journey.released() }
   }
 }
 

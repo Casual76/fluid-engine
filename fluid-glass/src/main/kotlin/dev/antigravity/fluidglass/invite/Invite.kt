@@ -67,30 +67,32 @@ internal object InviteTiming {
  * Il guscio lo compone solo quando ha senso: passo fermo, gesto non ancora riuscito, movimento non ridotto. Sta sopra le scene e sotto il
  * foglio Aspetto, e **non ha nessun nodo dei puntatori**: non prende tocchi e non li guarda. Guardarli, anche solo dividendoli coi fratelli,
  * mette il gesto della scena in coda a questo nodo: quando il guscio toglie l'invito a meta' gesto, il dito della scena viene annullato. Che
- * il dito sia ancora giu' lo sa la scena, che in quel tempo da' `invite()` nullo. Fra un invito e l'altro si aspetta con un ritardo, non
- * contando fotogrammi: da fermo sono zero.
+ * il dito sia ancora giu' lo dice il guscio, che lo vede passare. Fra un invito e l'altro si aspetta con un ritardo, non contando fotogrammi:
+ * da fermo sono zero.
  *
  * @param touches cambia a ogni dito posato: l'invito sparisce e ricomincia ad aspettare.
+ * @param touched un dito e' ancora giu', anche fermo: l'attesa comincia quando si alza.
  */
 @Composable
-internal fun Invite(gesture: InviteGesture, touches: Int) {
+internal fun Invite(gesture: InviteGesture, touches: Int, touched: Boolean) {
   val current by rememberUpdatedState(gesture)
   val count by rememberUpdatedState(touches)
   val clock = remember { InviteClock() }
 
-  LaunchedEffect(touches) {
+  LaunchedEffect(touches, touched) {
     clock.time = -1f
+    if (touched) return@LaunchedEffect
     delay((InviteTiming.Quiet * 1000).toLong())
     while (true) {
       val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
       if (scale <= 0f) return@LaunchedEffect
       clock.at = touches
       var start = 0L
-      var touched = false
+      var shivered = false
       do {
         withFrameNanos { now -> if (start == 0L) start = now; clock.time = (now - start) / 1e9f / scale }
         // Una volta per invito. Se l'invito si interrompe prima, questa riga non ci arriva.
-        if (!touched && clock.time >= InviteTiming.Touch) { touched = true; current.onTouch?.invoke() }
+        if (!shivered && clock.time >= InviteTiming.Touch) { shivered = true; current.onTouch?.invoke() }
       } while (clock.time < InviteTiming.Shown)
       clock.time = -1f
       delay(((InviteTiming.Period - InviteTiming.Shown) * 1000).toLong())

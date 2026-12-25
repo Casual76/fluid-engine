@@ -25,7 +25,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidCornerRadii
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
@@ -60,10 +59,8 @@ internal class ThrowScene : StepScene {
   private val flight = Flight()
   /** Vero dopo il primo tocco: da li' in poi la goccia sta dove l'ha portata la fisica, non alla posa. */
   private var moved = false
-  /** In mano o in volo: l'invito aspetta, e Indietro prima la ferma. Cambia solo quando si comincia e quando si smette. */
+  /** In mano o in volo: l'invito aspetta. Cambia solo quando si comincia e quando si smette. */
   private var busy by mutableStateOf(false)
-  /** Un dito e' giu', anche sulla sabbia: l'invito non si mostra. L'invito non puo' saperlo da se' (vedi `Invite`). */
-  private var touching by mutableStateOf(false)
   private val wake = Channel<Unit>(Channel.CONFLATED)
   private var framed: Stage? = null
 
@@ -111,12 +108,12 @@ internal class ThrowScene : StepScene {
   }
 
   override fun arrive(scope: StepScope) {
-    framed = null; moved = false; busy = false; touching = false
+    framed = null; moved = false; busy = false
     fit(scope.stage)
     val start = pose(scope.stage).pieces.first().frame.center
     flight.place(start.x / scope.stage.unit, start.y / scope.stage.unit)
-    // «Avanti» a goccia in volo la ferma dov'e', se no lo slancio la porterebbe fuori dallo schermo durante il passaggio.
-    scope.onNext { if (busy) brake(scope); false }
+    // Andando altrove a goccia in volo la si ferma dov'e', se no lo slancio la porterebbe fuori dallo schermo durante il passaggio.
+    scope.onLeave { if (busy) brake(scope) }
   }
 
   // --- la scena
@@ -126,15 +123,9 @@ internal class ThrowScene : StepScene {
     val haptics = rememberFluidHaptics()
     val still by rememberUpdatedState(LocalFluidMotionPolicy.current.reducedMotion)
     val active = isActive
-    LaunchedEffect(active) {
-      // Andando altrove (o sbirciando il passo prima) il volo si ferma li': se ci si ripensa, il vetro torna senza saltare.
-      if (!active) { flight.stop(); busy = false; touching = false; return@LaunchedEffect }
-      for (kick in wake) fly(this@with, haptics)
-    }
-    // Indietro a goccia in volo: prima si ferma, poi si va. Fuori dal volo resta il gesto di Android, con l'anteprima.
-    FluidBackHandler(enabled = active && busy) { brake(this); step.before?.let { goTo(it) } }
+    LaunchedEffect(active) { if (active) for (kick in wake) fly(this@with, haptics) }
 
-    Box(Modifier.fillMaxSize().pointerInput(this) { awaitEachGesture { try { gesture(this@with, haptics) { still } } finally { touching = false } } })
+    Box(Modifier.fillMaxSize().pointerInput(this) { awaitEachGesture { gesture(this@with, haptics) { still } } })
 
     // Il bersaglio del lettore di schermo e della tastiera segue la goccia: si misura una volta, poi si sposta soltanto.
     val label = stringResource(R.string.action_throw)
@@ -150,13 +141,10 @@ internal class ThrowScene : StepScene {
   private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.gesture(scope: StepScope, haptics: FluidHaptics, still: () -> Boolean) {
     val down = awaitFirstDown()
     if (!scope.isActive) return
-    touching = true
     val stage = scope.stage
     // Al volo si prende anche un po' di lato, e anche dalla scia.
     if (scope.guide.pieceAt(down.position, stage.px(if (flight.isFlying) FlyingSlop else Slop)) < 0) {
       scope.input.ripple(down.position, TouchRipple)
-      // Finche' il dito resta sulla sabbia l'invito aspetta.
-      do { val event = awaitPointerEvent() } while (event.changes.any { it.pressed })
       return
     }
     down.consume()
@@ -169,6 +157,8 @@ internal class ThrowScene : StepScene {
     try {
       while (true) {
         val event = awaitPointerEvent(); val change = event.changes.firstOrNull { it.id == down.id } ?: break
+        // Si e' andati altrove col dito ancora giu': il volo l'ha gia' fermato `onLeave`, e da qui in poi non e' piu' roba sua.
+        if (!scope.isActive) break
         tracker.addPointerInputChange(change)
         if (!change.pressed) {
           // Un dito fermo da un po' non lancia: posa.
@@ -287,7 +277,7 @@ internal class ThrowScene : StepScene {
 
   /** Un colpetto dalla goccia verso l'alto, di lato dove c'e' piu' posto: parte piano e accelera, come un lancio. */
   override fun invite(scope: StepScope): InviteGesture? {
-    if (busy || touching) return null
+    if (busy) return null
     val stage = scope.stage
     // Si calcola una volta per invito, non a ogni fotogramma del dito. Il dito non va sopra i tasti e la frase.
     val free = stage.free(step).deflate(stage.px(FingerRadius))

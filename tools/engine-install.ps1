@@ -437,6 +437,29 @@ engine.updatedAt=$today
 "@
 Write-TextFile $propertiesPath $properties
 Write-Host "engine.properties: agganciato a $engineVersion (canale $Channel)." -ForegroundColor Green
+
+# `git submodule add` porta su main, che dopo un rilascio va avanti: chi salta il checkout della versione resta li'.
+# Si avvisa e non si sposta niente, perche' un'app puo' stare apposta su un commit.
+if ($Mode -eq "submodule" -and (Test-Path -LiteralPath (Join-Path $engineFull ".git"))) {
+  $previousPreference = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  $tagsHere = @()
+  $tagCode = 1
+  try {
+    $tagsHere = @(& git -C $engineFull tag --points-at HEAD 2>$null)
+    $tagCode = $LASTEXITCODE
+  } catch { $tagCode = 1 }
+  $ErrorActionPreference = $previousPreference
+  $global:LASTEXITCODE = 0
+  if ($tagCode -eq 0 -and @($tagsHere | Where-Object { $_ -like "engine-*" }).Count -eq 0) {
+    Write-Host ""
+    Write-Host "Attenzione: l'engine non e' su una versione pubblicata. Main va avanti anche dopo il rilascio." -ForegroundColor Yellow
+    Write-Host "Per agganciare l'ultima versione:" -ForegroundColor Yellow
+    Write-Host "  powershell -ExecutionPolicy Bypass -File $EnginePath/tools/engine-update.ps1 -AppRoot . -Latest" -ForegroundColor Yellow
+    Write-Host "  git add $EnginePath engine.properties" -ForegroundColor Yellow
+    Write-Host ""
+  }
+}
 Write-Host "moduli inclusi: $($Modules -join ', ')" -ForegroundColor Green
 $excludedModules = @($EngineModules.Keys | Where-Object { $Modules -notcontains $_ })
 if ($excludedModules.Count -gt 0) {

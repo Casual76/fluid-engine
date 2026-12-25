@@ -316,7 +316,9 @@ dentro. Quando il file della sessione c'è ma non si legge, `restore()` dà `Hos
 **In nessuno dei tre si cancella qualcosa**: persona, rubrica, gruppi e sigilli si tolgono solo quando la persona è uscita, o
 quando l'ha fatta uscire il server. Un'eliminazione rimasta a metà si finisce solo se c'è un segno scritto che era stata
 chiesta, mai deducendola da un file o da una chiave che non si vede. Un `when` completo su `HostSession` va completato con
-questo caso. Alle app il provider risponde `unavailable`: tengono lo stato che sapevano e non staccano la sincronizzazione.
+questo caso. **Attenzione a `state as? HostSession.SignedIn`**: compila lo stesso, e su `Unreadable` dà `null` come su «uscito».
+Chi da lì cancella si ferma prima, con `if (state is HostSession.Unreadable) return`.
+Alle app il provider risponde `unavailable`: tengono lo stato che sapevano e non staccano la sincronizzazione.
 Il provider, i token e le sincronizzazioni riprovano da soli `LOCKED` e `RETRY` a ogni richiesta.
 
 **Gli avvisi alle app (F10.8)** (`AccountChangedBroadcaster`). Un broadcast esplicito per app, solo a quelle col

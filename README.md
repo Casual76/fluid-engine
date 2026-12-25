@@ -57,9 +57,15 @@ engine-editor       la modifica delle foto come Foto di iOS: ritaglio, raddrizza
 Da dentro il repo dell'app:
 
 ```powershell
-git submodule add <url-del-repo-engine> engine
+git submodule add https://github.com/Casual76/fluid-engine engine
+git -C engine checkout engine-4.0.0
+git add engine
 powershell -ExecutionPolicy Bypass -File engine/tools/engine-install.ps1 -AppRoot .
 ```
+
+**Si aggancia sempre il tag di una versione (`engine-4.0.0`), mai `main`.** `git submodule add` porta su `main`, che dopo un
+rilascio va avanti e può contenere lavoro non finito. Il `checkout` torna alla versione, e `git add engine` la registra nella tua
+app: senza, il commit terrebbe quello di `main`.
 
 Finche' l'engine e' una cartella locale e non un repo remoto, git rifiuta il trasporto `file` e
 serve `git -c protocol.file.allow=always submodule add ...`; senza git c'e' `-Mode copy`.
@@ -202,7 +208,9 @@ che li accompagnano, e `ui/page/*`). È una scelta, fatta apposta: i tasti dell'
 esattamente come quelli di LibrePods perché sono i suoi. Chi aggiorna
 un'app a 3.0 la porta sotto GPL-3.0: i sorgenti a chi riceve l'APK, la stessa licenza, e la riga
 nella schermata "informazioni" che `fluidLicensesSection()` già scrive. Il resto dell'engine resta
-com'era (Apache-2.0 dove viene da Kyant). Il testo completo della GPL-3.0 è in [`LICENSE`](LICENSE).
+com'era (Apache-2.0 dove viene da Kyant). Il testo completo della GPL-3.0 è in [`LICENSE`](LICENSE),
+quello della Apache 2.0 in [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt). Protocol Buffers, che arriva con DataStore, è
+BSD-3-Clause: [`LICENSES/ProtocolBuffers.md`](LICENSES/ProtocolBuffers.md).
 
 **Il vetro è di Kyant.** Tutta la rifrazione del Fluid Glass — cattura dello sfondo, lente, bordo
 speculare, spessore — è la sua libreria `backdrop`, copiata come sorgente in

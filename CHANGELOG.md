@@ -6,7 +6,7 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 
 <!-- nuove versioni qui sopra -->
 
-## 4.0.0 - in lavorazione
+## 4.0.0
 - E-279 (`engine-account-ui`, `engine-people`, `engine-account-sync`, `engine-account-host`, `engine-ime-link`) — **Un'app non deve più includere moduli che servono solo alle prove dell'engine.** Dalla R39.4 chi include `engine-account-ui` senza `engine-account-testing` si fermava in configurazione («Project with path ':engine-account-testing' could not be found»); gli altri quattro moduli avevano già lo stesso difetto. Ora la dipendenza di prova si chiede solo se il modulo c'è, e senza di lui quelle prove non esistono: chi lancia `test` su tutto il progetto non le compila. Chi li aveva aggiunti a `settings.gradle` per far passare la build può toglierli, se non li usa. `check_docs.py` controlla che ogni dipendenza fra moduli sia nella tabella di `engine-install.ps1` o facoltativa. Trovato da Classeviva Expressive. **Nessuna rottura per le app.**
 - R39.4 · Account chiuso (`engine-account`, `engine-account-ui`, `engine-account-host`, `engine-account-testing`) — **Quando Pampa Store tiene chiuso l'Account Pampa, le altre app non invitano più a entrare.** Prima «Accedi con Pampa Store» restava e portava a un avviso «arriva presto».
   - **Contratto (solo un'aggiunta):** la risposta di `state` a chi non è entrato può portare `accountOpen`, un booleano. Solo `false` chiude; se manca, come con lo Store 1.9.1, tutto resta come prima. Chi è dentro riceve la risposta di prima. `AccountState` non cambia.

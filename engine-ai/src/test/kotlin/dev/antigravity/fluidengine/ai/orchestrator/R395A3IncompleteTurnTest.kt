@@ -209,6 +209,52 @@ class R395A3IncompleteTurnTest {
   }
 
   @Test
+  fun `due giri LENGTH separati da un azione riuscita riprovano entrambi nella stessa domanda`() = runBlocking {
+    val tool = A3ActionTool()
+    val provider = A3FakeProvider(
+      ProviderId.GROQ,
+      listOf(
+        A3Turn.Stream(
+          listOf(
+            ChatDelta.ToolCallPart(0, "c1_tronca", "segna_lette", """{"id":"41"}"""),
+            ChatDelta.Finish(FinishReason.LENGTH, null, RateLimitInfo.EMPTY),
+          ),
+        ),
+        A3Turn.Stream(
+          listOf(
+            ChatDelta.ToolCallPart(0, "c1_ok", "segna_lette", """{"id":"41"}"""),
+            ChatDelta.Finish(FinishReason.TOOL_CALLS, null, RateLimitInfo.EMPTY),
+          ),
+        ),
+        A3Turn.Stream(
+          listOf(
+            ChatDelta.ToolCallPart(0, "c2_tronca", "segna_lette", """{"id":"42"}"""),
+            ChatDelta.Finish(FinishReason.LENGTH, null, RateLimitInfo.EMPTY),
+          ),
+        ),
+        A3Turn.Stream(
+          listOf(
+            ChatDelta.ToolCallPart(0, "c2_ok", "segna_lette", """{"id":"42"}"""),
+            ChatDelta.Finish(FinishReason.TOOL_CALLS, null, RateLimitInfo.EMPTY),
+          ),
+        ),
+        A3Turn.Stream(
+          listOf(
+            ChatDelta.Text("Segnate 41 e 42."),
+            ChatDelta.Finish(FinishReason.STOP, null, RateLimitInfo.EMPTY),
+          ),
+        ),
+      ),
+    )
+    val orchestrator = AiOrchestrator(ToolRegistry(listOf(tool), A3Group.entries), router(), AiDiagnosticsLog())
+    val result = orchestrator.ask(askInput(ready(provider), pin = true), MutableStateFlow(AssistantState.Idle))
+
+    assertEquals("Segnate 41 e 42.", result.answer)
+    assertEquals(2, tool.runs.get())
+    assertEquals(listOf(1_500, 4_500, 1_500, 4_500, 1_500), provider.streamed.map { it.maxOutputTokens })
+  }
+
+  @Test
   fun `secondo LENGTH di fila con chiamate fallisce con PROVIDER ed EMPTY_ANSWER senza loop ne azioni`() = runBlocking {
     val tool = A3ActionTool()
     val prepared = AtomicInteger()
@@ -276,22 +322,22 @@ class R395A3IncompleteTurnTest {
   }
 
   @Test
-  fun `a budget finito un LENGTH con chiamata sul giro forzato non riprova e fallisce con TIMEOUT`() = runBlocking {
+  fun `al giro forzato con LENGTH il testo resta la risposta senza eseguire lo strumento, e senza testo resta TIMEOUT`() = runBlocking {
     val tool = A3ActionTool()
-    val provider = A3FakeProvider(
+    val expectedText = "Testo utile sul giro forzato nonostante la chiamata finale tagliata."
+    val providerWithText = A3FakeProvider(
       ProviderId.GROQ,
       listOf(
         A3Turn.Stream(
           listOf(
-            ChatDelta.Text("Testo provvisorio lungo prima della chiamata tagliata."),
+            ChatDelta.Text(expectedText),
             ChatDelta.ToolCallPart(0, "c1", "segna_lette", """{"id":"42"}"""),
             ChatDelta.Finish(FinishReason.LENGTH, null, RateLimitInfo.EMPTY),
           ),
         ),
       ),
     )
-    // Resta meno della riserva finale (15 s < 20 s): giro forzato dal budget e nessuna riprova.
-    val conversation = Conversation(4L, 0L)
+    // Resta meno della riserva finale (15 s < 20 s): giro forzato (ToolChoice.None), lo strumento non parte mai e vale il testo.
     val shortBudget = AiOrchestrator(
       ToolRegistry(listOf(tool), A3Group.entries),
       router(),
@@ -299,16 +345,34 @@ class R395A3IncompleteTurnTest {
       config = AiOrchestratorConfig(totalBudgetMillis = 15_000L, finalReserveMillis = 20_000L),
       clock = { 0L },
     )
+    val result = shortBudget.ask(askInput(ready(providerWithText), conversation = Conversation(4L, 0L), pin = true), MutableStateFlow(AssistantState.Idle))
+    assertEquals(expectedText, result.answer)
+    assertEquals(1, providerWithText.streamed.size)
+    assertEquals(0, tool.runs.get())
+
+    // Senza testo sul giro forzato a budget finito resta TIMEOUT + EMPTY_ANSWER.
+    val providerEmpty = A3FakeProvider(
+      ProviderId.GROQ,
+      listOf(
+        A3Turn.Stream(
+          listOf(
+            ChatDelta.ToolCallPart(0, "c2", "segna_lette", """{"id":"42"}"""),
+            ChatDelta.Finish(FinishReason.LENGTH, null, RateLimitInfo.EMPTY),
+          ),
+        ),
+      ),
+    )
+    val emptyConversation = Conversation(40L, 0L)
     val failure = runCatching {
-      shortBudget.ask(askInput(ready(provider), conversation = conversation, pin = true), MutableStateFlow(AssistantState.Idle))
+      shortBudget.ask(askInput(ready(providerEmpty), conversation = emptyConversation, pin = true), MutableStateFlow(AssistantState.Idle))
     }.exceptionOrNull() as? AssistantFailure
 
     assertTrue("atteso AssistantFailure", failure != null)
     assertEquals(FailureKind.TIMEOUT, failure!!.kind)
     assertEquals(SwitchReason.EMPTY_ANSWER, failure.reason)
-    assertEquals(1, provider.streamed.size)
+    assertEquals(1, providerEmpty.streamed.size)
     assertEquals(0, tool.runs.get())
-    assertTrue(conversation.exchanges.isEmpty())
+    assertTrue(emptyConversation.exchanges.isEmpty())
   }
 
   @Test

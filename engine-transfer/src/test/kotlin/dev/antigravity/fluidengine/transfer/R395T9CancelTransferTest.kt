@@ -278,4 +278,30 @@ class R395T9CancelTransferTest {
     assertTrue("remove su un file gia' completo non deve cancellare il file", req.file.exists())
     assertArrayEquals(content, req.file.readBytes())
   }
+
+  @Test fun `cancel arrivato dopo pause sullo stesso lavoro in chiusura vince e cancella il parziale`() = runBlocking {
+    server.dispatcher = object : Dispatcher() {
+      override fun dispatch(request: RecordedRequest): MockResponse =
+        MockResponse().setResponseCode(200).setBody(Buffer().write(content))
+    }
+    val req = download("apk")
+    val transfers = queue()
+    transfers.enqueue(req)
+    transfers.settle()
+    val fired = AtomicBoolean(false)
+    withTimeout(10_000) {
+      transfers.runQueue {
+        if (fired.compareAndSet(false, true)) {
+          transfers.pause("apk")
+          transfers.cancel("apk")
+          transfers.settle()
+        }
+      }
+    }
+    transfers.settle()
+
+    assertEquals(FluidTransferState.Cancelled, transfers.item("apk")?.state)
+    assertFalse(req.file.exists())
+    assertFalse(FluidTransfers.partFile(req).exists())
+  }
 }

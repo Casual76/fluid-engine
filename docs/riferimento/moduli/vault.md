@@ -172,6 +172,9 @@ chiave che non c'è più, e chi ci crede butta dati buoni. Le regole, lette nei 
   con `getKey`. Fino ad Android 11 anche `getKey` può sbagliare: si richiede dopo 50 ms con un Keystore appena aperto.
 - **Nessuna chiave nuova nel dubbio**: `seal` dà `Unavailable` invece di farne una sopra quella buona.
 - **`FluidKeystoreKey.delete` controlla dopo**, con la stessa domanda. Se la chiave è ancora lì lancia `Unavailable`.
+- **`Corrupt` di un dato o di tutta la sezione** (Irr19). `VaultException.CorruptSection(section)`, che è un `Corrupt`, dice che
+  è rovinata la scheda: lì non si apre più niente, e si propone `reset()`. Un `Corrupt` semplice riguarda un valore, un file, o
+  una scheda scritta da una versione più nuova dell'app: non si butta la sezione.
 - **Un DataStore della cassaforte** dà una `IOException` con `Unavailable` come causa: il `corruptionHandler` non scatta.
 - **Una chiave tua nel Keystore**, fuori dalla cassaforte: prima di rifarla chiedi `AndroidVaultKeystore.isKeyLost(errore)`, e
   `AndroidVaultKeystore().contains(alias)` se sembra mancare.

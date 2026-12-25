@@ -494,8 +494,8 @@ class VaultSection internal constructor(
         if (record == null) {
           if (create) createDevice() else null
         } else {
-          val keyAlias = record.keyAlias ?: throw VaultException.Corrupt()
-          val keyWrapped = record.keyWrapped ?: throw VaultException.Corrupt()
+          val keyAlias = record.keyAlias ?: throw VaultException.CorruptSection(name)
+          val keyWrapped = record.keyWrapped ?: throw VaultException.CorruptSection(name)
           val key = try {
             openWithKeystore(keyAlias, keyWrapped, record.associated(KeyPurpose))
           } catch (e: VaultException.NeedsAuthentication) {
@@ -503,7 +503,7 @@ class VaultSection internal constructor(
             throw VaultException.Locked(name)
           } catch (e: VaultException) {
             keyFailed = true
-            throw e
+            throw if (e is VaultException.Corrupt) VaultException.CorruptSection(name, e) else e
           }
           openWith(key)
           key
@@ -925,10 +925,18 @@ class VaultSection internal constructor(
 
     companion object {
       fun decode(bytes: ByteArray, vaultName: String, sectionName: String): SectionRecord {
-        val r = VaultRecordReader(bytes)
+        val record = try {
+          read(VaultRecordReader(bytes), vaultName, sectionName)
+        } catch (e: VaultException.Corrupt) {
+          throw VaultException.CorruptSection(sectionName, e)
+        }
+        return record ?: throw VaultException.Corrupt("la scheda della sezione «$sectionName» è di una versione che non conosco")
+      }
+
+      /** `null` se la scheda è di un'altra versione: non è rovinata, la apre un'app più nuova. */
+      private fun read(r: VaultRecordReader, vaultName: String, sectionName: String): SectionRecord? {
         if (r.int() != RecordMagic) throw VaultException.Corrupt("non è la scheda di una sezione")
-        val version = r.int()
-        if (version != RecordVersion) throw VaultException.Corrupt("scheda di versione $version")
+        if (r.int() != RecordVersion) return null
         return SectionRecord(
           access = r.int(),
           generation = r.int(),

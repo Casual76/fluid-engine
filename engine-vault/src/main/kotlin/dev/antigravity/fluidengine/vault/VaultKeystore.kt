@@ -170,8 +170,15 @@ sealed class VaultException(message: String, cause: Throwable? = null) : Excepti
   /** La chiave chiede un'autenticazione recente (l'impronta o il codice) che non c'è stata. */
   class NeedsAuthentication(cause: Throwable? = null) : VaultException("serve un'autenticazione", cause)
 
-  /** Il dato non torna: toccato, troncato, o chiuso con un'altra chiave. */
-  class Corrupt(message: String = "dato cifrato non valido", cause: Throwable? = null) : VaultException(message, cause)
+  /** Il dato non torna: toccato, troncato, o chiuso con un'altra chiave. `open` solo per [CorruptSection]. */
+  open class Corrupt(message: String = "dato cifrato non valido", cause: Throwable? = null) : VaultException(message, cause)
+
+  /**
+   * R39.5 · Irr19 · È rovinata la **scheda** della sezione [section], che tiene la sua chiave: non si apre più niente di quella
+   * sezione. L'app lo dice e propone `reset()`. Un [Corrupt] semplice riguarda invece un dato solo.
+   */
+  class CorruptSection(val section: String, cause: Throwable? = null) :
+    Corrupt("la scheda della sezione «$section» è rovinata", cause)
 
   /**
    * La protezione chiesta non c'è su questo telefono ([reason]).

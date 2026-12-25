@@ -512,6 +512,9 @@ class CustodyService(
     keyring.loadCustody()?.let { keyring.refreshWorkKeys(it, grants()); true } ?: false
   } catch (_: CustodyLockedException) {
     false
+  } catch (_: IOException) {
+    // R39.5 · IA-1 · Il disco o il Keystore adesso non rispondono: si rifà al prossimo sblocco.
+    false
   }
 
   private companion object {

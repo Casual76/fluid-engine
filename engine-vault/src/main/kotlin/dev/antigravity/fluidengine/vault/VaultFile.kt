@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -59,8 +60,11 @@ class VaultFile internal constructor(
   /**
    * Vero se il file c'è. Prima del primo sblocco dopo l'accensione (R38 · K-08) è sempre falso, come per ogni file
    * della memoria dell'app: [read] e [write] invece lo dicono ([VaultException.UserLocked]).
+   *
+   * R39.5 · E-318 · Falso solo se il file di sicuro non c'è: se il disco non lo sa dire è vero, e [read] darà l'errore
+   * invece di lasciar credere che si parta da zero.
    */
-  val exists: Boolean get() = file.exists()
+  val exists: Boolean get() = !VaultDisk.isMissing(file)
 
   /** Scrive [bytes] nel file, al posto di quello che c'era. */
   suspend fun write(bytes: ByteArray) = write { it.write(bytes) }
@@ -108,12 +112,28 @@ class VaultFile internal constructor(
    * per leggere tutto subito. Per una lettura che resta aperta (un visore) servono [openChannel] o [openFileDescriptor],
    * che si fermano con la sezione.
    *
-   * @throws java.io.FileNotFoundException se il file non c'è.
+   * @throws java.io.FileNotFoundException se il file di sicuro non c'è (R39.5 · E-318: anche in una sezione mai nata, che
+   *   leggendo non nasce). Se il disco non lo sa dire, un'altra [IOException]: si riprova.
    */
-  suspend fun <T> read(block: (InputStream) -> T): T = section.withKey { key ->
-    file.inputStream().buffered().use { raw ->
+  suspend fun <T> read(block: (InputStream) -> T): T = section.withExistingKey(::neverWritten) { key, _ ->
+    orUnsure { file.inputStream() }.buffered().use { raw ->
       SegmentedInput(raw, key, name.toByteArray(Charsets.UTF_8)).use(block)
     }
+  }
+
+  /** Una sezione mai nata non ha file: come un file che non c'è. */
+  private fun neverWritten(): Nothing = throw FileNotFoundException("$file: la sezione «${section.name}» non ha ancora niente")
+
+  /**
+   * R39.5 · E-318 · `FileInputStream` dice «non c'è» ([FileNotFoundException]) per qualunque errore all'apertura, anche per
+   * troppi file aperti: qui resta solo per un file che di sicuro manca.
+   */
+  private inline fun <T> orUnsure(open: () -> T): T = try {
+    open()
+  } catch (e: FileNotFoundException) {
+    if (VaultDisk.isMissing(file)) throw e
+    val why = "il file «$name» adesso non si apre"
+    throw IOException(why, VaultDisk.unsure(why, e))
   }
 
   /**
@@ -141,8 +161,8 @@ class VaultFile internal constructor(
     // pezzo in chiaro) fino alla sua chiusura: adesso chi non lo riceve lo chiude.
     val opened = AtomicReference<VaultFileChannel?>()
     try {
-      return section.withKeyAt { key, keyEpoch ->
-        val channel = VaultFileChannel.open(section, name, file, key)
+      return section.withExistingKey(::neverWritten) { key, keyEpoch ->
+        val channel = orUnsure { VaultFileChannel.open(section, name, file, key) }
         // Se fra la chiave presa e qui la sezione si è chiusa, la chiusura non ha visto questo canale: si chiude da solo.
         if (!section.track(channel, keyEpoch)) {
           channel.close()

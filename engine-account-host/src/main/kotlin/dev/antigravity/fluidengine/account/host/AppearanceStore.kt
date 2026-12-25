@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.account.host
 
+import dev.antigravity.fluidengine.foundation.readOrAbsent
 import dev.antigravity.fluidengine.sync.SyncClock
 import dev.antigravity.fluidengine.sync.SyncHlc
 import java.io.File
@@ -149,8 +150,10 @@ class AppearanceStore(
   @Synchronized
   private fun load(): State {
     cached?.let { return it }
-    val st = if (!file.exists()) State() else try {
-      read()
+    // R39.5 · IA-1 · «Di serie» solo se il file non c'è davvero; un errore del disco esce, e si riprova dopo.
+    val bytes = readOrAbsent(file)
+    val st = if (bytes == null) State() else try {
+      read(bytes)
     } catch (e: RuntimeException) {
       if (e !is IllegalArgumentException && e !is ClassCastException && e !is NullPointerException) throw e
       setAside = setAsideBroken(file)
@@ -160,9 +163,9 @@ class AppearanceStore(
     return st
   }
 
-  private fun read(): State {
+  private fun read(bytes: ByteArray): State {
     val st = State()
-    val o = Json.parseToJsonElement(file.readText()) as JsonObject
+    val o = Json.parseToJsonElement(bytes.decodeToString()) as JsonObject
     st.version = (o["version"] as? JsonPrimitive)?.longOrNull ?: 0
     st.seq = (o["seq"] as? JsonPrimitive)?.longOrNull ?: 0
     st.accepted = (o["accepted"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }?.toSet()
@@ -196,7 +199,8 @@ class AppearanceStore(
           put("s", e.scope); put("k", e.key); put("v", e.value); put("h", e.hlc); put("d", e.dirty)
         }
       }
-    }.toString().toByteArray())
+      // Senza aspettare il disco: si scrive anche mentre si trascina un cursore. Un file rimasto a metà va da parte.
+    }.toString().toByteArray(), durable = false)
   }
 
   @Synchronized

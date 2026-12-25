@@ -698,6 +698,24 @@ porta la diagnostica (una tastiera). Il pacchetto e il nome per intero sono rima
 `dev.antigravity.fluidengine.diagnostics.FluidPrivacyScrubber`: chi lo importava compila e gira com'era, e `engine-diagnostics`
 lo ha ancora (ci arriva da `engine-foundation`). Il registro circolare `FluidLog` resta in [`engine-diagnostics`](diagnostics.md).
 
+## I file che non si devono perdere: `readOrAbsent`, `eraseFile` (R39.5, IA-1)
+
+`File.exists()` risponde «no» anche per un errore di un istante. Un archivio scritto così si crede nuovo, riparte vuoto, e alla
+prima scrittura copre il file buono:
+
+```kotlin
+val state = if (file.exists()) read(file.readBytes()) else State() // sbagliato
+val state = readOrAbsent(file)?.let(::read) ?: State()             // «nuovo» solo se il file manca davvero
+```
+
+- `readOrAbsent(file)` rende i byte, o `null` **solo** se il file non c'è. Ogni altro errore è una `IOException`: non si scrive
+  niente e si riprova dopo.
+- **Zero byte non è un file che manca**: torna un array vuoto. Un archivio che scrive sempre qualcosa lo tratta come rovinato
+  (uno spegnimento a metà), non come nuovo.
+- `eraseFile(file)` copre con zeri e cancella senza chiedere prima se il file c'è, e risponde vero se adesso di sicuro non c'è
+  più. Non lancia: chi pulisce più file li prova tutti, poi dice quali sono rimasti.
+- Per la sola domanda «c'è?»: `!Files.notExists(path)`, che nel dubbio risponde sì.
+
 ## Il registro di Android: niente dati, il codice sì: `FluidLogFailure` (R7-C2)
 
 Una regola dell'engine: **nel registro di Android (`Log.i`, `Log.w`, `Log.e`) non entrano dati di chi usa l'app**: né il nome o

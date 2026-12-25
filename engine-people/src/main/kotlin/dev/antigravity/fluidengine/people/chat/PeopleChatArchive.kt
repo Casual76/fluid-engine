@@ -4,6 +4,8 @@ import dev.antigravity.fluidengine.account.chat.ChatWire
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
 import dev.antigravity.fluidengine.account.crypto.PampaCrypto
 import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
+import dev.antigravity.fluidengine.foundation.eraseFile
+import dev.antigravity.fluidengine.foundation.readOrAbsent
 import dev.antigravity.fluidengine.people.PersonKeyRole
 import dev.antigravity.fluidengine.people.PersonVault
 import java.io.File
@@ -475,8 +477,10 @@ class PeopleChatArchive(private val dir: File, private val vault: PersonVault, p
     open?.let { if (it.accountId == who.accountId && it.persona == persona && it.signIn == who.signIn) return it }
     val f = fileFor(who.accountId)
     val old = File(f.parentFile, f.name + OLD)
-    val src = if (f.exists()) f else old.takeIf { it.exists() }
-    val read = src?.let(::read)
+    // R39.5 · IA-1 · Una coda nuova nasce solo se di sicuro non ce n'è una: se il disco non risponde l'errore sale, e la
+    // chiamata dopo rilegge. Prima la coda ripartiva subito, e i messaggi già ritirati per Mail si perdevano.
+    val sealed = readOrAbsent(f)
+    val read = if (sealed != null) read(f, sealed) else readOrAbsent(old)?.let { read(old, it) }
     read?.takeIf { it.accountId == who.accountId && it.persona == persona && it.signIn == who.signIn }?.let {
       open = it
       return it
@@ -536,19 +540,16 @@ class PeopleChatArchive(private val dir: File, private val vault: PersonVault, p
   fun wipe(accountId: String) {
     val f = fileFor(accountId)
     val aside = f.parentFile?.listFiles { x -> x.name.startsWith(f.name + ".rotto-") }.orEmpty().toList()
-    for (x in listOf(f, File(f.parentFile, f.name + NEW), File(f.parentFile, f.name + OLD)) + aside) if (x.exists()) {
-      runCatching { x.writeBytes(ByteArray(x.length().toInt())) }
-      x.delete()
-    }
+    for (x in listOf(f, File(f.parentFile, f.name + NEW), File(f.parentFile, f.name + OLD)) + aside) eraseFile(x)
     if (open?.accountId == accountId) open = null
   }
 
   private fun fileFor(accountId: String): File =
     File(dir, "chat-" + PampaBase64.encode(PampaCrypto.sha256(accountId.toByteArray())).take(16) + ".bin")
 
-  private fun read(f: File): ChatBook? {
+  private fun read(f: File, sealed: ByteArray): ChatBook? {
     val opened = try {
-      vault.open(PersonKeyRole.WORK, f.readBytes(), AAD)
+      vault.open(PersonKeyRole.WORK, sealed, AAD)
     } catch (_: UnrecoverableKeyException) {
       return setAside(f)
     } catch (_: PampaCryptoException) {

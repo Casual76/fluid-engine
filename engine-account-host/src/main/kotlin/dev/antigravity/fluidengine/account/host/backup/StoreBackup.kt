@@ -74,6 +74,9 @@ class StoreBackupJob(
       return Outcome.Locked
     } catch (_: CustodyKeyLostException) {
       return Outcome.Locked
+    } catch (_: IOException) {
+      // R39.5 · IA-1 · Il disco o il Keystore adesso non rispondono: si riprova, come con le chiavi chiuse.
+      return Outcome.Locked
     }
     val pkg = content()
     // R2 · L'impronta vale per **un** conto e **un'**epoca: sullo stesso telefono un altro account (lo stesso contenuto,

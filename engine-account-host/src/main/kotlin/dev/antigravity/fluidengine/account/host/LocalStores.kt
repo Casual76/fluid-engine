@@ -7,6 +7,8 @@ import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
 import dev.antigravity.fluidengine.account.host.custody.CustodyKeyLostException
 import dev.antigravity.fluidengine.account.host.custody.CustodyVault
 import dev.antigravity.fluidengine.account.host.custody.KeyClassPolicy
+import dev.antigravity.fluidengine.foundation.eraseFile
+import dev.antigravity.fluidengine.foundation.readOrAbsent
 import dev.antigravity.fluidengine.sync.BlobSyncStore
 import dev.antigravity.fluidengine.sync.FluidSync
 import dev.antigravity.fluidengine.sync.SyncConfig
@@ -96,7 +98,8 @@ class PlacesStore(
     dir.mkdirs()
     return FluidSync(
       store = BlobSyncStore(
-        load = { if (registryFile.exists()) openOrSetAside(registryFile, REGISTRY_AAD) else null },
+        // R39.5 · IA-1 · «Non c'è» solo se è vero: un errore del disco esce, e la transazione dopo riprova.
+        load = { readOrAbsent(registryFile)?.let { openOrSetAside(registryFile, it, REGISTRY_AAD) } },
         save = { writeReplacing(registryFile, vault.seal(keyClass, it, REGISTRY_AAD)) },
       ),
       relay = relay,
@@ -118,8 +121,8 @@ class PlacesStore(
   /** Il file dei permessi (e dei luoghi di F10.4), o `null` se non c'è o se non si apriva più (allora è da parte). */
   @Synchronized
   private fun readFile(): JsonObject? {
-    if (!file.exists()) return null
-    val opened = openOrSetAside(file, AAD) ?: return null
+    val sealed = readOrAbsent(file) ?: return null
+    val opened = openOrSetAside(file, sealed, AAD) ?: return null
     return try {
       Json.parseToJsonElement(opened.decodeToString()).jsonObject
     } catch (_: IllegalArgumentException) {
@@ -131,8 +134,8 @@ class PlacesStore(
   }
 
   /** Una chiave persa o un file corrotto si mettono da parte. Gli errori di lettura escono per il prossimo tentativo. */
-  private fun openOrSetAside(f: File, aad: ByteArray): ByteArray? = try {
-    vault.open(keyClass, f.readBytes(), aad)
+  private fun openOrSetAside(f: File, sealed: ByteArray, aad: ByteArray): ByteArray? = try {
+    vault.open(keyClass, sealed, aad)
   } catch (e: Exception) {
     if (e !is CustodyKeyLostException && e !is PampaCryptoException) throw e
     setAside = setAsideBroken(f)
@@ -244,10 +247,7 @@ class PlacesStore(
    */
   fun wipe() {
     for (f in listOf(file, registryFile)) {
-      if (f.exists()) {
-        runCatching { f.writeBytes(ByteArray(f.length().toInt())) }
-        f.delete()
-      }
+      eraseFile(f)
       removeSetAside(f)
     }
     vault.destroy()

@@ -1957,11 +1957,41 @@ class PeopleClient(
    * gettoni e le conversazioni, i bloccati, i gruppi e gli spazi. Un telefono nuovo, o un altro dispositivo dopo un
    * «perso o rubato», la riprende con [importRubrica] insieme alla persona. Dati associati
    * `accountId|com.pampa.store|rubrica|contatti|<versione>`.
+   *
+   * R39.5 · IA-1 · Una rubrica **ripartita da vuoto** ([rubricaRestarted]) non copre la copia del server: con una
+   * [version] dopo la prima esce [IOException] finché [importRubrica] non riprende la copia, o finché la persona non
+   * sceglie di ripartire da qui ([acceptRestartedRubrica]). La versione 1 passa: sul server non c'è ancora niente.
    */
   fun exportRubrica(accountId: String, epoch: Int, kRubrica: ByteArray, version: Long): String {
-    val all = local { it.toJson() }
+    val all = local { st ->
+      if (st.restarted && version > 1) {
+        throw IOException("la rubrica qui è ripartita da vuoto: prima va ripresa la copia del server (importRubrica)")
+      }
+      st.toJson()
+    }
     val plain = JsonObject(all.filterKeys { it in RUBRICA_KEYS })
     return dev.antigravity.fluidengine.account.crypto.PampaEnvelope.seal(kRubrica, epoch, plain.toString().toByteArray(), rubricaAad(accountId, version)).toField()
+  }
+
+  /**
+   * R39.5 · IA-1 · Lo stato delle persone su questo telefono non si apriva più ed è ripartito da vuoto
+   * ([PeopleStateStore.setAside]), e la copia del server non è ancora stata ripresa. Vale anche dopo un riavvio. Lo Store
+   * chiama [importRubrica]; finché è vero [exportRubrica] non copre la copia buona.
+   */
+  val rubricaRestarted: Boolean get() = local { it.restarted }
+
+  /**
+   * R39.5 · IA-1 · La persona ha scelto di ripartire dalla rubrica di questo telefono, perché la copia del server non si
+   * può più aprire (per esempio dopo «Ricomincia»): da qui [exportRubrica] la può coprire. **Mai da soli**: solo dopo una
+   * risposta della persona.
+   */
+  suspend fun acceptRestartedRubrica() = mutex.withLock {
+    local { st ->
+      if (st.restarted) {
+        st.restarted = false
+        save(st)
+      }
+    }
   }
 
   /**
@@ -2001,6 +2031,7 @@ class PeopleClient(
     for ((k, g) in copy.groups) if (!GroupMarks.definitive(st.groupMarks[k])) st.groups.putIfAbsent(k, g)
     for ((k, sp) in copy.spaces) st.spaces.putIfAbsent(k, sp)
     st.importedRubrica = version
+    st.restarted = false
     save(st)
   }
 

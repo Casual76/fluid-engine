@@ -10,8 +10,12 @@ import java.util.TreeMap
  * luoghi comuni in Pampa Store: poche righe, e la casa dice dove abiti, quindi niente SQLite in chiaro.
  *
  * [load] dà il blob salvato (o `null` la prima volta), una volta sola, alla prima transazione; [save] riceve il blob
- * nuovo dopo ogni transazione che finisce. Se [save] lancia, la transazione è annullata anche in memoria: memoria e
- * disco non si separano. Una transazione che non cambia niente salva lo stesso (è semplice, e il registro è piccolo).
+ * nuovo dopo ogni transazione che finisce e che ha cambiato qualcosa. Se [save] lancia, la transazione è annullata anche
+ * in memoria: memoria e disco non si separano.
+ *
+ * R39.5 · IA-1 · **Leggere non salva.** Prima ogni transazione riscriveva il file, anche una lettura: un registro letto
+ * vuoto per sbaglio copriva quello buono alla prima apertura. Se il file non si legge [load] deve lanciare (una
+ * `IOException`): la transazione dopo riprova. `null` vuol dire solo «non c'è mai stato».
  *
  * Il formato è dell'engine e porta un numero di versione; un blob illeggibile è [SyncFormatException].
  */
@@ -21,12 +25,22 @@ class BlobSyncStore(
 ) : SyncStore {
   private var data: InMemorySyncStore.Data? = null
 
+  /** [data] nel suo formato: quello che sta sul disco, per sapere se una transazione ha cambiato qualcosa. */
+  private var written: ByteArray? = null
+
   @Synchronized
   override fun <T> transaction(block: SyncStoreTransaction.() -> T): T {
-    val current = data ?: (load()?.let(::decode) ?: InMemorySyncStore.Data()).also { data = it }
+    val current = data ?: (load()?.let(::decode) ?: InMemorySyncStore.Data()).also {
+      data = it
+      written = encode(it)
+    }
     val working = current.copy()
     val result = InMemorySyncStore.Tx(working).block()
-    save(encode(working))
+    val blob = encode(working)
+    if (!blob.contentEquals(written)) {
+      save(blob)
+      written = blob
+    }
     data = working
     return result
   }

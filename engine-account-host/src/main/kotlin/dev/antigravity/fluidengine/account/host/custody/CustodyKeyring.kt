@@ -2,7 +2,11 @@ package dev.antigravity.fluidengine.account.host.custody
 
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
 import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
+import dev.antigravity.fluidengine.account.host.writeReplacing
+import dev.antigravity.fluidengine.foundation.eraseFile
+import dev.antigravity.fluidengine.foundation.readOrAbsent
 import java.io.File
+import java.nio.file.Files
 import java.util.TreeMap
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -43,8 +47,11 @@ class CustodyKeyring(
   private val dataClass get() = KeyClassPolicy.classOf(CustodyKeyKind.DATA_KEY, choice)
   private val workClass get() = KeyClassPolicy.classOf(CustodyKeyKind.WORK_KEYS, choice)
 
-  /** C'è una custodia su questo telefono? Non apre niente. */
-  val hasCustody: Boolean get() = custodyFile.exists()
+  /**
+   * C'è una custodia su questo telefono? Non apre niente. R39.5 · IA-1 · «No» solo se il file di sicuro non c'è: se il
+   * disco non sa rispondere è «sì», e [loadCustody] darà l'errore invece di far ripartire la cifratura da capo.
+   */
+  val hasCustody: Boolean get() = !Files.notExists(custodyFile.toPath())
 
   /** Chiude la custodia (classe madre) e ricava subito le chiavi di lavoro per [grants]. Va fatto a telefono sbloccato. */
   fun saveCustody(custody: KeyCustody, grants: List<WorkKeyGrant>) {
@@ -53,10 +60,13 @@ class CustodyKeyring(
     refreshWorkKeys(custody, grants)
   }
 
-  /** Apre la custodia; [CustodyLockedException] a telefono bloccato, [CustodyKeyLostException] se il Keystore l'ha persa. */
+  /**
+   * Apre la custodia; [CustodyLockedException] a telefono bloccato, [CustodyKeyLostException] se il Keystore l'ha persa.
+   * R39.5 · IA-1 · `null` solo se non c'è davvero; se il disco non risponde, [java.io.IOException]: si riprova.
+   */
   fun loadCustody(): KeyCustody? {
-    if (!custodyFile.exists()) return null
-    return decodeCustody(vault.open(dataClass, custodyFile.readBytes(), aad("custodia")))
+    val sealed = readOrAbsent(custodyFile) ?: return null
+    return decodeCustody(vault.open(dataClass, sealed, aad("custodia")))
   }
 
   /**
@@ -87,10 +97,8 @@ class CustodyKeyring(
 
   /** Uscita, uscita da remoto, «perso»: via i file e le chiavi del Keystore (`b\chiavi.md` § 4.4). */
   fun wipe() {
-    for (f in listOf(custodyFile, workFile, pendingFile)) if (f.exists()) {
-      runCatching { f.writeBytes(ByteArray(f.length().toInt())) }
-      f.delete()
-    }
+    // Un file che per un errore restasse lì non si apre più: le sue chiavi se ne vanno qui sotto.
+    for (f in listOf(custodyFile, workFile, pendingFile)) eraseFile(f)
     vault.destroy()
   }
 
@@ -107,18 +115,19 @@ class CustodyKeyring(
     write(pendingFile, vault.seal(dataClass, encodePending(pending).toString().toByteArray(), aad("in-sospeso")))
   }
 
-  /** Il lavoro rimasto a metà, o `null`. Un file che si apre ma non si legge è perso: `null`, e si riparte. */
+  /**
+   * Il lavoro rimasto a metà, o `null`. Un file che si apre ma non si legge è perso: `null`, e si riparte. R39.5 · IA-1 ·
+   * Se il disco non risponde, [java.io.IOException]: un `null` farebbe nascere un codice di recupero nuovo al posto di
+   * quello già mandato.
+   */
   internal fun loadPending(): CustodyPending? {
-    if (!pendingFile.exists()) return null
-    val bytes = vault.open(dataClass, pendingFile.readBytes(), aad("in-sospeso"))
+    val sealed = readOrAbsent(pendingFile) ?: return null
+    val bytes = vault.open(dataClass, sealed, aad("in-sospeso"))
     return runCatching { decodePending(Json.parseToJsonElement(bytes.decodeToString()) as JsonObject) }.getOrNull()
   }
 
   internal fun clearPending() {
-    if (pendingFile.exists()) {
-      runCatching { pendingFile.writeBytes(ByteArray(pendingFile.length().toInt())) }
-      pendingFile.delete()
-    }
+    eraseFile(pendingFile)
   }
 
   private fun encodePending(p: CustodyPending): JsonObject = buildJsonObject {
@@ -156,8 +165,8 @@ class CustodyKeyring(
    * mano) è [PampaCryptoException]: chi chiede le chiavi lo tratta come «non pronte», e si ricavano di nuovo.
    */
   private fun readSet(id: String): AppKeySet? {
-    if (!workFile.exists()) return null
-    val bytes = vault.open(workClass, workFile.readBytes(), aad("lavoro"))
+    val sealed = readOrAbsent(workFile) ?: return null
+    val bytes = vault.open(workClass, sealed, aad("lavoro"))
     return try {
       val root = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
       val set = root["sets"]!!.jsonArray.map { it.jsonObject }.firstOrNull { it["id"]!!.jsonPrimitive.content == id } ?: return null
@@ -219,14 +228,7 @@ class CustodyKeyring(
   }
 
   /** Scrive prima in un file accanto e poi lo sposta: un'interruzione a metà non lascia un file mezzo scritto. */
-  private fun write(target: File, bytes: ByteArray) {
-    val tmp = File(target.parentFile, target.name + ".nuovo")
-    tmp.writeBytes(bytes)
-    if (!tmp.renameTo(target)) {
-      target.delete()
-      check(tmp.renameTo(target)) { "non riesco a scrivere ${target.name}" }
-    }
-  }
+  private fun write(target: File, bytes: ByteArray) = writeReplacing(target, bytes)
 
   private fun aad(name: String) = "pampa/v1/custody|$name".toByteArray()
 

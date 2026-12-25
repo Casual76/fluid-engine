@@ -200,6 +200,8 @@ class R395IA1HostTest {
     inDoubt(phone.file) {
       session.restore()
       assertFalse("lo Store su «uscito» cancella persona, rubrica, gruppi e sigilli", session.saysSignedOut())
+      assertEquals(HostSession.Unreadable(HostSession.Why.RETRY), session.state.value)
+      assertEquals(TokenOutcome.Offline, runBlocking { session.appToken(AppPolicy.ARCHIVE, "sync", setOf("sync.data")) })
     }
     session.restore()
     assertEquals("Ada Lovelace", session.name())
@@ -212,6 +214,7 @@ class R395IA1HostTest {
     val session = phone.boot()
     session.restore()
     assertFalse(session.saysSignedOut())
+    assertEquals(HostSession.Unreadable(HostSession.Why.LOCKED), session.state.value)
     phone.vault.beforeFirstUnlock = false
     session.restore()
     assertEquals("Ada Lovelace", session.name())
@@ -223,11 +226,13 @@ class R395IA1HostTest {
     lost.vault.invalidate()
     val session = lost.boot().also { it.restore() }
     assertFalse("la chiave persa: c'è da rientrare, ma nessuno è uscito", session.saysSignedOut())
+    assertEquals(HostSession.Unreadable(HostSession.Why.LOST), session.state.value)
 
     val empty = Phone().apply { signIn() }
     empty.file.writeBytes(ByteArray(0)) // lo spegnimento a metà della scrittura
     val other = empty.boot().also { it.restore() }
     assertFalse("zero byte non è «nessuno»", other.saysSignedOut())
+    assertEquals(HostSession.Unreadable(HostSession.Why.LOST), other.state.value)
     // Rientrare funziona da lì.
     empty.signIn()
     assertEquals("Ada Lovelace", empty.boot().also { it.restore() }.name())

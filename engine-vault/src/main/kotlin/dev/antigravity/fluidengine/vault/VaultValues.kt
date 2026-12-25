@@ -75,9 +75,9 @@ class VaultValues internal constructor(private val section: VaultSection) {
     }
   }
 
-  private suspend fun <T> read(block: (Map<String, ByteArray>) -> T): T = section.withKey { key ->
-    mutex.withLock { block(load(key)) }
-  }
+  // R39.5 · E-318 · Leggere una sezione mai nata rende vuoto e non la fa nascere.
+  private suspend fun <T> read(block: (Map<String, ByteArray>) -> T): T =
+    section.withExistingKey(absent = { block(emptyMap()) }) { key, _ -> mutex.withLock { block(load(key)) } }
 
   private suspend fun edit(block: (MutableMap<String, ByteArray>) -> Unit) {
     section.withKey { key ->
@@ -93,10 +93,12 @@ class VaultValues internal constructor(private val section: VaultSection) {
   private fun load(key: ByteArray): LinkedHashMap<String, ByteArray> {
     cache?.let { return it }
     val loaded = LinkedHashMap<String, ByteArray>()
-    if (file.exists()) {
+    // R39.5 · E-318 · «Nessun valore» solo se il file di sicuro non c'è: nel dubbio la scrittura dopo lascerebbe una voce sola.
+    val sealed = VaultDisk.read(file)
+    if (sealed != null) {
       val valuesKey = VaultCrypto.hkdf(key, ByteArray(0), Info)
       val plain = try {
-        VaultCrypto.open(valuesKey, file.readBytes(), associated)
+        VaultCrypto.open(valuesKey, sealed, associated)
       } finally {
         valuesKey.fill(0)
       }

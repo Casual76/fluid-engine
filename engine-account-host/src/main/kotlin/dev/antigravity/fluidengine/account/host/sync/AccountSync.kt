@@ -157,13 +157,20 @@ class PlacesSync(
   private fun keys(): AppKeySet? = keyring.sharedKeys(PampaLabels.SHARED_PLACES)
 
   suspend fun sync(): StoreSyncResult {
-    val s = session.state.value as? HostSession.SignedIn ?: return StoreSyncResult.SignedOut
+    val s = when (val now = session.settled()) {
+      is HostSession.SignedIn -> now
+      is HostSession.Unreadable -> return StoreSyncResult.Locked
+      HostSession.SignedOut -> return StoreSyncResult.SignedOut
+    }
     val keys = try {
       keys() ?: return StoreSyncResult.NoE2e
     } catch (_: CustodyLockedException) {
       return StoreSyncResult.Locked
     } catch (_: CustodyKeyLostException) {
       return StoreSyncResult.NoE2e
+    } catch (_: IOException) {
+      // R39.5 · IA-1 · Il disco o il Keystore adesso non rispondono: come chiuso, si riprova al giro dopo.
+      return StoreSyncResult.Locked
     }
     val token: suspend () -> String = {
       when (val t = session.appToken(storePackage, "sync", setOf("sync.places"))) {
@@ -211,7 +218,11 @@ class AppearanceSync(
   private val store: AppearanceStore,
 ) {
   suspend fun sync(): StoreSyncResult {
-    if (session.state.value !is HostSession.SignedIn) return StoreSyncResult.SignedOut
+    when (session.settled()) {
+      is HostSession.SignedIn -> Unit
+      is HostSession.Unreadable -> return StoreSyncResult.Locked
+      HostSession.SignedOut -> return StoreSyncResult.SignedOut
+    }
     return try {
       val token = session.storeToken()
       val r = client.call("GET", "/v1/prefs?since=${store.serverSeq()}", token = token)

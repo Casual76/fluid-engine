@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.people.testing
 
 import dev.antigravity.fluidengine.account.crypto.PampaCrypto
+import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
 import dev.antigravity.fluidengine.people.PersonKeyRole
 import dev.antigravity.fluidengine.people.PersonLockedException
 import dev.antigravity.fluidengine.people.PersonVault
@@ -29,6 +30,8 @@ class MemoryPersonVault : PersonVault {
   override fun open(role: PersonKeyRole, sealed: ByteArray, aad: ByteArray): ByteArray {
     check(role, "aprire")
     if (role == PersonKeyRole.ROOT) rootOpens++
+    // Come la custodia vera: un file troppo corto (rimasto vuoto dopo uno spegnimento) è un file rovinato.
+    if (sealed.size < PampaCrypto.NONCE_BYTES + PampaCrypto.TAG_BYTES) throw PampaCryptoException("file troncato")
     return PampaCrypto.aesGcmOpen(keys.getValue(role), sealed.copyOf(12), sealed.copyOfRange(12, sealed.size), aad)
   }
 

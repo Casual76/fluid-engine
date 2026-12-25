@@ -2,7 +2,9 @@ package dev.antigravity.fluidengine.notify
 
 import dev.antigravity.fluidengine.foundation.FluidRecurrenceRule
 import dev.antigravity.fluidengine.foundation.notify.FluidReminderDelivery
+import dev.antigravity.fluidengine.foundation.readOrAbsent
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.LocalDateTime
@@ -36,6 +38,10 @@ import kotlinx.serialization.json.put
 // lo dice «Le notifiche non arrivano?», e la scrittura dopo riscrive tutto. Un file rovinato (o un elemento illeggibile)
 // non si perde in silenzio: si copia in `fluid_notify.json.bak` e lo dice la stessa pagina. La copia in memoria resta la
 // verità del processo anche se il disco rifiuta: così un promemoria messo in programma suona finché il processo vive.
+//
+// R39.5 · IA-1 · Un disco che non risponde per un istante all'avvio non è una memoria vuota: prima lo sembrava, e la prima
+// scrittura cancellava i promemoria. Adesso quella lettura non si ricorda, il cambio dopo rilegge, e se il file continua a
+// non leggersi va accanto (`.bak`) prima che il nuovo prenda il suo posto.
 
 /** Un promemoria come sta nella memoria. [lastScheduledMillis] è l'ultimo appuntamento già consegnato. */
 internal data class FluidStoredReminder(
@@ -92,6 +98,15 @@ internal class FluidNotifyStore(private val file: File?) {
   /** Vero se [dirty] porta un cambio venuto dopo [started]. */
   private var dirtyClears = false
 
+  /**
+   * R39.5 · IA-1 · Il file c'era ma il disco non lo ha letto, e la memoria è ripartita da vuoto: prima di scrivere il file
+   * nuovo quello va accanto ([writeDirty]), mai coperto.
+   */
+  private var unreadOnDisk = false
+
+  /** R39.5 · IA-1 · L'ultima lettura non è riuscita per il disco: l'avviso si dà una volta, e si toglie alla lettura buona. */
+  private var diskSilent = false
+
   /** R38 · M-160 · Vero mentre [writeDirty] sta scrivendo e spostando il file su disco (sotto il monitor dello store). */
   private var writing = false
 
@@ -111,19 +126,34 @@ internal class FluidNotifyStore(private val file: File?) {
   @Synchronized
   fun read(): FluidNotifyMemory {
     cached?.let { return it }
-    val memory = load()
-    cached = memory
-    return memory
+    // Una lettura che il disco non ha saputo fare non si ricorda: la prossima riprova.
+    return load()?.also { cached = it } ?: FluidNotifyMemory()
   }
 
-  private fun load(): FluidNotifyMemory {
-    val target = file?.takeIf { it.isFile } ?: return FluidNotifyMemory()
-    val text = runCatching { target.readText() }.getOrNull()
-    val decoded = text?.let { runCatching { FluidNotifyCodec.decodeCounting(it) }.getOrNull() }
+  /** La memoria sul disco, vuota se il file non c'è; `null` se il file c'è (o forse c'è) e il disco adesso non lo legge. */
+  private fun load(): FluidNotifyMemory? {
+    val target = file ?: return FluidNotifyMemory()
+    val text = try {
+      readOrAbsent(target)?.decodeToString() ?: return FluidNotifyMemory()
+    } catch (_: IOException) {
+      if (!diskSilent) {
+        diskSilent = true
+        unreadable = -1
+        onTrouble?.invoke()
+      }
+      return null
+    }
+    val back = diskSilent
+    diskSilent = false
+    val decoded = runCatching { FluidNotifyCodec.decodeCounting(text) }.getOrNull()
     if (decoded == null || decoded.second > 0) {
       // Rovinato, tutto o in parte: la copia com'era, prima che la prossima scrittura la sostituisca.
-      if (text != null) runCatching { File(target.parentFile, target.name + ".bak").writeText(text) }
+      runCatching { File(target.parentFile, target.name + ".bak").writeText(text) }
       unreadable = decoded?.second ?: -1
+      onTrouble?.invoke()
+    } else if (back) {
+      // La lettura di prima non era riuscita, questa sì: non manca niente.
+      unreadable = 0
       onTrouble?.invoke()
     }
     return decoded?.first ?: FluidNotifyMemory()
@@ -131,7 +161,8 @@ internal class FluidNotifyStore(private val file: File?) {
 
   @Synchronized
   fun update(change: (FluidNotifyMemory) -> FluidNotifyMemory): FluidNotifyMemory {
-    val next = change(read())
+    val now = cached ?: load() ?: FluidNotifyMemory().also { unreadOnDisk = true }
+    val next = change(now)
     cached = next
     if (file != null) {
       dirty = next
@@ -159,6 +190,12 @@ internal class FluidNotifyStore(private val file: File?) {
     val ok = try {
       runCatching {
         target.parentFile?.mkdirs()
+        if (synchronized(this) { unreadOnDisk }) {
+          // Se non si sposta, non si scrive: l'errore si vede in «Le notifiche non arrivano?», e la scrittura dopo riprova.
+          val aside = File(target.parentFile, target.name + ".bak").toPath()
+          if (!Files.notExists(target.toPath())) Files.move(target.toPath(), aside, StandardCopyOption.REPLACE_EXISTING)
+          synchronized(this) { unreadOnDisk = false }
+        }
         val temp = File(target.parentFile, target.name + ".tmp")
         temp.writeText(FluidNotifyCodec.encode(memory))
         // In un colpo solo: niente «cancella e rinomina», che con una morte in mezzo lasciava la memoria vuota.

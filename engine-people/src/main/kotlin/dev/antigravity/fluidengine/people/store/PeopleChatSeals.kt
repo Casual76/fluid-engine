@@ -15,6 +15,7 @@ import dev.antigravity.fluidengine.account.crypto.PampaSeals
 import dev.antigravity.fluidengine.account.crypto.PampaSeals.SealDescriptor
 import dev.antigravity.fluidengine.account.crypto.PampaSeals.SealKdf
 import dev.antigravity.fluidengine.account.crypto.SealDerivations
+import dev.antigravity.fluidengine.foundation.readOrAbsent
 import dev.antigravity.fluidengine.people.Contact
 import dev.antigravity.fluidengine.people.PeopleClient
 import dev.antigravity.fluidengine.people.PeopleEvent
@@ -1149,14 +1150,16 @@ class PeopleChatSeals(
 
   private fun disk(): Disk {
     loaded?.let { return it }
-    return (if (file.exists()) read() else emptyDisk()).also { loaded = it }
+    // R39.5 · IA-1 · Vuoto solo se il file non c'è davvero: se il disco non risponde l'errore sale, e la prossima chiamata
+    // rilegge. Un «non c'è» sbagliato copriva le chiavi delle conversazioni sigillate.
+    return (readOrAbsent(file)?.let(::read) ?: emptyDisk()).also { loaded = it }
   }
 
   private fun emptyDisk() = Disk(LinkedHashMap(), LinkedHashMap(), ArrayList())
 
   /** Il file; uno di un formato di prima (F8.115b e F8.115c, mai usciti) si ricomincia da vuoto. */
-  private fun read(): Disk {
-    val plain = vault.open(PersonKeyRole.WORK, file.readBytes(), AAD)
+  private fun read(sealed: ByteArray): Disk {
+    val plain = vault.open(PersonKeyRole.WORK, sealed, AAD)
     val o = try {
       Json.parseToJsonElement(plain.decodeToString()).jsonObject
     } finally {

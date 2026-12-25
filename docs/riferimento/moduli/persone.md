@@ -377,6 +377,15 @@ come prima. Ogni guasto di un record è `SyncSealException`, mai un'altra eccezi
   `PeopleStateStore` mette da parte il file accanto (`persone.bin.rotto-<ora>`, mai buttato), riparte vuoto e lo dice in
   `setAside`. Lo Store lo mostra e riprende la rubrica dal server (`importRubrica`). Con la classe consegna chiusa
   (`PersonLockedException`, prima del primo sblocco) non tocca niente: si riprova dopo.
+- **La rubrica ripartita non copre quella del server** (R39.5, IA-1): finché `importRubrica` non ha ripreso la copia,
+  `exportRubrica` con una versione dopo la prima lancia `IOException`, anche dopo un riavvio. `rubricaRestarted` lo dice. Se la
+  copia non si può più aprire (per esempio dopo «Ricomincia»), `acceptRestartedRubrica()` riparte da questo telefono, **solo
+  dopo una risposta della persona**.
+- **«Non c'è» solo se è certo** (R39.5, IA-1): persona, stato, gruppi, coda di Mail, permessi e sigilli danno `IOException` se
+  il disco non risponde, invece di ripartire vuoti e coprire il file buono. `PersonaStore.exists` è falso solo se la persona di
+  sicuro non c'è, e `create` nel dubbio non riscrive la radice: una rimasta sola va accanto (`persona-radice.bin.rotto-<ora>`).
+- **`PersonaStore.wipe()` può lanciare `IOException`** (R39.5): ha provato tutti i file e qualcuno è rimasto. Chi pulisce più
+  archivi li provi tutti, poi richiami quelli che hanno fallito.
 
 ## Le prove
 

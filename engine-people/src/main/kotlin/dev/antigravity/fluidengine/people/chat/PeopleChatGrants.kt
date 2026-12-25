@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.people.chat
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
 import dev.antigravity.fluidengine.account.crypto.PampaCrypto
 import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
+import dev.antigravity.fluidengine.foundation.readOrAbsent
 import java.io.File
 import java.security.GeneralSecurityException
 import java.util.concurrent.locks.ReentrantLock
@@ -191,7 +192,7 @@ class PeopleChatGrants(
   fun wipe(): Unit = lock.withLock {
     records = HashMap()
     prefs = HashMap()
-    for (f in listOf(file, tmp())) if (f.exists()) f.delete()
+    for (f in listOf(file, tmp())) f.delete()
   }
 
   private fun put(who: ChatSignIn, pkg: String, state: ChatGrantWire, install: Long, g: String?, persona: String?) {
@@ -205,12 +206,13 @@ class PeopleChatGrants(
     records?.let { return it }
     val loaded = HashMap<String, MutableMap<String, Record>>()
     val loadedPrefs = HashMap<String, ChatPrefs>()
-    if (file.exists()) {
+    // R39.5 · IA-1 · «Nessun sì» solo se il file non c'è davvero: un errore del disco sale come quelli qui sotto.
+    readOrAbsent(file)?.let { sealed ->
       // Un file illeggibile (o che non si apre) vale come nessun sì: si richiede, non si inventa. F8.126c: solo per un
       // errore di cifratura o di formato; un errore di adesso (`IOException`, la custodia chiusa) sale, senza ricordare
       // niente: la prossima chiamata rilegge, e nessuna scrittura azzera il file.
       val opened = try {
-        seal.open(file.readBytes())
+        seal.open(sealed)
       } catch (_: GeneralSecurityException) {
         null
       } catch (_: PampaCryptoException) {

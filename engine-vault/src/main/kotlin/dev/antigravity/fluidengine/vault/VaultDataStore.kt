@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferencesSerializer
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.CompletableDeferred
@@ -48,6 +49,11 @@ import okio.Path.Companion.toOkioPath
  * Un file che non si decifra (toccato, o di un'altra chiave) diventa `CorruptionException`: con [corruptionHandler] si
  * riparte dal valore che dà lui.
  *
+ * **Un guasto che passa** (il disco o il Keystore che non rispondono per un istante) non è un file rovinato: esce dal
+ * `Flow` e da `updateData` come [IOException], con la [VaultException.Unavailable] come causa (R39.5: prima usciva quella,
+ * che non è una `IOException`, e chi ne aspettava una cadeva). Il file e il [corruptionHandler] non si toccano, e la
+ * lettura dopo riprova.
+ *
  * **Prima del primo sblocco** dopo l'accensione (R38 · K-08) la prima lettura o scrittura dà
  * [VaultException.UserLocked] e non legge niente: un file che sembra mancare darebbe il valore di serie, e la prima
  * scrittura dopo lo sblocco lo metterebbe al posto dei dati veri. Il DataStore resta buono e dopo lo sblocco li legge.
@@ -71,7 +77,7 @@ fun <T> VaultSection.dataStore(
       scope = storeScope,
       // R38 · K-08 E1 · Prima del file: prima del primo sblocco «non c'è» vorrebbe dire «vuoto». DataStore lo chiede alla
       // prima lettura e, se lancia, lo richiede alla successiva.
-      produceFile = { requireDataDir(target); target },
+      produceFile = { asStoreError { requireDataDir(target) }; target },
     )
   }
 }
@@ -93,13 +99,25 @@ fun VaultSection.preferencesDataStore(
       storage = OkioStorage(
         fileSystem = FileSystem.SYSTEM,
         serializer = EncryptedOkioSerializer(this, PreferencesSerializer, "$fileName.preferences_pb"),
-        producePath = { requireDataDir(target); target.toOkioPath() },
+        producePath = { asStoreError { requireDataDir(target) }; target.toOkioPath() },
       ),
       corruptionHandler = corruptionHandler,
       migrations = migrations,
       scope = storeScope,
     )
   }
+}
+
+/**
+ * R39.5 · Un «adesso non si può» della cassaforte, detto a DataStore nella sua lingua ([IOException]). Prima del primo
+ * sblocco resta [VaultException.UserLocked], com'è dalla R38 (K-08): chi lo aspetta lo riconosce dal tipo.
+ */
+private inline fun <T> asStoreError(block: () -> T): T = try {
+  block()
+} catch (e: VaultException.UserLocked) {
+  throw e
+} catch (e: VaultException.Unavailable) {
+  throw IOException("la cassaforte adesso non risponde: ${e.message}", e)
 }
 
 private fun VaultSection.requireDeviceSection() {
@@ -247,12 +265,14 @@ private class DataStoreCodec(private val section: VaultSection, fileName: String
   private val info = "fluid-vault/v1/datastore/$fileName".toByteArray(Charsets.UTF_8)
   private val associated = "fluid-vault/v1/${section.vaultName}/${section.name}/datastore/$fileName".toByteArray(Charsets.UTF_8)
 
-  suspend fun encrypt(plain: ByteArray): ByteArray = section.withKey { key ->
-    val fileKey = VaultCrypto.hkdf(key, ByteArray(0), info)
-    try {
-      Header + VaultCrypto.seal(fileKey, plain, Header + associated)
-    } finally {
-      fileKey.fill(0)
+  suspend fun encrypt(plain: ByteArray): ByteArray = asStoreError {
+    section.withKey { key ->
+      val fileKey = VaultCrypto.hkdf(key, ByteArray(0), info)
+      try {
+        Header + VaultCrypto.seal(fileKey, plain, Header + associated)
+      } finally {
+        fileKey.fill(0)
+      }
     }
   }
 
@@ -261,12 +281,15 @@ private class DataStoreCodec(private val section: VaultSection, fileName: String
       throw CorruptionException("non è un DataStore della cassaforte")
     }
     return try {
-      section.withKey { key ->
-        val fileKey = VaultCrypto.hkdf(key, ByteArray(0), info)
-        try {
-          VaultCrypto.open(fileKey, stored.copyOfRange(Header.size, stored.size), Header + associated)
-        } finally {
-          fileKey.fill(0)
+      asStoreError {
+        // R39.5 · E-318 · Il file c'è e la sezione no: non nasce per leggerlo, la sua scheda è quella che non si vede.
+        section.withExistingKey(absent = { throw VaultDisk.unsure("il DataStore c'è, la scheda della sezione no") }) { key, _ ->
+          val fileKey = VaultCrypto.hkdf(key, ByteArray(0), info)
+          try {
+            VaultCrypto.open(fileKey, stored.copyOfRange(Header.size, stored.size), Header + associated)
+          } finally {
+            fileKey.fill(0)
+          }
         }
       }
     } catch (e: VaultException.Corrupt) {

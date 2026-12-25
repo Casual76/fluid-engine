@@ -31,7 +31,7 @@ Catalogo completo delle firme: [`../api/sync.md`](../api/sync.md).
 | cifrare (la mette l'account) | un `SyncSealer` con i dati associati di `SyncSealContext` |
 | provare la sincronizzazione senza rete | `MemorySyncRelay` (il relay in memoria) e `testing.FakeSyncRelay` (la rete che cade) |
 | il registro in memoria (prove, scene) | `InMemorySyncStore` |
-| un registro piccolo chiuso da me (la cassaforte) | `BlobSyncStore(load, save)`: tutto in un blob a ogni transazione (F10.8, i luoghi dello Store) |
+| un registro piccolo chiuso da me (la cassaforte) | `BlobSyncStore(load, save)`: tutto in un blob a ogni transazione che cambia qualcosa (F10.8, i luoghi dello Store). Leggere non salva (R39.5); `load` rende `null` solo se il blob non c'è mai stato (`readOrAbsent`), e se non si legge lancia |
 | il relay e il sigillo dell'Account Pampa per i dati della mia app (F10.9) | [account-sync](account-sync.md): `PampaAppSync.of(context).syncRelay()` e `syncSealer()` |
 | svuotare uno spazio solo, sul telefono (F10.9, E-147) | `sync.clearSpace(SyncSpaceId("server"))` |
 | staccare il registro dall'account lasciando i dati (uscita, cambio d'account) | `sync.detach()`; con l'uscita da remoto di Archive (Q-38) `sync.detach(clearing = setOf(SyncSpaceId("server")))` |

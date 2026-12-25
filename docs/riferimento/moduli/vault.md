@@ -54,6 +54,23 @@ Una sezione all'impronta è chiusa da una **coppia RSA-2048** del Keystore: la p
 chiedere niente. Così la sezione **nasce senza dialogo** (la prima `unlock` la crea vuota e aperta) e dopo un'impronta
 aggiunta **la chiave si rifà con un solo dialogo**, quello della riserva.
 
+### Quando una sezione nasce (R39.5, E-318)
+
+- **Una lettura non crea niente.** Di una sezione mai nata `values` rende vuoto, `file(…).read()` e `openChannel()` danno
+  `FileNotFoundException`, un DataStore il suo valore di serie, `open` è `VaultException.Corrupt`. Nel Keystore e sul disco
+  non compare niente.
+- **Nasce alla prima scrittura** (`values.put…`, `file(…).write`, `seal`, un `edit` del DataStore) o con `unlock`, e solo se
+  la sua scheda (`<sezione>.key`) manca **di sicuro** e nella sua cartella non c'è nessun dato.
+- **Nel dubbio, `VaultException.Unavailable(KeystoreError)`** e niente è cambiato. Due casi: il disco non sa dire se la
+  scheda c'è (un errore di un istante, che `File.exists()` racconta come «no»), oppure ci sono dei dati senza scheda. Si
+  riprova più tardi. Se la scheda è persa davvero quei dati non li apre più nessuno: l'app lo dice e propone `reset()`,
+  **mai da sola**.
+- **Una chiave trovata nel Keystore non si toglie mai**, neanche se è di nessuno: la sezione nasce con la prima generazione
+  libera (`…k2`, `…b2`) e la scheda se la ricorda.
+- `VaultFile.exists` è falso solo se il file di sicuro non c'è. Se non si apre per un errore che passa, `read` dà una
+  `IOException` che non è `FileNotFoundException`: «non c'è» e «adesso non si legge» restano due cose diverse.
+- Una sezione nata prima della R39.5 si apre identica: la scheda non si riscrive.
+
 ### La riserva e la chiave che non vale più
 
 La riserva (`VaultReserve`) è la seconda porta, quella che resta quando l'impronta non va:
@@ -77,7 +94,8 @@ Cosa succede, e cosa vede la persona:
 - **Persa.** L'app mostra la frase e chiama `reset()`: si riparte da una sezione vuota. Dal giro R4 il ripristino chiude
   i DataStore della sezione e aspetta la fine delle loro operazioni prima di cancellare chiavi e file. I riferimenti
   precedenti smettono di leggere e scrivere. Attendere la fine di `reset()`, poi chiedere di nuovo lo store con
-  lo stesso nome.
+  lo stesso nome. Dalla R39.5 se ne vanno prima i dati, poi la scheda, poi le chiavi: interrotto a metà lascia una sezione
+  che si apre ancora. Se il disco non toglie qualcosa lancia `VaultException.Unavailable`, e le chiavi restano.
 
 Il motivo si legge dal blocco schermo (`KeyguardManager.isDeviceSecure`): Android non dice perché una chiave è stata
 invalidata.
@@ -360,6 +378,12 @@ Quello che fa l'app (l'engine non lo può fare per lei):
 
 ## Trappole
 
+- **Il DataStore della cassaforte parla di `IOException`** (R39.5): un guasto che passa, del disco o del Keystore, esce da
+  `data` e da `updateData` come `IOException` con la `VaultException.Unavailable` come causa. Chi già scrive
+  `.catch { if (it is IOException) emit(emptyPreferences()) else throw it }` non deve cambiare niente, ma quel vuoto vuol dire
+  «adesso non lo so»: non lo si salva. Non scatta il `corruptionHandler`, che resta per un file davvero rovinato. Prima del
+  primo sblocco esce ancora `VaultException.UserLocked`.
+- **Con la chiave persa davvero anche scrivere il vuoto fallisce**: il `corruptionHandler` non basta, serve `reset()`.
 - **Un `VaultAuthenticator` che dice «sì» senza il dialogo vero non apre niente**: il Keystore vuole il `CryptoObject`
   passato a `BiometricPrompt` e sbloccato da lui. Il risultato è `VaultUnlock.Failed`.
 - **Una sezione nasce con un accesso e non lo cambia**: chiederla con un altro nello stesso processo è un

@@ -4,6 +4,9 @@ import android.os.SystemClock
 import dev.antigravity.fluidengine.account.host.custody.CustodyKeyKind
 import dev.antigravity.fluidengine.account.host.custody.CustodyVault
 import dev.antigravity.fluidengine.account.host.custody.KeyClassPolicy
+import dev.antigravity.fluidengine.account.host.writeReplacing
+import dev.antigravity.fluidengine.foundation.eraseFile
+import dev.antigravity.fluidengine.foundation.readOrAbsent
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -65,19 +68,19 @@ class SessionStore(
   private val keyClass get() = KeyClassPolicy.classOf(CustodyKeyKind.SESSION, choice)
 
   fun save(session: StoredSession) {
-    dir.mkdirs()
-    val tmp = File(dir, "sessione.bin.nuovo")
-    tmp.writeBytes(vault.seal(keyClass, session.toJson().toString().toByteArray(), AAD))
-    if (!tmp.renameTo(file)) {
-      file.delete()
-      check(tmp.renameTo(file))
-    }
+    writeReplacing(file, vault.seal(keyClass, session.toJson().toString().toByteArray(), AAD))
   }
 
-  /** La sessione, o `null` se nessuno è entrato. Una chiave del Keystore persa vuol dire rientrare (con la passkey è un tocco). */
+  /**
+   * La sessione, o `null` se nessuno è entrato. Una chiave del Keystore persa vuol dire rientrare (con la passkey è un tocco).
+   *
+   * R39.5 · IA-1 · `null` solo se il file non c'è davvero: se il disco non risponde esce [java.io.IOException], e un file
+   * rimasto vuoto o rovinato è un errore come una chiave persa. Nessuno dei due vuol dire «uscito»
+   * (`AccountSession.restore` li dice con `HostSession.Unreadable`).
+   */
   fun load(): StoredSession? {
-    if (!file.exists()) return null
-    return StoredSession.parse(Json.parseToJsonElement(vault.open(keyClass, file.readBytes(), AAD).decodeToString()) as JsonObject)
+    val sealed = readOrAbsent(file) ?: return null
+    return StoredSession.parse(Json.parseToJsonElement(vault.open(keyClass, sealed, AAD).decodeToString()) as JsonObject)
   }
 
   private val remoteExitFile get() = File(dir, "uscita-remota.txt")
@@ -99,10 +102,7 @@ class SessionStore(
   }
 
   fun clear() {
-    if (file.exists()) {
-      runCatching { file.writeBytes(ByteArray(file.length().toInt())) }
-      file.delete()
-    }
+    eraseFile(file)
   }
 
   private companion object {

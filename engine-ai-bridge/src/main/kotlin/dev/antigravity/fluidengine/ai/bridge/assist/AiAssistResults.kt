@@ -13,6 +13,7 @@ import android.provider.OpenableColumns
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -905,8 +906,15 @@ class AiAssistResultRegistry(
     val now = clock()
     var restored = 0
     var removed = 0
+    var unsure = 0
     for (record in records) {
       val file = File(directory, record.file)
+      // R39.5 · IA-1 · Il file di una voce pagata e ancora valida che non si vede, senza che il disco dica «non c'è»: la voce e
+      // il file restano, e si riguardano alla pulizia dopo. Prima una foto o una trascrizione già pagate si buttavano.
+      if (record.kind in AiAssistResult.Durable && record.expiresAtMillis > now && !file.isFile && !Files.notExists(file.toPath())) {
+        unsure++
+        continue
+      }
       val valid = record.kind in AiAssistResult.Durable && record.expiresAtMillis > now && safe(file) && file.isFile && runCatching { keep(record) }.getOrDefault(true)
       if (!valid) {
         // Una voce viva, una in pubblicazione (la riga appena scritta, il file fra i «nati qui») o una tolta ma non ancora
@@ -943,9 +951,10 @@ class AiAssistResultRegistry(
       }
       orphan?.let { drop(it); removed++ }
     }
-    synchronized(lock) { indexPending = false }
-    val orphans = removeOrphans(durableToo = true)
-    note("risultati: avvio, ripresi $restored, tolti $removed, file senza voce $orphans")
+    synchronized(lock) { indexPending = unsure > 0 }
+    val orphans = removeOrphans(durableToo = unsure == 0)
+    val waiting = if (unsure > 0) ", da riguardare $unsure" else ""
+    note("risultati: avvio, ripresi $restored, tolti $removed, file senza voce $orphans$waiting")
   }
 
   /**
@@ -992,8 +1001,11 @@ class AiAssistResultRegistry(
         if (e.record.uid != callingUid) throw SecurityException(AiAssistError.NotAuthorized)
         if (!e.granted || e.grantUntil?.let { it <= clock() } == true) throw SecurityException(AiAssistError.NotAuthorized)
         if (!e.file.isFile) {
-          removeLocked(token)
-          dropped += e
+          // R39.5 · IA-1 · Una cosa pagata si toglie solo se il file di sicuro non c'è; nel dubbio resta per la prossima apertura.
+          if (e.record.kind !in AiAssistResult.Durable || Files.notExists(e.file.toPath())) {
+            removeLocked(token)
+            dropped += e
+          }
           throw FileNotFoundException(AiAssistError.ResultGone)
         }
         if (e.record.mode == AiAssistResult.ModeOnce) {

@@ -2,10 +2,13 @@ package dev.antigravity.fluidengine.people
 
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
 import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
+import dev.antigravity.fluidengine.foundation.eraseFile
+import dev.antigravity.fluidengine.foundation.readOrAbsent
 import dev.antigravity.fluidengine.people.client.OutEnvelope
 import dev.antigravity.fluidengine.people.crypto.ChatTypes
 import dev.antigravity.fluidengine.people.crypto.PersonCard
 import java.io.File
+import java.nio.file.Files
 import java.security.UnrecoverableKeyException
 import java.util.TreeMap
 import kotlinx.serialization.json.Json
@@ -267,6 +270,11 @@ class PeopleState {
   internal val groupMarks = TreeMap<String, JsonObject>()
   /** La versione dell'ultima copia della rubrica ripresa dal server: una più vecchia non si riprende (R2). */
   internal var importedRubrica: Long = 0
+  /**
+   * R39.5 · IA-1 · Questo stato è ripartito da vuoto perché quello di prima non si apriva più, e la rubrica non è ancora
+   * stata ripresa dal server: finché è vero non la si carica sopra quella buona ([PeopleClient.exportRubrica]).
+   */
+  internal var restarted: Boolean = false
   var cursor: Long = 0
   var rubricaVersion: Long = 0
   /** Un nome casuale di questo dispositivo: le buste a me stesso che ho mandato io non le riapplico. */
@@ -318,6 +326,7 @@ class PeopleState {
       }
     }
     put("importedRubrica", importedRubrica)
+    if (restarted) put("restarted", true)
     if (groupMarks.isNotEmpty()) putJsonObject("groupMarks") { groupMarks.forEach { (k, v) -> put(k, v) } }
   }
 
@@ -375,6 +384,7 @@ class PeopleState {
         (i["said"] as? JsonPrimitive)?.longOrNull?.let { integrityAt[g] = it }
       }
       importedRubrica = o.long("importedRubrica")
+      restarted = o.bool("restarted")
       (o["groupMarks"] as? JsonObject)?.forEach { (k, v) -> (v as? JsonObject)?.let { groupMarks[k] = it } }
     }
 
@@ -546,6 +556,9 @@ class PeopleStateStore(private val file: File, private val vault: PersonVault) {
    * `null` se lo stato si è sempre aperto. Succede con una chiave del Keystore persa o invalidata, o con un file
    * troncato: lo stato riparte vuoto invece di far cadere ogni chiamata. Lo Store lo dice e riprende la rubrica dalla
    * copia del server ([PeopleClient.importRubrica]). Il file non si butta mai.
+   *
+   * R39.5 · IA-1 · Dopo un riavvio questo torna `null`, ma lo stato ripartito lo ricorda da sé: finché non riprende la
+   * copia, [PeopleClient.exportRubrica] si rifiuta di coprirla ([PeopleClient.rubricaRestarted]).
    */
   @Volatile var setAside: File? = null
     private set
@@ -553,13 +566,21 @@ class PeopleStateStore(private val file: File, private val vault: PersonVault) {
   @Synchronized
   fun load(): PeopleState {
     cached?.let { return it }
-    val state = if (file.exists()) read() else PeopleState()
+    // R39.5 · IA-1 · Uno stato nuovo solo se il file non c'è davvero: se il disco non risponde esce [java.io.IOException], e
+    // la chiamata dopo rilegge. Prima ripartiva vuoto, e il primo salvataggio copriva rubrica e chiavi.
+    val state = readOrAbsent(file)?.let(::read) ?: PeopleState().apply { restarted = hasSetAside() }
     cached = state
     return state
   }
 
-  private fun read(): PeopleState {
-    val bytes = file.readBytes()
+  /** Il file non c'è ma accanto ce n'è uno messo da parte: lo stato è ripartito e non è ancora stato salvato. */
+  private fun hasSetAside(): Boolean {
+    val dir = file.parentFile ?: return false
+    val aside = dir.listFiles { f -> f.name.startsWith(file.name + BROKEN) } ?: return !Files.notExists(dir.toPath())
+    return aside.isNotEmpty()
+  }
+
+  private fun read(bytes: ByteArray): PeopleState {
     val opened = try {
       vault.open(PersonKeyRole.WORK, bytes, AAD)
     } catch (_: UnrecoverableKeyException) {
@@ -578,13 +599,13 @@ class PeopleStateStore(private val file: File, private val vault: PersonVault) {
 
   private fun quarantine(): PeopleState {
     // Solo chiave persa, cifrato corrotto o formato illeggibile. Il file originale resta consultabile.
-    val aside = File(file.parentFile, "${file.name}.rotto-${System.currentTimeMillis()}")
+    val aside = File(file.parentFile, "${file.name}$BROKEN${System.currentTimeMillis()}")
     if (!file.renameTo(aside)) {
       file.copyTo(aside, overwrite = true)
       file.delete()
     }
     setAside = aside
-    return PeopleState()
+    return PeopleState().apply { restarted = true }
   }
 
   /**
@@ -606,7 +627,7 @@ class PeopleStateStore(private val file: File, private val vault: PersonVault) {
     } catch (x: Throwable) {
       // Il file di prima c'è: la memoria torna a lui. Senza (solo dove la rinomina non sostituisce, e il vecchio è già
       // tolto) la memoria resta com'è: è l'unica copia.
-      if (file.exists()) cached = null
+      if (!Files.notExists(file.toPath())) cached = null
       throw x
     }
   }
@@ -621,15 +642,13 @@ class PeopleStateStore(private val file: File, private val vault: PersonVault) {
   @Synchronized
   fun wipe() {
     // Anche i file messi da parte ([setAside]): l'uscita toglie tutto.
-    val aside = file.parentFile?.listFiles { f -> f.name.startsWith(file.name + ".rotto-") }.orEmpty()
-    for (f in listOf(file) + aside) if (f.exists()) {
-      runCatching { f.writeBytes(ByteArray(f.length().toInt())) }
-      f.delete()
-    }
+    val aside = file.parentFile?.listFiles { f -> f.name.startsWith(file.name + BROKEN) }.orEmpty()
+    for (f in listOf(file) + aside) eraseFile(f)
     cached = null
   }
 
   private companion object {
     val AAD = "pampa/v1/persone|stato".toByteArray()
+    const val BROKEN = ".rotto-"
   }
 }

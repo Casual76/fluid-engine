@@ -6,11 +6,14 @@ import dev.antigravity.fluidengine.account.crypto.PampaCrypto
 import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
 import dev.antigravity.fluidengine.account.crypto.PampaEnvelope
 import dev.antigravity.fluidengine.account.crypto.PampaLabels
+import dev.antigravity.fluidengine.foundation.eraseFile
+import dev.antigravity.fluidengine.foundation.readOrAbsent
 import dev.antigravity.fluidengine.people.crypto.Ed25519Key
 import dev.antigravity.fluidengine.people.crypto.PersonCard
 import dev.antigravity.fluidengine.people.crypto.WorkKeys
 import dev.antigravity.fluidengine.people.crypto.X25519Key
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
@@ -85,13 +88,25 @@ class PersonaStore(private val dir: File, private val vault: PersonVault, privat
 
   private var cached: LocalWork? = null
 
-  /** C'è una persona su questo telefono? Non apre niente. */
-  val exists: Boolean get() = workFile.exists()
+  /**
+   * C'è una persona su questo telefono? Non apre niente. R39.5 · IA-1 · «No» solo se il file di sicuro non c'è: se il
+   * disco non sa rispondere è «sì», e [identity] darà l'errore invece di lasciar nascere un'altra persona.
+   */
+  val exists: Boolean get() = !Files.notExists(workFile.toPath())
 
-  /** La persona nuova: radice, chiavi di lavoro dell'epoca 1, scheda firmata. Serve la classe madre. */
+  /**
+   * La persona nuova: radice, chiavi di lavoro dell'epoca 1, scheda firmata. Serve la classe madre.
+   *
+   * R39.5 · IA-1 · Nasce solo se di sicuro non ce n'è una: se il disco non risponde, [IOException], e non si tocca
+   * niente. Una radice rimasta sola (una nascita interrotta, un'uscita a metà) non si copre: si mette accanto come
+   * `persona-radice.bin.rotto-<ora>`, e la toglie solo [wipe].
+   */
   @Synchronized
   fun create(name: String, mineral: ByteArray = PampaCrypto.random(16)): PersonIdentity {
-    check(!exists) { "la persona c'è già" }
+    check(readOrAbsent(workFile) == null) { "la persona c'è già" }
+    if (readOrAbsent(rootFile) != null) {
+      Files.move(rootFile.toPath(), File(dir, "${rootFile.name}$BROKEN${System.currentTimeMillis()}").toPath())
+    }
     val root = Ed25519Key.random()
     val work = WorkKeys.create(root, 1)
     val card = PersonCard.sign(root, name, mineral, work.public, clock())
@@ -99,7 +114,10 @@ class PersonaStore(private val dir: File, private val vault: PersonVault, privat
     return saveWork(card, mapOf(1 to work), deriveChatIdSecret(root)).identity
   }
 
-  /** La persona di questo telefono; [PersonLockedException] prima del primo sblocco, `null` se non c'è. */
+  /**
+   * La persona di questo telefono; [PersonLockedException] prima del primo sblocco, `null` se di sicuro non c'è,
+   * [IOException] se il disco non risponde (R39.5 · IA-1).
+   */
   @Synchronized
   fun identity(): PersonIdentity? {
     val local = loadWork() ?: return null
@@ -126,8 +144,8 @@ class PersonaStore(private val dir: File, private val vault: PersonVault, privat
   /** La radice; [PersonLockedException] a telefono bloccato. Solo per firmare. */
   @Synchronized
   fun root(): Ed25519Key {
-    check(rootFile.exists()) { "nessuna radice su questo telefono" }
-    val bytes = vault.open(PersonKeyRole.ROOT, rootFile.readBytes(), AAD_ROOT)
+    val sealed = checkNotNull(readOrAbsent(rootFile)) { "nessuna radice su questo telefono" }
+    val bytes = vault.open(PersonKeyRole.ROOT, sealed, AAD_ROOT)
     return try {
       Ed25519Key.fromPrivate(bytes)
     } finally {
@@ -160,19 +178,23 @@ class PersonaStore(private val dir: File, private val vault: PersonVault, privat
     return saveWork(card, me.works + (next to work), local.chatIdSecret ?: deriveChatIdSecret(root)).identity
   }
 
-  /** Uscita, uscita da remoto o eliminazione: via la persona da questo telefono. Il server la tiene sotto `K_com`. */
+  /**
+   * Uscita, uscita da remoto o eliminazione: via la persona da questo telefono. Il server la tiene sotto `K_com`.
+   *
+   * R39.5 · IA-1 · Prova a togliere **tutti** i file, anche quelli per cui il disco risponde con un errore (prima li
+   * saltava, e restava metà persona). Se alla fine qualcosa è rimasto lo dice con [IOException]: si richiama. Chi pulisce
+   * più archivi li provi tutti prima di ripetere.
+   */
   @Synchronized
   fun wipe() {
     val files = listOf(rootFile, workFile)
-    val interruptedWrites = dir.listFiles { _, name ->
-      name.endsWith(".nuovo") && files.any { name.startsWith(it.name) }
+    val leftovers = dir.listFiles { _, name ->
+      files.any { name.startsWith(it.name) } && (name.endsWith(".nuovo") || BROKEN in name)
     }.orEmpty()
-    for (f in files + interruptedWrites) if (f.exists()) {
-      runCatching { f.writeBytes(ByteArray(f.length().toInt())) }
-      f.delete()
-    }
+    val left = (files + leftovers).filterNot(::eraseFile)
     cached?.chatIdSecret?.fill(0)
     cached = null
+    if (left.isNotEmpty()) throw IOException("la persona non se n'è andata del tutto: ${left.joinToString { it.name }}")
   }
 
   // --- La copia sotto K_com(persona) --------------------------------------------------------------------------------
@@ -241,12 +263,14 @@ class PersonaStore(private val dir: File, private val vault: PersonVault, privat
   // --- I file ---------------------------------------------------------------------------------------------------------
 
   private fun loadWork(): LocalWork? {
-    if (!exists) return null
-    return cached ?: readWork().also { cached = it }
+    // La copia in memoria vale finché il file di sicuro non manca.
+    cached?.let { if (exists) return it }
+    val sealed = readOrAbsent(workFile) ?: return null
+    return readWork(sealed).also { cached = it }
   }
 
-  private fun readWork(): LocalWork {
-    val bytes = vault.open(PersonKeyRole.WORK, workFile.readBytes(), AAD_WORK)
+  private fun readWork(sealed: ByteArray = workFile.readBytes()): LocalWork {
+    val bytes = vault.open(PersonKeyRole.WORK, sealed, AAD_WORK)
     val o = try {
       Json.parseToJsonElement(bytes.decodeToString()).jsonObject
     } finally {
@@ -330,7 +354,11 @@ class PersonaStore(private val dir: File, private val vault: PersonVault, privat
   private fun write(target: File, bytes: ByteArray) {
     val tmp = Files.createTempFile(dir.toPath(), target.name, ".nuovo").toFile()
     try {
-      tmp.writeBytes(bytes)
+      // R39.5 · IA-1 · Sul disco prima dello scambio: uno spegnimento non deve lasciare una radice di zero byte.
+      FileOutputStream(tmp).use { out ->
+        out.write(bytes)
+        out.fd.sync()
+      }
       Files.move(tmp.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
     } finally {
       tmp.delete()
@@ -341,6 +369,7 @@ class PersonaStore(private val dir: File, private val vault: PersonVault, privat
     /** Il pacchetto dello Store nei dati associati delle copie della persona e della rubrica. */
     const val STORE_PACKAGE = "com.pampa.store"
     private const val CHAT_ID_SECRET = "chatIdSecret"
+    private const val BROKEN = ".rotto-"
     private val AAD_ROOT = "pampa/v1/persona|radice".toByteArray()
     private val AAD_WORK = "pampa/v1/persona|lavoro".toByteArray()
   }

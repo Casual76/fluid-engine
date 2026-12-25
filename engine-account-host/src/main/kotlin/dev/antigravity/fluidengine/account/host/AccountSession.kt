@@ -1,8 +1,11 @@
 package dev.antigravity.fluidengine.account.host
 
 import dev.antigravity.fluidengine.account.AccountProtocol
+import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
 
+import dev.antigravity.fluidengine.account.host.custody.CustodyKeyLostException
 import dev.antigravity.fluidengine.account.host.custody.CustodyKeyring
+import dev.antigravity.fluidengine.account.host.custody.CustodyLockedException
 import dev.antigravity.fluidengine.account.host.server.AccountServerClient
 import dev.antigravity.fluidengine.account.host.server.AccountServerException
 import dev.antigravity.fluidengine.account.host.server.DeviceKey
@@ -26,8 +29,29 @@ import kotlinx.serialization.json.putJsonArray
 
 /** Lo stato della sessione dello Store su questo telefono. */
 sealed interface HostSession {
+  /** Nessuno è entrato: **è certo**. Mai entrati, usciti da qui o fatti uscire: il file della sessione non c'è. */
   data object SignedOut : HostSession
   data class SignedIn(val accountId: String, val deviceId: String, val displayName: String, val kind: SessionKind) : HostSession
+
+  /**
+   * R39.5 · IA-1 · La sessione salvata adesso non si legge, e **non vuol dire che qualcuno è uscito**. Prima ogni errore
+   * diventava [SignedOut], e chi su «uscito» cancella (persona, rubrica, gruppi, sigilli) cancellava per un errore di un
+   * istante. Con questo stato non si cancella e non si carica niente: con [Why.LOCKED] e [Why.RETRY] si richiama
+   * [AccountSession.restore] più tardi, con [Why.LOST] si propone di rientrare (`adopt` funziona da qui).
+   */
+  data class Unreadable(val why: Why) : HostSession
+
+  /** Perché la sessione non si legge ([Unreadable]). */
+  enum class Why {
+    /** Il telefono non è ancora stato sbloccato dall'accensione, o la classe della chiave è chiusa. */
+    LOCKED,
+
+    /** Il disco o il Keystore adesso non rispondono: si riprova. */
+    RETRY,
+
+    /** La chiave è persa, o il file è rovinato o rimasto vuoto: riprovare non serve, c'è da rientrare. I dati restano. */
+    LOST,
+  }
 }
 
 /** Come esce un dispositivo (`b\chiavi.md` § 4.4): chi esce da sé tiene le copie, chi è fatto uscire da remoto no. */
@@ -89,12 +113,35 @@ class AccountSession(
   /** L'ultima uscita da remoto vista, per rispondere alle app che chiedono conferma di `wiped` (`b\api.md` § 5.4). */
   val lastRemoteExit: Long get() = sessions.remoteExitAt()
 
-  /** Rilegge la sessione dal disco all'avvio dello Store. */
+  /**
+   * Rilegge la sessione dal disco all'avvio dello Store. R39.5 · IA-1 · [HostSession.SignedOut] solo se la sessione di
+   * sicuro non c'è; ogni errore è [HostSession.Unreadable] col suo perché. Si può richiamare: dopo lo sblocco, o al ritorno
+   * in primo piano.
+   */
   fun restore() {
-    synchronized(lock) {
-      val s = runCatching { sessions.load() }.getOrNull()
-      _state.value = s?.let { HostSession.SignedIn(it.accountId, it.deviceId, it.displayName, it.kind) } ?: HostSession.SignedOut
-    }
+    synchronized(lock) { _state.value = read() }
+  }
+
+  private fun read(): HostSession = try {
+    sessions.load()?.let { HostSession.SignedIn(it.accountId, it.deviceId, it.displayName, it.kind) } ?: HostSession.SignedOut
+  } catch (_: CustodyLockedException) {
+    HostSession.Unreadable(HostSession.Why.LOCKED)
+  } catch (e: Exception) {
+    HostSession.Unreadable(if (isLost(e)) HostSession.Why.LOST else HostSession.Why.RETRY)
+  }
+
+  /** La chiave persa, il cifrato rovinato, o un contenuto che non è una sessione. Il resto è un guasto che passa. */
+  private fun isLost(e: Exception): Boolean = e is CustodyKeyLostException || e is PampaCryptoException ||
+    e is IllegalArgumentException || e is ClassCastException || e is NullPointerException
+
+  /**
+   * R39.5 · IA-1 · Lo stato di adesso per chi sta rispondendo a un'app: se la sessione non si leggeva per un motivo che
+   * passa, prima si riprova.
+   */
+  internal fun settled(): HostSession {
+    val s = _state.value
+    if (s is HostSession.Unreadable && s.why != HostSession.Why.LOST) restore()
+    return _state.value
   }
 
   /**
@@ -204,7 +251,13 @@ class AccountSession(
    * (un token gia' sostituito) non cambia niente.
    */
   suspend fun appToken(packageName: String, audience: String, scopes: Set<String>, rejected: String?): TokenOutcome {
-    if (_state.value is HostSession.SignedOut) return TokenOutcome.SignedOut
+    when (val s = settled()) {
+      HostSession.SignedOut -> return TokenOutcome.SignedOut
+      // R39.5 · IA-1 · Non si sa chi c'è: l'app riprova più tardi, e non crede che nessuno sia entrato.
+      is HostSession.Unreadable ->
+        return if (s.why == HostSession.Why.LOST) TokenOutcome.Unavailable("session_unreadable") else TokenOutcome.Offline
+      is HostSession.SignedIn -> Unit
+    }
     if (!policy.allows(packageName, audience, scopes)) return TokenOutcome.NotAllowed
     if (rejected != null) tokens.forgetIf(packageName, audience, scopes) { AccountProtocol.tokenFingerprint(it) == rejected }
     // R2 · Un secondo giro, uno solo: se la sessione è cambiata a metà (il token sarebbe del conto di prima), o se il

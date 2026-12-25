@@ -219,4 +219,26 @@ class R395IA1PeopleTest {
     assertNotNull(back.contact(bruno.code))
     assertNull("ripresa la copia, si riparte", failure { client().exportRubrica(ada.account.id, 1, key, 2) })
   }
+
+  @Test
+  fun `una rubrica ripartita si dice, e ripartire da qui lo sceglie la persona`() = runBlocking {
+    val server = FakePeopleServer()
+    val ada = BenchPerson(server, "Ada", deviceCount = 1)
+    val key = PampaCrypto.random(32)
+    assertFalse(ada.client.rubricaRestarted)
+    assertNull("una rubrica nuova parte da sola", failure { ada.client.exportRubrica(ada.account.id, 1, key, 2) })
+    val file = File(ada.first.dir, "persone.bin")
+    file.writeBytes(ByteArray(0)) // rimasto vuoto dopo uno spegnimento: non è un file che manca
+
+    fun client() = PeopleClient(
+      ada.first.persona, PeopleStateStore(file, ada.first.vault), PeopleApi(ada.first.device.http, ada.first.device.auth), PeopleConfig(),
+      clock = { server.now },
+    )
+    assertTrue(client().rubricaRestarted)
+    assertTrue("anche in un altro processo", client().rubricaRestarted)
+    assertNull("la prima versione non copre niente", failure { client().exportRubrica(ada.account.id, 1, key, 1) })
+    client().acceptRestartedRubrica()
+    assertFalse(client().rubricaRestarted)
+    assertNull(failure { client().exportRubrica(ada.account.id, 1, key, 2) })
+  }
 }

@@ -99,7 +99,7 @@ class AccountProtocolHandler(
       AccountProtocol.METHOD_NEGOTIATE -> buildJsonObject { put("store", storeVersion) }
       AccountProtocol.METHOD_STATE -> state(caller)
       AccountProtocol.METHOD_TOKEN -> token(caller, request)
-      AccountProtocol.METHOD_GOOGLE -> buildJsonObject { put("ok", false); put("reason", if (session.state.value is HostSession.SignedOut) "signed_out" else "not_granted") }
+      AccountProtocol.METHOD_GOOGLE -> notSignedIn() ?: fail("not_granted")
       AccountProtocol.METHOD_GRANTS -> buildJsonObject { putJsonArray("grants") {} }
       AccountProtocol.METHOD_APPEARANCE -> appearance.responseFor(caller)
       AccountProtocol.METHOD_SET_APPEARANCE -> setAppearance(caller, request)
@@ -142,7 +142,19 @@ class AccountProtocolHandler(
     return handler.handle(caller, method, request)
   }
 
-  private fun state(caller: String): JsonObject = when (val s = session.state.value) {
+  /**
+   * Il «no» da dare quando nessuno è dentro, o `null` se c'è qualcuno. R39.5 · IA-1 · Se la sessione non si legge la
+   * risposta è `unavailable`, che le app conoscono dalla R37 come «riprova»: tengono quello che sapevano, non staccano la
+   * sincronizzazione e non mostrano «Accedi».
+   */
+  private fun notSignedIn(): JsonObject? = when (session.settled()) {
+    HostSession.SignedOut -> fail("signed_out")
+    is HostSession.Unreadable -> fail("unavailable")
+    is HostSession.SignedIn -> null
+  }
+
+  private fun state(caller: String): JsonObject = when (val s = session.settled()) {
+    is HostSession.Unreadable -> fail("unavailable")
     is HostSession.SignedOut -> buildJsonObject {
       put("signedIn", false)
       if (session.lastRemoteExit > 0) put("remoteExitAt", session.lastRemoteExit)
@@ -192,7 +204,7 @@ class AccountProtocolHandler(
   }
 
   private fun appKey(caller: String, request: JsonObject?): JsonObject {
-    if (session.state.value is HostSession.SignedOut) return fail("signed_out")
+    notSignedIn()?.let { return it }
     val purpose = when ((request?.get("purpose") as? JsonPrimitive)?.content) {
       "app" -> AppKeyPurpose.APP
       "backup" -> AppKeyPurpose.BACKUP
@@ -259,7 +271,7 @@ class AccountProtocolHandler(
   /** Le persone: solo alle app della tabella (K3), e solo con qualcuno dentro. */
   private suspend fun peopleCall(caller: String, method: String, request: JsonObject?): JsonObject {
     val handler = people ?: return fail("no_people")
-    if (session.state.value is HostSession.SignedOut) return fail("signed_out")
+    notSignedIn()?.let { return it }
     if (policy.entryFor(caller) == null) return fail("not_allowed")
     return handler.handle(caller, method, request)
   }

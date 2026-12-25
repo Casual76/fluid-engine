@@ -33,6 +33,13 @@ import kotlinx.coroutines.withContext
  *
  * Aperta, la chiave dei dati sta in memoria e si richiude da sola dopo [VaultAccess.Biometric.relockAfter] senza usarla,
  * allo schermo spento e con [lock]. Ogni dato ha una chiave derivata sua (HKDF) e porta i suoi dati associati.
+ *
+ * **Quando nasce** (R39.5 · E-318). Alla prima scrittura, o con [unlock]: **una lettura non crea niente**, e di una
+ * sezione mai nata rende vuoto. Nasce solo se la sua scheda manca di sicuro e nella sua cartella non c'è nessun dato. Se
+ * il disco non sa dire se la scheda c'è, o se ci sono dei dati senza scheda, ogni lettura e scrittura dà
+ * [VaultException.Unavailable] e non cambia niente: di solito al tentativo dopo la scheda si vede di nuovo. Una scheda
+ * persa davvero lascia dei dati che nessuno può più aprire: si riparte con [reset], che è una scelta della persona. Le
+ * chiavi trovate nel Keystore non si tolgono mai: la sezione nasce con un nome di chiave libero.
  */
 class VaultSection internal constructor(
   private val vault: FluidVault,
@@ -188,18 +195,20 @@ class VaultSection internal constructor(
       mutex.withLock {
         withContext(vault.io) {
           val record = readRecord() ?: throw VaultException.Locked(name)
-          val alias = record.reserveAlias ?: alias("s", record.generation)
-          if (!vault.keystore.contains(alias)) vault.keystore.createSecretKey(alias, VaultKeySpec())
-          val salt = VaultCrypto.randomBytes(16)
-          val derived = VaultCrypto.pbkdf2(secret, salt, vault.secretIterations)
-          val sealedKey = try {
-            VaultCrypto.seal(derived, key, record.associated(SecretPurpose))
-          } finally {
-            derived.fill(0)
+          withNewKeys { made ->
+            val alias = record.reserveAlias ?: alias("s", freeGeneration(record.generation)).also { made.add(it) }
+            if (!vault.keystore.contains(alias)) vault.keystore.createSecretKey(alias, VaultKeySpec())
+            val salt = VaultCrypto.randomBytes(16)
+            val derived = VaultCrypto.pbkdf2(secret, salt, vault.secretIterations)
+            val sealedKey = try {
+              VaultCrypto.seal(derived, key, record.associated(SecretPurpose))
+            } finally {
+              derived.fill(0)
+            }
+            val inner = VaultRecordWriter().bytes(salt).int(vault.secretIterations).bytes(sealedKey).toByteArray()
+            val updated = record.copy(reserveAlias = alias, reserveWrapped = sealWithKeystore(alias, inner, record.associated(ReservePurpose)))
+            writeRecord(updated)
           }
-          val inner = VaultRecordWriter().bytes(salt).int(vault.secretIterations).bytes(sealedKey).toByteArray()
-          val updated = record.copy(reserveAlias = alias, reserveWrapped = sealWithKeystore(alias, inner, record.associated(ReservePurpose)))
-          writeRecord(updated)
         }
       }
     } finally {
@@ -276,8 +285,12 @@ class VaultSection internal constructor(
    * rispondono con `CancellationException`. Vengono chiusi prima di cancellare i file. Per tornare a leggere o
    * scrivere, chiedere un nuovo DataStore.
    *
+   * R39.5 · E-318 · Se ne vanno prima i dati, poi la scheda, poi le chiavi: un ripristino interrotto a metà lascia una
+   * sezione che si apre ancora, e lo si richiama. Vale anche per dei dati rimasti senza scheda.
+   *
    * @throws VaultException.UserLocked prima del primo sblocco dopo l'accensione (R38 · K-08): la scheda non si vede, e
    *   un ripristino a metà lascerebbe i file senza chiavi. Non si tocca niente.
+   * @throws VaultException.Unavailable se il disco non toglie i dati o la scheda (R39.5): le chiavi restano, si riprova.
    */
   suspend fun reset() {
     vault.requireUserUnlocked()
@@ -289,11 +302,12 @@ class VaultSection internal constructor(
     mutex.withLock {
       lock()
       withContext(vault.io) {
-        readRecordOrNull()?.let { record ->
-          listOfNotNull(record.biometricAlias, record.keyAlias, record.reserveAlias).forEach { vault.keystore.delete(it) }
-        }
-        recordFile.delete()
+        val record = readRecordOrNull()
         dir.deleteRecursively()
+        if (!VaultDisk.isMissing(dir)) throw VaultDisk.unsure("i dati della sezione «$name» non si tolgono")
+        recordFile.delete()
+        if (!VaultDisk.isMissing(recordFile)) throw VaultDisk.unsure("la scheda della sezione «$name» non si toglie")
+        record?.aliases()?.forEach { vault.keystore.delete(it) }
       }
       _state.value = VaultSectionState.Closed
     }
@@ -332,7 +346,8 @@ class VaultSection internal constructor(
     if (sealed.size < BoxHeader.size || !sealed.copyOfRange(0, BoxHeader.size).contentEquals(BoxHeader)) {
       throw VaultException.Corrupt("non è una scatola della cassaforte")
     }
-    return withKey { key ->
+    // R39.5 · E-318 · Una sezione mai nata non ha chiuso niente: non nasce per provare ad aprire.
+    return withExistingKey(absent = { throw VaultException.Corrupt("la sezione «$name» non ha mai chiuso niente") }) { key, _ ->
       val boxKey = VaultCrypto.hkdf(key, ByteArray(0), BoxInfo)
       try {
         VaultCrypto.open(boxKey, sealed.copyOfRange(BoxHeader.size, sealed.size), BoxHeader + associated)
@@ -348,6 +363,8 @@ class VaultSection internal constructor(
    * Esegue [block] con una copia della chiave dei dati, su [FluidVault.io]. Una sezione «solo telefono» si apre qui se
    * serve; una all'impronta chiusa dà [VaultException.Locked]. Ogni uso sposta in avanti la richiusura. Prima del primo
    * sblocco dopo l'accensione, [VaultException.UserLocked] (R38 · K-08).
+   *
+   * R39.5 · E-318 · È la strada di chi **scrive**: una sezione che non c'è nasce qui. Chi legge usa [withExistingKey].
    */
   internal suspend fun <T> withKey(block: suspend (ByteArray) -> T): T = withKeyAt { key, _ -> block(key) }
 
@@ -357,7 +374,23 @@ class VaultSection internal constructor(
    */
   internal suspend fun <T> withKeyAt(block: suspend (key: ByteArray, epoch: Long) -> T): T {
     val keyEpoch = epoch
-    val key = currentKey()
+    return useKey(currentKey(), keyEpoch, block)
+  }
+
+  /**
+   * R39.5 · E-318 · Come [withKeyAt] per chi **legge**: se la sezione non è mai nata non la crea, e risponde [absent].
+   */
+  internal suspend fun <T> withExistingKey(absent: () -> T, block: suspend (key: ByteArray, epoch: Long) -> T): T {
+    val keyEpoch = epoch
+    val key = currentKeyOrNull(create = false) ?: return withContext(vault.io) {
+      // R38 · K-08 · Senza la cartella della scheda (prima del primo sblocco) «mai nata» non si può dire.
+      requireRecordDir()
+      absent()
+    }
+    return useKey(key, keyEpoch, block)
+  }
+
+  private suspend fun <T> useKey(key: ByteArray, keyEpoch: Long, block: suspend (key: ByteArray, epoch: Long) -> T): T {
     touch()
     return try {
       withContext(vault.io) { block(key, keyEpoch) }
@@ -366,15 +399,18 @@ class VaultSection internal constructor(
     }
   }
 
-  private suspend fun currentKey(): ByteArray = try {
-    currentKeyOrThrow()
+  private suspend fun currentKey(): ByteArray = checkNotNull(currentKeyOrNull(create = true))
+
+  /** La chiave dei dati; `null` se la sezione non è mai nata e [create] è falso. */
+  private suspend fun currentKeyOrNull(create: Boolean): ByteArray? = try {
+    currentKeyOrThrow(create)
   } catch (e: GeneralSecurityException) {
     throw VaultException.Unavailable(VaultUnavailability.KeystoreError, e)
   } catch (e: ProviderException) {
     throw VaultException.Unavailable(VaultUnavailability.KeystoreError, e)
   }
 
-  private suspend fun currentKeyOrThrow(): ByteArray {
+  private suspend fun currentKeyOrThrow(create: Boolean): ByteArray? {
     dataKey?.takeIf { vault.clock() < deadline }?.let { return it.copyOf() }
     if (dataKey != null) lock()
     if (access is VaultAccess.Biometric) throw VaultException.Locked(name)
@@ -383,7 +419,7 @@ class VaultSection internal constructor(
       withContext(vault.io) {
         val record = readRecord()
         if (record == null) {
-          createDevice()
+          if (create) createDevice() else null
         } else {
           val keyAlias = record.keyAlias ?: throw VaultException.Corrupt()
           val keyWrapped = record.keyWrapped ?: throw VaultException.Corrupt()
@@ -402,51 +438,102 @@ class VaultSection internal constructor(
 
   /**
    * La sezione nasce: solo dopo che [readRecord] ha visto, a memoria aperta, che la scheda non c'è. R38 · K-08 E1: il
-   * controllo si ripete qui, subito prima di togliere e rifare la chiave, perché è il solo passo che può perdere i dati
-   * di una sezione che c'è (prima del primo sblocco la scheda sembra mancare).
+   * controllo si ripete qui, subito prima di fare la chiave, perché è il solo passo che può perdere i dati di una sezione
+   * che c'è (prima del primo sblocco la scheda sembra mancare).
    */
   private fun createDevice(): ByteArray {
-    vault.requireUserUnlocked()
+    requireNeverBorn()
     requireRecordDir()
     val whileUnlocked = (access as VaultAccess.Device).whileUnlocked
-    val record = newRecord(AccessDevice)
-    val keyAlias = alias("k", 1)
-    vault.keystore.delete(keyAlias)
-    vault.keystore.createSecretKey(keyAlias, VaultKeySpec(unlockedDeviceRequired = whileUnlocked))
-    val key = VaultCrypto.randomBytes(VaultCrypto.KeyBytes)
-    writeRecord(record.copy(keyAlias = keyAlias, keyWrapped = sealWithKeystore(keyAlias, key, record.associated(KeyPurpose))))
-    openWith(key)
-    return key
+    return withNewKeys { made ->
+      val record = newRecord(AccessDevice, generation = freeGeneration(1))
+      val keyAlias = alias("k", record.generation).also { made.add(it) }
+      vault.keystore.createSecretKey(keyAlias, VaultKeySpec(unlockedDeviceRequired = whileUnlocked))
+      val key = VaultCrypto.randomBytes(VaultCrypto.KeyBytes)
+      writeRecord(record.copy(keyAlias = keyAlias, keyWrapped = sealWithKeystore(keyAlias, key, record.associated(KeyPurpose))))
+      openWith(key)
+      key
+    }
   }
 
   private suspend fun create(biometric: VaultAccess.Biometric): VaultUnlock = try {
     withContext(vault.io) {
-      vault.requireUserUnlocked()
+      requireNeverBorn()
       requireRecordDir()
       if (!vault.keystore.isDeviceSecure) throw VaultException.Unavailable(VaultUnavailability.NoScreenLock)
-      val base = newRecord(AccessBiometric, biometric.reserve)
-      val key = VaultCrypto.randomBytes(VaultCrypto.KeyBytes)
-      var record = base
-      record = withBiometricKey(record, key, required = biometric.reserve != VaultReserve.DeviceCredential)
-      if (biometric.reserve == VaultReserve.DeviceCredential) {
-        val reserveAlias = alias("r", 1)
-        vault.keystore.delete(reserveAlias)
-        vault.keystore.createKeyPair(reserveAlias, VaultKeySpec(auth = VaultKeyAuth.Recent(VaultDefaults.ReserveWindowSeconds)))
-        val public = vault.keystore.publicKey(reserveAlias) ?: throw VaultException.Invalidated(VaultInvalidation.KeyLost)
-        record = record.copy(reserveAlias = reserveAlias, reserveWrapped = VaultCrypto.rsaSeal(public, key))
+      withNewKeys { made ->
+        val base = newRecord(AccessBiometric, biometric.reserve, freeGeneration(1))
+        val key = VaultCrypto.randomBytes(VaultCrypto.KeyBytes)
+        var record = withBiometricKey(base, key, required = biometric.reserve != VaultReserve.DeviceCredential, made)
+        if (biometric.reserve == VaultReserve.DeviceCredential) {
+          val reserveAlias = alias("r", base.generation).also { made.add(it) }
+          vault.keystore.createKeyPair(reserveAlias, VaultKeySpec(auth = VaultKeyAuth.Recent(VaultDefaults.ReserveWindowSeconds)))
+          val public = vault.keystore.publicKey(reserveAlias) ?: throw VaultException.Invalidated(VaultInvalidation.KeyLost)
+          record = record.copy(reserveAlias = reserveAlias, reserveWrapped = VaultCrypto.rsaSeal(public, key))
+        }
+        writeRecord(record)
+        openWith(key)
       }
-      writeRecord(record)
-      openWith(key)
       VaultUnlock.Opened()
     }
   } catch (e: VaultException) {
     e.toUnlock()
   }
 
-  /** Mette nella scheda la coppia dell'impronta per [key]. Senza impronte, se non è [required], la lascia vuota. */
-  private fun withBiometricKey(record: SectionRecord, key: ByteArray, required: Boolean): SectionRecord {
-    val biometricAlias = alias("b", record.generation)
-    vault.keystore.delete(biometricAlias)
+  /**
+   * R39.5 · E-318 · Subito prima di nascere: la scheda manca di sicuro, e nella cartella non c'è nessun dato. Se no,
+   * [VaultException.Unavailable] (o [VaultException.UserLocked]), e niente è cambiato.
+   */
+  private fun requireNeverBorn() {
+    vault.requireUserUnlocked()
+    if (VaultDisk.isThere(recordFile)) throw VaultDisk.unsure("la scheda della sezione «$name» è ricomparsa")
+    requireNoOrphanData()
+  }
+
+  /** Dei dati senza la loro scheda: la sezione c'è, è la scheda che non si vede. Non si crea niente al suo posto. */
+  private fun requireNoOrphanData() {
+    if (VaultDisk.hasData(dir)) throw VaultDisk.unsure("la sezione «$name» ha dei dati ma la sua scheda non si vede")
+  }
+
+  /**
+   * R39.5 · E-318 · La prima generazione da [from] di cui nel Keystore non c'è nessuna chiave. Prima si toglieva la chiave
+   * trovata lì e se ne faceva una con lo stesso nome: se era di una sezione che c'è, i suoi dati erano persi.
+   */
+  private fun freeGeneration(from: Int): Int =
+    (from until from + MaxGenerations).firstOrNull { g -> AliasKinds.none { vault.keystore.contains(alias(it, g)) } }
+      ?: throw VaultDisk.unsure("nessun nome di chiave libero per la sezione «$name»")
+
+  /**
+   * Esegue [block], che mette in `made` i nomi delle chiavi che sta per fare. Se non arriva in fondo, le chiavi fatte qui
+   * si tolgono, ma solo se la scheda sul disco di sicuro non le nomina.
+   */
+  private inline fun <T> withNewKeys(block: (made: MutableList<String>) -> T): T {
+    val made = ArrayList<String>()
+    try {
+      return block(made)
+    } catch (e: Exception) {
+      dropUnused(made)
+      throw e
+    }
+  }
+
+  private fun dropUnused(made: List<String>) {
+    val named = try {
+      VaultDisk.read(recordFile)?.let { SectionRecord.decode(it, vault.name, name).aliases() }.orEmpty()
+    } catch (_: VaultException) {
+      return
+    } catch (_: IOException) {
+      return
+    }
+    made.filter { it !in named }.forEach { alias -> runCatching { vault.keystore.delete(alias) } }
+  }
+
+  /**
+   * Mette nella scheda la coppia dell'impronta per [key], col nome della generazione della scheda (libera, vedi
+   * [freeGeneration]). Senza impronte, se non è [required], la lascia vuota.
+   */
+  private fun withBiometricKey(record: SectionRecord, key: ByteArray, required: Boolean, made: MutableList<String>): SectionRecord {
+    val biometricAlias = alias("b", record.generation).also { made.add(it) }
     return try {
       vault.keystore.createKeyPair(biometricAlias, VaultKeySpec(auth = VaultKeyAuth.BiometricEachUse))
       val public = vault.keystore.publicKey(biometricAlias) ?: throw VaultException.Invalidated(VaultInvalidation.KeyLost)
@@ -563,13 +650,14 @@ class VaultSection internal constructor(
 
   /** Una chiave dell'impronta nuova per [key], dopo un'impronta aggiunta (o la prima, se prima non c'erano impronte). */
   private fun rekeyBiometric(record: SectionRecord, key: ByteArray) {
-    val next = record.copy(generation = record.generation + 1)
     val updated = try {
-      withBiometricKey(next, key, required = false)
+      withNewKeys { made ->
+        val next = record.copy(generation = freeGeneration(record.generation + 1))
+        withBiometricKey(next, key, required = false, made).also { writeRecord(it) }
+      }
     } catch (e: VaultException) {
       return
     }
-    writeRecord(updated)
     record.biometricAlias?.takeIf { it != updated.biometricAlias }?.let { vault.keystore.delete(it) }
   }
 
@@ -663,7 +751,7 @@ class VaultSection internal constructor(
   /**
    * R38 · K-08 · Prima di leggere il file di un DataStore: la stessa difesa per [dataStore] e [preferencesDataStore], dove
    * un file che non si vede darebbe il valore di serie, e la prima scrittura dopo lo sblocco lo metterebbe al posto dei
-   * dati veri.
+   * dati veri. R39.5 · E-318 · Per lo stesso motivo si ferma anche se il disco non sa dire se il file c'è.
    */
   internal fun requireDataDir(target: File) {
     requireUserUnlocked()
@@ -671,11 +759,12 @@ class VaultSection internal constructor(
     if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
       throw IOException("la cartella dei DataStore della sezione «$name» non c'è e non si crea")
     }
+    VaultDisk.isThere(target)
   }
 
   /** La scheda com'è, senza confrontarla con l'accesso chiesto: per [reset], che deve poter buttare anche una sezione nata diversa. */
   private fun readRecordOrNull(): SectionRecord? = try {
-    if (recordFile.exists()) SectionRecord.decode(recordFile.readBytes(), vault.name, name) else null
+    VaultDisk.read(recordFile)?.let { SectionRecord.decode(it, vault.name, name) }
   } catch (e: VaultException) {
     null
   } catch (e: IOException) {
@@ -686,13 +775,18 @@ class VaultSection internal constructor(
    * La scheda, che deve essere nata con l'accesso chiesto: lo stesso tipo, la stessa riserva e lo stesso
    * «solo a telefono sbloccato» (R2: prima riserva e `whileUnlocked` cambiati da un'app aggiornata si accettavano in
    * silenzio, con la chiave di prima, più debole). Una scheda di prima di R2, senza `whileUnlocked`, prende quello chiesto.
+   *
+   * R39.5 · E-318 · `null` solo se la sezione non è mai nata: la scheda manca di sicuro e nella cartella non ci sono dati.
    */
   private fun readRecord(): SectionRecord? {
     // R38 · K-08 E1 · Prima di `exists()`: prima del primo sblocco dice falso anche per una scheda che c'è, e la sezione
     // rinascerebbe sopra la chiave buona.
     vault.requireUserUnlocked()
-    if (!recordFile.exists()) return null
-    val record = SectionRecord.decode(recordFile.readBytes(), vault.name, name)
+    val bytes = VaultDisk.read(recordFile) ?: run {
+      requireNoOrphanData()
+      return null
+    }
+    val record = SectionRecord.decode(bytes, vault.name, name)
     val expected = if (access is VaultAccess.Biometric) AccessBiometric else AccessDevice
     if (record.access != expected) throw VaultException.Corrupt("la sezione «$name» è nata con un altro accesso")
     when (val a = access) {
@@ -733,6 +827,9 @@ class VaultSection internal constructor(
     /** «Solo a telefono sbloccato» (R2, in coda alla scheda); null in una scheda scritta prima, che non lo diceva. */
     val whileUnlocked: Boolean? = null,
   ) {
+    /** Le chiavi del Keystore che questa scheda nomina. */
+    fun aliases(): List<String> = listOfNotNull(biometricAlias, keyAlias, reserveAlias)
+
     fun associated(purpose: String): ByteArray = "fluid-vault/v1/$vaultName/$sectionName/$purpose".toByteArray(Charsets.UTF_8)
 
     // Il segno in più sta in fondo: una versione di prima lo ignora, e una scheda di prima non ce l'ha (`atEnd`).
@@ -771,10 +868,10 @@ class VaultSection internal constructor(
     }
   }
 
-  private fun newRecord(access: Int, reserve: VaultReserve = VaultReserve.None): SectionRecord =
+  private fun newRecord(access: Int, reserve: VaultReserve = VaultReserve.None, generation: Int): SectionRecord =
     SectionRecord(
       access = access,
-      generation = 1,
+      generation = generation,
       reserve = reserve,
       vaultName = vault.name,
       sectionName = name,
@@ -791,6 +888,10 @@ class VaultSection internal constructor(
     const val KeyPurpose = "key"
     const val ReservePurpose = "reserve"
     const val SecretPurpose = "secret"
+    /** Le lettere dei nomi delle chiavi: chiave dei dati, impronta, codice del telefono, segreto dell'app. */
+    val AliasKinds = listOf("k", "b", "r", "s")
+    /** Quanti nomi provare prima di arrendersi: un Keystore che risponde «c'è» a tutto non deve girare per sempre. */
+    const val MaxGenerations = 1_000
     /**
      * Ogni quanto una lettura aperta sposta la richiusura: un secondo. Basta a non scrivere lo stato a ogni pezzo letto
      * (un video ne legge decine al secondo) e sposta la richiusura di un tempo trascurabile. **A occhio**, 29/11/2026.

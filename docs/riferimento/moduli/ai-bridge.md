@@ -892,6 +892,8 @@ il lettore elimina il file temporaneo `.part`.
   vive non si toccano mai. Dopo un riavvio del telefono il permesso non c'è più: lo ridà lo stato (`regrant`).
 - **Se l'indice non si legge all'avvio** (Room occupato, una migrazione), **i file pagati restano** dove sono: si tolgono
   solo le immagini trovate e i temporanei, e la lettura si riprova a ogni `sweep` dopo, con lo stesso `keep`.
+- **Se il disco non sa dire se un file pagato c'è** (R39.5, IA-1), la voce e il file restano e si riguardano allo `sweep` dopo.
+  Prima bastava un errore di un istante all'avvio per buttare una foto o una trascrizione già pagate.
 - **Se l'indice non scrive** in `publish` (il disco pieno): l'indice si scrive **prima** che la voce si veda; se non
   riesce, il risultato pagato si consegna lo stesso, **solo in memoria**, e il registro lo dice («indice non scritto»):
   perdere una cosa pagata adesso è peggio che perderla a un riavvio. Si riprova a scriverlo a ogni `regrant`.

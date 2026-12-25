@@ -297,6 +297,26 @@ allo Store; con la classe chiusa (prima del primo sblocco) non si tocca niente. 
 messi da parte. Le scelte dei luoghi si leggono e si riscrivono sotto lo stesso lucchetto: due scelte insieme restano
 tutte e due.
 
+**«Non c'è» solo se è certo** (R39.5, IA-1). Luoghi, aspetto, custodia, codice in sospeso e sessione leggono con
+`readOrAbsent` ([foundation](foundation.md)): `null` solo se il file manca davvero, `IOException` se il disco non risponde.
+Prima ogni errore valeva «è nuovo», e la scrittura dopo copriva il file buono. `CustodyKeyring.hasCustody` è falso solo se la
+custodia di sicuro non c'è.
+
+**La sessione che non si legge** (R39.5, IA-1). `HostSession.SignedOut` vuol dire una cosa sola: **è certo** che nessuno è
+dentro. Quando il file della sessione c'è ma non si legge, `restore()` dà `HostSession.Unreadable(why)`:
+
+| `why` | che cosa è successo | che cosa fa lo Store |
+|---|---|---|
+| `LOCKED` | il telefono non è ancora stato sbloccato dall'accensione | richiama `restore()` dopo lo sblocco |
+| `RETRY` | il disco o il Keystore non rispondono adesso | richiama `restore()` fra poco, o al ritorno in primo piano |
+| `LOST` | la chiave è persa, o il file è rovinato o rimasto vuoto | dice «rientra nell'account»: `adopt` funziona da qui |
+
+**In nessuno dei tre si cancella qualcosa**: persona, rubrica, gruppi e sigilli si tolgono solo quando la persona è uscita, o
+quando l'ha fatta uscire il server. Un'eliminazione rimasta a metà si finisce solo se c'è un segno scritto che era stata
+chiesta, mai deducendola da un file o da una chiave che non si vede. Un `when` completo su `HostSession` va completato con
+questo caso. Alle app il provider risponde `unavailable`: tengono lo stato che sapevano e non staccano la sincronizzazione.
+Il provider, i token e le sincronizzazioni riprovano da soli `LOCKED` e `RETRY` a ogni richiesta.
+
 **Gli avvisi alle app (F10.8)** (`AccountChangedBroadcaster`). Un broadcast esplicito per app, solo a quelle col
 ricevitore di `engine-account` **e la firma dello Store**. Il manifest del modulo porta la `<queries>` per vederle.
 R36 · FW-11: `sendTo(pacchetto, what)` manda l'avviso a una sola app, con le stesse regole (ricevitore, firma, mai allo

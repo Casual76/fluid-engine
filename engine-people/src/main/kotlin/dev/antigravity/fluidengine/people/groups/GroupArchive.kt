@@ -2,6 +2,8 @@ package dev.antigravity.fluidengine.people.groups
 
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
 import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
+import dev.antigravity.fluidengine.foundation.eraseFile
+import dev.antigravity.fluidengine.foundation.readOrAbsent
 import dev.antigravity.fluidengine.people.PersonKeyRole
 import dev.antigravity.fluidengine.people.PersonVault
 import dev.antigravity.fluidengine.people.client.OutEnvelope
@@ -384,10 +386,7 @@ class GroupArchive(private val file: File?, private val vault: PersonVault?) {
     gone.clear()
     val f = file ?: return@synchronized
     val all = listOf(f, sibling(f, NEW), sibling(f, OLD)) + (f.parentFile?.listFiles { x -> x.name.startsWith(f.name) && x.name.contains(BROKEN) }?.toList().orEmpty())
-    for (x in all) if (x.exists()) {
-      runCatching { x.writeBytes(ByteArray(x.length().toInt())) }
-      x.delete()
-    }
+    for (x in all) eraseFile(x)
   }
 
   private fun load(): TreeMap<String, GroupRecord> {
@@ -401,10 +400,10 @@ class GroupArchive(private val file: File?, private val vault: PersonVault?) {
     return loaded
   }
 
-  /** Legge [f] in [into]; `false` se c'è ma non si apre con la cassaforte o non si legge. */
-  private fun read(f: File, vault: PersonVault, into: TreeMap<String, GroupRecord>): Boolean {
+  /** Legge il contenuto [sealed] di un file in [into]; `false` se non si apre con la cassaforte o non si legge. */
+  private fun read(sealed: ByteArray, vault: PersonVault, into: TreeMap<String, GroupRecord>): Boolean {
     val plain = try {
-      vault.open(PersonKeyRole.WORK, f.readBytes(), AAD)
+      vault.open(PersonKeyRole.WORK, sealed, AAD)
     } catch (_: UnrecoverableKeyException) {
       return false
     } catch (_: PampaCryptoException) {
@@ -432,12 +431,15 @@ class GroupArchive(private val file: File?, private val vault: PersonVault?) {
    * F8.132c · Sol B7: le copie accanto (`.nuovo`, `.prima`) si buttano solo **dopo** aver aperto e letto il file. Un file
    * che c'è ma è tronco o guasto va da parte, e si riprende la copia che si apre e si legge. Con la persona chiusa
    * (`PersonLockedException`) l'errore sale subito, senza toccare nessun file.
+   *
+   * R39.5 · IA-1 · E così un errore del disco ([java.io.IOException]) su uno qualunque dei tre: «non c'è» si dice solo di
+   * un file che non c'è davvero, se no l'archivio ripartiva vuoto e copriva quello buono.
    */
   private fun recover(f: File, vault: PersonVault, into: TreeMap<String, GroupRecord>) {
     val tmp = sibling(f, NEW)
     val old = sibling(f, OLD)
-    if (f.exists()) {
-      if (read(f, vault, into)) {
+    readOrAbsent(f)?.let { sealed ->
+      if (read(sealed, vault, into)) {
         tmp.delete()
         old.delete()
         return
@@ -446,8 +448,8 @@ class GroupArchive(private val file: File?, private val vault: PersonVault?) {
       quarantine(f)
     }
     for (x in listOf(tmp, old)) {
-      if (!x.exists()) continue
-      if (read(x, vault, into)) {
+      val sealed = readOrAbsent(x) ?: continue
+      if (read(sealed, vault, into)) {
         Files.move(x.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING)
         tmp.delete()
         old.delete()

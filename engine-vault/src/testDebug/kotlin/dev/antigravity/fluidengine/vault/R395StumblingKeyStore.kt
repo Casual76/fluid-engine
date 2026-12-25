@@ -43,8 +43,17 @@ internal object StumblingKeyStore {
   /** Quante volte `getKey` risponde `null` per una chiave che c'è. */
   var nulls = 0
 
+  /** Chiamata prima di ogni `Cipher.init`: può lanciare. Da Android 12 è qui che una chiave non più riconosciuta lo dice. */
+  var onInit: (() -> Unit)? = null
+
   /** Chiamata prima di ogni `doFinal`: può lanciare. */
   var onFinish: (() -> Unit)? = null
+
+  /**
+   * Il servizio non è ancora ripartito: un `KeyStore` aperto adesso resta guasto per sempre, e ogni domanda dà
+   * `NullPointerException` (Android 8–11, `KeyStore.getInstance()` accetta un collegamento nullo).
+   */
+  var openBroken = false
 
   /** Quante volte `containsAlias` risponde «no» per una chiave che c'è. */
   var lies = 0
@@ -70,7 +79,9 @@ internal object StumblingKeyStore {
   /** Il servizio risponde di nuovo. */
   fun calm() {
     onGetKey = null
+    onInit = null
     onFinish = null
+    openBroken = false
     nulls = 0
     lies = 0
   }
@@ -91,7 +102,10 @@ internal class StumblingKey(val alias: String) : SecretKey {
 }
 
 class StumblingKeyStoreSpi : KeyStoreSpi() {
+  private val broken = StumblingKeyStore.openBroken
+
   override fun engineGetKey(alias: String, password: CharArray?): Key? {
+    if (broken) throw NullPointerException("mBinder")
     StumblingKeyStore.onGetKey?.invoke()
     if (alias !in StumblingKeyStore.keys) return null
     if (StumblingKeyStore.nulls > 0) {
@@ -102,6 +116,7 @@ class StumblingKeyStoreSpi : KeyStoreSpi() {
   }
 
   override fun engineContainsAlias(alias: String): Boolean {
+    if (broken) throw NullPointerException("mBinder")
     if (alias !in StumblingKeyStore.keys) return false
     if (StumblingKeyStore.lies > 0) {
       StumblingKeyStore.lies--
@@ -151,6 +166,7 @@ class StumblingCipherSpi : CipherSpi() {
 
   private fun init(opmode: Int, key: Key?, params: AlgorithmParameterSpec?) {
     val alias = (key as? StumblingKey)?.alias ?: throw InvalidKeyException("non è una chiave di questo Keystore")
+    StumblingKeyStore.onInit?.invoke()
     val secret = StumblingKeyStore.keys[alias] ?: throw InvalidKeyException("chiave sparita")
     inner.init(opmode, secret, params ?: GCMParameterSpec(128, ByteArray(12).also { SecureRandom().nextBytes(it) }))
   }

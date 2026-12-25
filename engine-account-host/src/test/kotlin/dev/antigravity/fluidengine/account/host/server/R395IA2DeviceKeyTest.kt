@@ -79,8 +79,20 @@ class R395IA2DeviceKeyTest {
     assertTrue(FakeEcKeyStore.verify(stored, data, key.sign(data)))
   }
 
+  @Test fun `persa si dice solo se il Keystore lo ripete`() {
+    val registered = key.publicJwk
+    StumblingEc.onRead = { StumblingEc.calm(); throw UnrecoverableKeyException("chiave").apply { initCause(invalidBlob()) } }
+    assertEquals(registered, key.publicJwk)
+    assertEquals(1, FakeEcKeyStore.generated.get())
+  }
+
+  /** «Invalid key blob»: la chiave che il chip non riconosce più dopo un aggiornamento del sistema. */
+  private fun invalidBlob(): Exception = android.security.KeyStoreException::class.java
+    .getConstructor(Int::class.javaPrimitiveType, String::class.java).newInstance(-33, "Invalid key blob")
+
   @Test fun `una chiave persa per sempre si rifà, come prima`() {
     val forever = listOf(
+      UnrecoverableKeyException("Failed to obtain information about key").apply { initCause(invalidBlob()) },
       UnrecoverableKeyException("Key permanently invalidated"),
       UnrecoverableKeyException("chiave").apply { initCause(KeyPermanentlyInvalidatedException()) },
     )

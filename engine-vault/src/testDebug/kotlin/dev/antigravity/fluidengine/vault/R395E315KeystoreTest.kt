@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.security.InvalidKeyException
+import java.security.ProviderException
 import java.security.UnrecoverableKeyException
 import javax.crypto.BadPaddingException
 import javax.crypto.IllegalBlockSizeException
@@ -80,6 +82,99 @@ class R395E315KeystoreTest {
     StumblingKeyStore.calm()
     StumblingKeyStore.keys.clear()
     assertTrue("una chiave che non c'è più", failure { key().open(sealed) } is VaultException.Invalidated)
+  }
+
+  /** L'eccezione vera di Android, come la fa il servizio delle chiavi. */
+  private fun fromAndroid(code: Int, text: String): Exception = android.security.KeyStoreException::class.java
+    .getConstructor(Int::class.javaPrimitiveType, String::class.java).newInstance(code, text)
+
+  /** `getKey` fino ad Android 11, `Cipher.init` da Android 12 (e a volte su 10–11). */
+  private fun bothWays(error: Exception): List<() -> Unit> = listOf(
+    { StumblingKeyStore.onGetKey = { throw UnrecoverableKeyException("Failed to obtain information about key").apply { initCause(error) } } },
+    { StumblingKeyStore.onInit = { throw InvalidKeyException("Keystore operation failed", error) } },
+  )
+
+  /**
+   * Una chiave che il chip non riconosce più, di solito dopo un aggiornamento del sistema: «Invalid key blob» (−33), il caso
+   * più comune. Da Android 13 il codice pubblico non la distingue (`ERROR_KEYMINT_FAILURE`), e dopo il testo c'è dell'altro.
+   */
+  @Test @Config(sdk = [28, 31, 34]) fun `una chiave che il chip non riconosce più è persa`() {
+    val forever = listOf(
+      fromAndroid(-33, "Invalid key blob"),
+      fromAndroid(-33, "Invalid key blob (internal Keystore code: -33 message: In begin_operation.)"),
+      fromAndroid(8, "Key blob corrupted"),
+    )
+    for (error in forever) {
+      assertTrue("${error.message}", AndroidVaultKeystore.isKeyLost(InvalidKeyException("Keystore operation failed", error)))
+      for (say in bothWays(error)) {
+        StumblingKeyStore.calm()
+        val sealed = key().seal("segreto".toByteArray())
+        say()
+        val e = failure { key().open(sealed) }
+        assertTrue("${error.message}: $e", e is VaultException.Invalidated)
+      }
+    }
+    // Gli altri errori del servizio passano, anche se nel testo c'è la parola «key».
+    for (error in listOf(fromAndroid(4, "System error"), fromAndroid(-1000, "Unknown error"), fromAndroid(-28, "Invalid operation handle"))) {
+      for (say in bothWays(error)) {
+        StumblingKeyStore.calm()
+        val sealed = key().seal("segreto".toByteArray())
+        say()
+        assertUnavailable(failure { key().open(sealed) })
+      }
+    }
+  }
+
+  @Test @Config(sdk = [28, 34]) fun `una sezione con la chiave non più riconosciuta è persa, e si ricomincia`() = runBlocking {
+    for (say in bothWays(fromAndroid(-33, "Invalid key blob"))) {
+      StumblingKeyStore.calm()
+      vault().section("note").values.putString("parola", "Gardenia")
+      // Solo la chiave di adesso: una volta tolta il Keystore dice «non c'è», e quella nuova è buona.
+      val dead = StumblingKeyStore.created
+      val stillDead = { StumblingKeyStore.created == dead && StumblingKeyStore.keys.isNotEmpty() }
+      say()
+      val atGet = StumblingKeyStore.onGetKey
+      val atInit = StumblingKeyStore.onInit
+      StumblingKeyStore.onGetKey = { if (stillDead()) atGet?.invoke() }
+      StumblingKeyStore.onInit = { if (stillDead()) atInit?.invoke() }
+      val section = vault().section("note")
+      assertTrue(failure { section.values.getString("parola") } is VaultException.Invalidated)
+      assertTrue("la persona vede che è persa, non «riprova»: ${section.state.value}", section.state.value is VaultSectionState.Lost)
+      section.reset()
+      section.values.putString("parola", "Ortensia")
+      assertEquals("Ortensia", section.values.getString("parola"))
+      section.reset()
+    }
+  }
+
+  @Test fun `persa si dice solo se il Keystore lo ripete`() {
+    val sealed = key().seal("segreto".toByteArray())
+    val error = fromAndroid(-33, "Invalid key blob")
+    StumblingKeyStore.onInit = { StumblingKeyStore.calm(); throw InvalidKeyException("Keystore operation failed", error) }
+    assertArrayEquals("segreto".toByteArray(), key().open(sealed))
+    StumblingKeyStore.onGetKey = { StumblingKeyStore.calm(); throw UnrecoverableKeyException("chiave").apply { initCause(error) } }
+    assertArrayEquals("segreto".toByteArray(), key().open(sealed))
+  }
+
+  /** Android 8–11: il servizio che cade o non è ancora ripartito lancia tipi che nessuno raccoglieva. */
+  @Test @Config(sdk = [30]) fun `il servizio caduto è non disponibile, e dopo lo stesso Keystore risponde`() {
+    val sealed = key().seal("segreto".toByteArray())
+    val same = FluidKeystoreKey("prova.e315", AndroidVaultKeystore())
+    StumblingKeyStore.openBroken = true
+    assertUnavailable(failure { same.open(sealed) })
+    assertUnavailable(failure { same.seal("altro".toByteArray()) })
+    StumblingKeyStore.calm()
+    assertArrayEquals("segreto".toByteArray(), same.open(sealed))
+
+    val fallen = ProviderException("Failed to communicate with keystore service")
+    StumblingKeyStore.onInit = { throw fallen }
+    assertUnavailable(failure { same.open(sealed) })
+    StumblingKeyStore.calm()
+    StumblingKeyStore.onFinish = { throw fallen }
+    assertUnavailable(failure { same.open(sealed) })
+    StumblingKeyStore.calm()
+    assertArrayEquals("segreto".toByteArray(), same.open(sealed))
+    assertEquals(1, StumblingKeyStore.created)
   }
 
   @Test fun `una chiave che per un istante sembra mancare non si rifà`() {

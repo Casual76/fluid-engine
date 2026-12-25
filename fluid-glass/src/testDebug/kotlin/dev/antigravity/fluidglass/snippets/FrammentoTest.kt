@@ -50,9 +50,18 @@ class FrammentoTest {
     assertTrue("l'ora", all.any { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "17:24" } == true })
   }
 
-  /** La barra che si muove nel passo 8 e nella fine e' un file di un altro pacchetto: se cambia pezzi, il frammento va aggiornato. */
-  @Test fun `il comando dell'app e' fatto degli stessi pezzi del frammento`() {
+  /**
+   * La barra che si muove nel passo 8 e nella fine e' un file di un altro pacchetto: se cambia pezzi, il frammento va aggiornato. Il vetro e' il limpido di
+   * serie per tutti e due. L'app gli da' in piu' un ingrandimento che quasi non si vede, `FluidGlass.clear(…)`, che nella 4.0.0 non c'e': il frammento
+   * mostra solo quello che chi lo incolla trova.
+   */
+  @Test fun `il comando dell'app e' fatto degli stessi pezzi del frammento, e il frammento usa solo la 4,0,0`() {
     val control = File("src/main/kotlin/dev/antigravity/fluidglass/control").walk().filter { it.isFile }.joinToString("\n") { it.readText() }
-    for (piece in listOf("fluidGlass(FluidGlass.Clear)", "FluidSlider(")) assertTrue("il comando non usa piu' $piece", piece in control && piece in source)
+    val glass = Regex("""FluidGlass\.clear\(([^)]*)\)""").find(control)
+    assertTrue("il comando non e' piu' di vetro limpido", glass != null && "fluidGlass(" in control)
+    assertTrue("lo scurimento non e' piu' quello di serie: ${glass!!.value}", "dimming" !in glass.groupValues[1])
+    assertTrue("il comando non usa piu' FluidSlider", "FluidSlider(" in control)
+    assertTrue("fluidGlass(FluidGlass.Clear)" in source && "FluidSlider(" in source)
+    assertTrue("nella 4.0.0 FluidGlass.clear(…) non c'e'", "FluidGlass.clear(" !in source)
   }
 }

@@ -206,8 +206,11 @@ class GuscioTest {
     tap(); frames(50); val name = look()
     // I punti che appartengono solo al nome, e solo alla frase.
     val only = name.indices.filter { name[it] > .9f && phrase[it] < .2f }; val mine = name.indices.filter { phrase[it] > .9f && name[it] < .2f }
+    // E quelli di nessuno dei due: il vetro che si richiude passa di li' e schiarisce tutto, quindi una scritta si conta da quanto stacca dal suo fondo.
+    val bare = name.indices.filter { phrase[it] < .2f && name[it] < .2f }
     assertTrue("si distinguono: ${only.size}, ${mine.size}", only.size > 400 && mine.size > 400)
-    fun seen(a: FloatArray, at: List<Int>) = at.sumOf { a[it].toDouble() } / at.size
+    fun mean(a: FloatArray, at: List<Int>) = at.sumOf { a[it].toDouble() } / at.size
+    fun seen(a: FloatArray, at: List<Int>) = mean(a, at) - mean(a, bare)
     ui { compose.activity.onBackPressedDispatcher.onBackPressed() }; rest(); frames(30)
     for (at in listOf(4, 9, 20)) {
       // Il fotogramma dopo il tasto e' quello in cui la frase lo viene a sapere: si conta da li'.
@@ -218,7 +221,7 @@ class GuscioTest {
         val more = seen(now, only); assertTrue("chiuso dopo $at, fotogramma $n: il nome ricompare ($most, poi $more)", more <= most + .02); most = minOf(most, more)
         val jump = abs(seen(now, mine) - seen(before, mine)); assertTrue("chiuso dopo $at, fotogramma $n: la frase salta di $jump", jump < .3); before = now
       }
-      assertTrue("e la frase del passo torna intera", seen(before, mine) > .9); rest()
+      assertTrue("e la frase del passo torna intera", seen(before, mine) > .7); rest()
     }
   }
 

@@ -232,6 +232,13 @@ chiede. Dopo un «no» l'app non richiede da sola: l'utente cambia idea dalla pa
 rilegge da sé agli avvisi `places`, `state` e `wiped`: un permesso tolto si vede subito.
 
 **Offline.** Stato e aspetto stanno in una copia locale (DataStore `pampa_account`), cosi' l'app parte senza aspettare.
+**La copia che non si legge** (R39.5, E-321) non ferma l'avvio e non diventa «uscito»: resta lo stato che si sapeva e si aspetta
+lo Store. Un file rovinato va accanto (`pampa_account.preferences_pb.rovinato-<ora>`, tolto con la prossima uscita da remoto) e la
+copia riparte. I due segni dell'uscita da remoto (`wipedHandledAt`, `exitPendingAt`) stanno anche nelle preferenze
+`pampa_account_exits`, e la copia nuova riparte da li': un'uscita gia' finita non si rifa' sui dati nuovi, una rimasta a meta' si
+finisce. Senza quel secondo file (la copia rovinata prima del primo avvio con la R39.5) le uscite fino a quel momento valgono come
+finite: non si cancella niente senza una richiesta nuova. Se il segno per un istante non si legge, `syncRemoteWipe()` e'
+`Inconclusive` e non si pulisce niente. La posta delle persone gia' consegnata puo' tornare una volta (`peopleDelivered`).
 Le scadenze dei token si contano con l'orologio monotono (`expiresAtElapsed`).
 
 **Le chiavi dell'app** (K3). `appKey` da' le chiavi **di quest'app** per tutte le epoche, mai quelle di un'altra.

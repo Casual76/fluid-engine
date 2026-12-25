@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.hardware.display.DisplayManager
 import android.os.Build
+import android.util.Log
 import android.view.Display
 import androidx.annotation.StringRes
 import dev.antigravity.fluidengine.foundation.EngineBuild
@@ -15,6 +16,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -153,7 +155,15 @@ class FluidDiagnostics internal constructor(
   private val clock: () -> Long,
   private val io: CoroutineDispatcher,
 ) {
-  private val scope = CoroutineScope(SupervisorJob() + io)
+  /**
+   * R39.5 · E-321 · Un errore del disco nella coda (il telefono pieno) non deve uscire da qui: Android chiuderebbe l'app, e
+   * a ogni avvio, perché il lavoro d'avvio parte da solo. Un rapporto perso è meglio di un'app che non si apre.
+   */
+  private val scope = CoroutineScope(
+    SupervisorJob() + io + CoroutineExceptionHandler { _, error ->
+      runCatching { Log.w("FluidDiagnostics", "Un lavoro della diagnostica non è riuscito: ${FluidLogFailure.describe(error)}") }
+    },
+  )
   private val sendLock = Mutex()
   internal val frameAggregator = FluidFrameAggregator()
   internal var frameTracker: FluidFrameTracker? = null

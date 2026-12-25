@@ -42,6 +42,19 @@ class FluidStoredFilesTest {
   }
 
   @Test
+  fun `un file rovinato va accanto, e se ne tengono due`() {
+    val file = File(tmp.root, "tema.pb")
+    for (day in 1L..3L) {
+      file.writeText("rovinato il giorno $day")
+      assertEquals(File(tmp.root, "tema.pb.rovinato-$day"), setAsideDamaged(file, now = day))
+      assertFalse(file.exists())
+    }
+    assertEquals(listOf("rovinato il giorno 2", "rovinato il giorno 3"), damagedCopiesOf(file).map { it.readText() })
+    assertNull("un file che manca non si mette da parte", setAsideDamaged(file, now = 9L))
+    assertEquals(2, damagedCopiesOf(file).size)
+  }
+
+  @Test
   fun `cancellare non fa nascere un file, e dice se è rimasto qualcosa`() {
     val file = tmp.newFile("dati.bin").apply { writeBytes(byteArrayOf(1, 2, 3)) }
     assertTrue(eraseFile(file))

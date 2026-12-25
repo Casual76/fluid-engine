@@ -7,12 +7,21 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.PatternMatcher
 import android.os.Process
+import android.util.Log
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import dev.antigravity.fluidengine.diagnostics.FluidLogFailure
+import dev.antigravity.fluidengine.foundation.damagedCopiesOf
+import dev.antigravity.fluidengine.foundation.eraseFile
+import dev.antigravity.fluidengine.foundation.setAsideDamaged
+import java.io.File
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,7 +31,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -43,7 +51,7 @@ import kotlinx.coroutines.launch
 object PampaAccount {
   @Volatile private var config = AccountClientConfig()
   @Volatile private var client: PampaAccountClient? = null
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + AccountFailures)
   private var stopWatchingStore: (() -> Unit)? = null
   /** R39.4 · [accountVisible] di questo processo, e il suo contrario una volta che il cliente c'è ([accountHidden]). Li scrive solo [showAccount]. */
   private val _accountVisible = MutableStateFlow(false)
@@ -95,7 +103,7 @@ object PampaAccount {
       }
       showAccount(created.accountVisible.value)
       created.onAccountKnown = { AccountHint.write(app, it) }
-      val clientScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+      val clientScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + AccountFailures)
       val receiver = watchStore(app, locator.candidates(), clientScope, created)
       stopWatchingStore = {
         app.unregisterReceiver(receiver)
@@ -361,19 +369,88 @@ internal object AccountHint {
   private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 }
 
-/** La copia locale su DataStore, un file per processo (`pampa_account.preferences_pb`). */
-internal class DataStoreAccountCache private constructor(private val store: DataStore<Preferences>) : AccountCache {
-  override suspend fun read(key: String): String? = store.data.map { it[stringPreferencesKey(key)] }.first()
+/**
+ * R39.5 · E-321 · Chi raccoglie gli errori dei lavori che l'account fa da sé (all'avvio, agli avvisi, ai cambi dello Store).
+ * Sono riletture: una che cade si rifà dopo, e non deve mai chiudere l'app.
+ */
+internal val AccountFailures = CoroutineExceptionHandler { _, error ->
+  runCatching { Log.w("PampaAccount", "Un lavoro dell'account non è riuscito: ${FluidLogFailure.describe(error)}") }
+}
+
+/**
+ * La copia locale su DataStore, un file per processo (`pampa_account.preferences_pb`).
+ *
+ * R39.5 · E-321 · **Un file rovinato** va accanto (`….rovinato-<ora>`) e la copia riparte: lo stato e l'aspetto li ridice lo
+ * Store. Non li ridice nessuno, invece, i due segni dell'uscita da remoto ([AccountExits]): quale è già finita e quale è
+ * rimasta a metà. Senza il primo lo Store, che ripete la sua ultima uscita finché qualcuno non rientra, farebbe rifare la
+ * pulizia sui dati nuovi; senza il secondo un'uscita chiesta non si finirebbe mai. Per questo stanno anche in un secondo file,
+ * e la copia nuova riparte da lì.
+ */
+internal class DataStoreAccountCache private constructor(
+  private val store: DataStore<Preferences>,
+  private val exits: AccountExits,
+  private val file: File,
+) : AccountCache {
+  override suspend fun read(key: String): String? {
+    val all = store.data.first()
+    exits.remember(all[Wiped], all[Pending])
+    return all[stringPreferencesKey(key)]
+  }
 
   override suspend fun write(key: String, value: String?) {
-    store.edit { if (value == null) it.remove(stringPreferencesKey(key)) else it[stringPreferencesKey(key)] = value }
+    val all = store.edit { if (value == null) it.remove(stringPreferencesKey(key)) else it[stringPreferencesKey(key)] = value }
+    exits.remember(all[Wiped], all[Pending])
+    // Un'uscita da remoto finita toglie anche le copie rovinate: dentro c'era il nome di chi era entrato.
+    if (key == Wiped.name && value != null) damagedCopiesOf(file).forEach { eraseFile(it) }
   }
 
   companion object {
+    private val Wiped = stringPreferencesKey(PampaAccountClient.CACHE_WIPED)
+    private val Pending = stringPreferencesKey(PampaAccountClient.CACHE_EXIT)
+
     @Volatile private var instance: DataStoreAccountCache? = null
 
     fun of(context: Context): DataStoreAccountCache = instance ?: synchronized(this) {
-      instance ?: DataStoreAccountCache(PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("pampa_account") }).also { instance = it }
+      instance ?: create(context.preferencesDataStoreFile("pampa_account"), AccountExits(context)).also { instance = it }
     }
+
+    private fun create(file: File, exits: AccountExits): DataStoreAccountCache {
+      val restart = ReplaceFileCorruptionHandler<Preferences> {
+        setAsideDamaged(file)
+        exits.restart(System.currentTimeMillis())
+      }
+      return DataStoreAccountCache(PreferenceDataStoreFactory.create(corruptionHandler = restart) { file }, exits, file)
+    }
+
+    /** I segni con cui riparte una copia rovinata, letti dal secondo file. */
+    private fun AccountExits.restart(now: Long): Preferences = mutablePreferencesOf().apply {
+      if (known) {
+        wiped?.let { this[Wiped] = it }
+        pending?.let { this[Pending] = it }
+      } else {
+        // La copia era di prima della R39.5, e di che cosa era finito non resta traccia. Conta la regola: non si cancella
+        // niente senza una richiesta nuova. Le uscite fino a adesso valgono come finite, una dopo si fa.
+        this[Wiped] = now.toString()
+      }
+    }
+  }
+}
+
+/**
+ * R39.5 · E-321 · I due segni dell'uscita da remoto, ricopiati in un file di preferenze minuscolo: servono solo il giorno in
+ * cui la copia locale si rovina ([DataStoreAccountCache]). Dentro ci sono due orari, niente di chi era entrato.
+ */
+internal class AccountExits(context: Context) {
+  private val prefs by lazy { context.getSharedPreferences("pampa_account_exits", Context.MODE_PRIVATE) }
+
+  /** Falso finché la copia locale non si è letta almeno una volta con questa versione. */
+  val known: Boolean get() = runCatching { prefs.getBoolean("known", false) }.getOrDefault(false)
+  val wiped: String? get() = runCatching { prefs.getString("wiped", null) }.getOrNull()
+  val pending: String? get() = runCatching { prefs.getString("pending", null) }.getOrNull()
+
+  fun remember(wiped: String?, pending: String?) {
+    if (known && this.wiped == wiped && this.pending == pending) return
+    // `commit`: cambia due volte in tutto per ogni uscita, e deve esserci anche se il processo muore subito dopo.
+    runCatching { prefs.edit().putBoolean("known", true).putString("wiped", wiped).putString("pending", pending).commit() }
   }
 }

@@ -91,7 +91,13 @@ scope.launch { store.setThemeMode(ThemeMode.DARK) }
 ```
 
 **Comportamento.**
-- **Un file solo, per processo.** `Context.fluidEngineStore` e' una proprieta' delegata di primo livello (`preferencesDataStore(name = "fluid_engine")`):
+- **Leggere non fa mai cadere chi raccoglie** (R39.5, E-321). `settings`, `sharedAppearance`, `ownSettings`, `localAppearance`,
+  `appearanceOrigin` e `EngineConfigCache.cached` non lanciano. Un **file rovinato** (uno spegnimento a metà scrittura) va accanto come
+  `fluid_engine.preferences_pb.rovinato-<ora>`, e si riparte dall'ultimo tema mostrato (`lastKnown()`) o da quello di serie: si perdono la
+  copia del manifest, che si riscarica, e la memoria della prima volta. Un **errore che passa** lascia l'ultimo valore, o al primo colpo
+  `lastKnown()`, e si riprova (da 250 ms a un minuto). Prima l'eccezione usciva dal `Flow` e l'app si chiudeva a ogni apertura: un `catch`
+  messo dall'app per questo si può togliere. Le scritture (`update`, `updateFromApp`…) lanciano ancora se il disco non le prende.
+- **Un file solo, per processo.** `Context.fluidEngineStore` e' una proprieta' di primo livello con una sola istanza per processo (`fluid_engine`):
   `EngineSettingsStore` e `EngineConfigCache` ne condividono la stessa istanza, quindi si possono costruire quanti oggetti si vuole.
 - **`update` e' una lettura-modifica-scrittura atomica** (`edit`): legge il valore corrente, applica `transform`, scrive **tutti e sei** i campi
   in una sola transazione. Due `update` concorrenti non si perdono i campi a vicenda.

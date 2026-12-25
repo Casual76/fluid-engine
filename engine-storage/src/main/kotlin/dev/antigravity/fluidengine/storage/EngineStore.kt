@@ -3,25 +3,32 @@ package dev.antigravity.fluidengine.storage
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
 import dev.antigravity.fluidengine.foundation.AccentMode
 import dev.antigravity.fluidengine.foundation.EngineAppearanceItem
 import dev.antigravity.fluidengine.foundation.EngineAppearanceOrigin
 import dev.antigravity.fluidengine.foundation.EngineHapticsStrength
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
+import dev.antigravity.fluidengine.foundation.setAsideDamaged
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -30,6 +37,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,8 +50,65 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Separate from the app's own store on purpose: the engine's file can be deleted, migrated or
  * reset by the engine without touching a single one of the app's preferences, which is what makes
  * an engine update a safe thing to ship.
+ *
+ * R39.5 · E-321 · **Un file rovinato** va accanto (`fluid_engine.preferences_pb.rovinato-<ora>`) e si riparte dall'ultimo
+ * tema buono ([EngineSettingsHint]), o da quello di serie: prima ogni app che leggeva il tema si chiudeva a ogni apertura.
+ * Con lui se ne vanno la copia del manifest, che si riscarica, e la memoria della prima volta.
  */
-internal val Context.fluidEngineStore: DataStore<Preferences> by preferencesDataStore(name = "fluid_engine")
+internal val Context.fluidEngineStore: DataStore<Preferences>
+  get() = engineStore ?: synchronized(EngineStoreLock) {
+    engineStore ?: openEngineStore(applicationContext ?: this).also { engineStore = it }
+  }
+
+/** Uno per processo, come vuole DataStore. */
+@Volatile private var engineStore: DataStore<Preferences>? = null
+
+private object EngineStoreLock
+
+private fun openEngineStore(context: Context): DataStore<Preferences> {
+  val file = context.preferencesDataStoreFile("fluid_engine")
+  val restart = ReplaceFileCorruptionHandler<Preferences> {
+    setAsideDamaged(file)
+    lastTheme(context)
+  }
+  return PreferenceDataStoreFactory.create(corruptionHandler = restart) { file }
+}
+
+/** L'ultimo tema mostrato, come se fosse scritto nel file dell'engine; vuoto se non ce n'è uno. */
+private fun lastTheme(context: Context): Preferences =
+  EngineSettingsHint.read(context)?.let { EngineSettingsStore.preferencesOf(it) } ?: emptyPreferences()
+
+/**
+ * R39.5 · E-321 · Le letture del file dell'engine per chi le raccoglie da una schermata: **un errore del disco non esce mai**.
+ * Se il file adesso non si legge si tiene l'ultimo valore; se non ce n'è ancora uno si parte da [fallback], subito, così il
+ * primo fotogramma non aspetta. Intanto si riprova, sempre più di rado, finché qualcuno raccoglie.
+ */
+private fun <T> Flow<T>.steady(fallback: () -> T): Flow<T> = flow {
+  var seen = false
+  var wait = FirstRetryMillis
+  emitAll(
+    this@steady
+      .onEach {
+        seen = true
+        wait = FirstRetryMillis
+      }
+      .retryWhen { cause, _ ->
+        if (cause !is IOException) return@retryWhen false
+        if (!seen) {
+          seen = true
+          emit(fallback())
+        }
+        delay(wait)
+        wait = (wait * 2).coerceAtMost(MaxRetryMillis)
+        true
+      },
+  )
+}
+
+private const val FirstRetryMillis = 250L
+private const val MaxRetryMillis = 60_000L
+
+private fun Context.steadyEngineData(): Flow<Preferences> = fluidEngineStore.data.steady { lastTheme(this) }
 
 /**
  * The appearance settings the design system reads.
@@ -68,6 +133,11 @@ internal val Context.fluidEngineStore: DataStore<Preferences> by preferencesData
  * alle impostazioni dell'app, e vince sullo Store; le voci non toccate seguono ancora lo Store; [followShared] torna a
  * seguirlo. Lo Store non si apre e non si scrive. [appearanceOrigin] dice alla sezione chi decide ogni voce. Senza
  * Store tutto resta come prima. Le regole sono quelle di [EngineLocalAppearance].
+ *
+ * **R39.5 · E-321 · Leggere non fa mai cadere chi raccoglie.** [settings], [ownSettings], [localAppearance],
+ * [sharedAppearance] e [appearanceOrigin] non lanciano, né col file dell'engine rovinato (va accanto, e si riparte
+ * dall'ultimo tema buono) né con un errore del disco di un istante (resta l'ultimo valore, e si riprova). Chi raccoglie non
+ * deve proteggersi. Le **scritture** ([update], [updateFromApp]…) invece dicono ancora se il disco non le ha prese.
  */
 class EngineSettingsStore(private val context: Context) {
 
@@ -83,16 +153,19 @@ class EngineSettingsStore(private val context: Context) {
   }
 
   /** Le impostazioni dell'app, senza l'aspetto comune: quelle che scrive [update]. */
-  val ownSettings: Flow<EngineSettings> = context.fluidEngineStore.data.map { it.toSettings() }
+  val ownSettings: Flow<EngineSettings> = context.steadyEngineData().map { it.toSettings() }
 
   /**
    * F8.78 · Le impostazioni dell'app con le sue eccezioni locali (le voci che ha cambiato da sé con lo Store), lette
    * insieme dallo stesso file.
    */
-  val localAppearance: Flow<EngineLocalAppearance> = context.fluidEngineStore.data.map { it.toLocalAppearance() }
+  val localAppearance: Flow<EngineLocalAppearance> = context.steadyEngineData().map { it.toLocalAppearance() }
 
-  /** F8.72 · Il flusso della sorgente, chiesto una volta sola per questo oggetto (vedi [sharedLayer]). */
-  private val sharedLayerOnce = lazy { sharedSource.value?.layer(context) }
+  /**
+   * F8.72 · Il flusso della sorgente, chiesto una volta sola per questo oggetto (vedi [sharedLayer]). R39.5 · E-321 · Anche
+   * lui non lancia verso chi raccoglie: se la sorgente non si legge vale «nessuna scelta comune», e si riprova.
+   */
+  private val sharedLayerOnce = lazy { sharedSource.value?.layer(context)?.steady { null } }
 
   /**
    * F8.72 · La sorgente: cercarla legge i `META-INF/services` dell'APK; la prima volta fuori dal filo di chi chiede.
@@ -236,23 +309,28 @@ class EngineSettingsStore(private val context: Context) {
   private fun Preferences.toLocalAppearance() =
     EngineLocalAppearance(own = toSettings(), local = EngineAppearanceItem.fromNames(this[Keys.LocalAppearance]))
 
-  /** Le impostazioni dell'app nel file dell'engine (senza toccare le eccezioni locali). */
-  private fun MutablePreferences.write(next: EngineSettings) {
-    val preferences = this
-    preferences[Keys.ThemeMode] = next.themeMode.name
-    preferences[Keys.AccentMode] = next.accentMode.name
-    preferences[Keys.CustomAccentName] = next.customAccentName
-    preferences[Keys.DynamicColorEnabled] = next.dynamicColorEnabled
-    preferences[Keys.AmoledEnabled] = next.amoledEnabled
-    preferences[Keys.HapticsEnabled] = next.hapticsEnabled
-    // F10.8: i campi nuovi si scrivono solo se diversi dal valore di serie, cosi' un file vecchio resta uguale.
-    next.glassPreference.let { if (it == null) preferences.remove(Keys.GlassPreference) else preferences[Keys.GlassPreference] = it }
-    if (next.textScale == 1f) preferences.remove(Keys.TextScale) else preferences[Keys.TextScale] = next.textScale
-    if (!next.highContrast) preferences.remove(Keys.HighContrast) else preferences[Keys.HighContrast] = true
-    if (!next.reducedMotion) preferences.remove(Keys.ReducedMotion) else preferences[Keys.ReducedMotion] = true
-    // F8.66: la forza dell'aptica si scrive solo se non e' quella di serie, e sempre nei suoi limiti.
-    EngineHapticsStrength.coerce(next.hapticsStrength).let {
-      if (it == EngineHapticsStrength.Default) preferences.remove(Keys.HapticsStrength) else preferences[Keys.HapticsStrength] = it
+  internal companion object {
+    /** R39.5 · E-321 · [settings] come stanno nel file dell'engine, per ripartire da lì quando il file si rovina. */
+    fun preferencesOf(settings: EngineSettings): Preferences = mutablePreferencesOf().apply { write(settings) }
+
+    /** Le impostazioni dell'app nel file dell'engine (senza toccare le eccezioni locali). */
+    private fun MutablePreferences.write(next: EngineSettings) {
+      val preferences = this
+      preferences[Keys.ThemeMode] = next.themeMode.name
+      preferences[Keys.AccentMode] = next.accentMode.name
+      preferences[Keys.CustomAccentName] = next.customAccentName
+      preferences[Keys.DynamicColorEnabled] = next.dynamicColorEnabled
+      preferences[Keys.AmoledEnabled] = next.amoledEnabled
+      preferences[Keys.HapticsEnabled] = next.hapticsEnabled
+      // F10.8: i campi nuovi si scrivono solo se diversi dal valore di serie, cosi' un file vecchio resta uguale.
+      next.glassPreference.let { if (it == null) preferences.remove(Keys.GlassPreference) else preferences[Keys.GlassPreference] = it }
+      if (next.textScale == 1f) preferences.remove(Keys.TextScale) else preferences[Keys.TextScale] = next.textScale
+      if (!next.highContrast) preferences.remove(Keys.HighContrast) else preferences[Keys.HighContrast] = true
+      if (!next.reducedMotion) preferences.remove(Keys.ReducedMotion) else preferences[Keys.ReducedMotion] = true
+      // F8.66: la forza dell'aptica si scrive solo se non e' quella di serie, e sempre nei suoi limiti.
+      EngineHapticsStrength.coerce(next.hapticsStrength).let {
+        if (it == EngineHapticsStrength.Default) preferences.remove(Keys.HapticsStrength) else preferences[Keys.HapticsStrength] = it
+      }
     }
   }
 
@@ -401,7 +479,8 @@ data class CachedManifest(
  */
 class EngineConfigCache(private val context: Context) {
 
-  val cached: Flow<CachedManifest?> = context.fluidEngineStore.data.map { preferences ->
+  /** R39.5 · E-321 · Un file che non si legge vale «nessuna copia»: non lancia verso chi raccoglie. */
+  val cached: Flow<CachedManifest?> = context.steadyEngineData().map { preferences ->
     val raw = preferences[Keys.ManifestJson] ?: return@map null
     CachedManifest(
       raw = raw,

@@ -153,6 +153,8 @@ codice di versione come chiave, in un bucket R2 privato del Worker; il cruscotto
 
 ## Trappole
 
+- **Un disco che rifiuta la coda non chiude l'app** (R39.5, E-321): i lavori in sottofondo della diagnostica, compreso quello che
+  parte da solo all'avvio, scrivono una riga nel registro di Android e si fermano lì. Il rapporto si perde.
 - I campi della credenziale seguono le stesse regole del ponte IA e della memoria. Il filtro
   riconosce nomi come `accessToken`, `private_key` e `sessionId`, anche con trattino, oltre a
   passphrase, intestazioni di autorizzazione e cookie. Il registro mantiene le etichette dei campi.

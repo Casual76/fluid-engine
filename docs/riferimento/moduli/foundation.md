@@ -715,6 +715,9 @@ val state = readOrAbsent(file)?.let(::read) ?: State()             // «nuovo» 
 - `eraseFile(file)` copre con zeri e cancella senza chiedere prima se il file c'è, e risponde vero se adesso di sicuro non c'è
   più. Non lancia: chi pulisce più file li prova tutti, poi dice quali sono rimasti.
 - Per la sola domanda «c'è?»: `!Files.notExists(path)`, che nel dubbio risponde sì.
+- `setAsideDamaged(file)` (E-321) mette accanto un file **rovinato**, come `<nome>.rovinato-<ora>`, tiene gli ultimi due e risponde
+  dove l'ha messo, o `null` se non ci è riuscito. Mai per un file che adesso non si legge: quello si rilegge dopo.
+  `damagedCopiesOf(file)` elenca quelli messi da parte: chi cancella i dati della persona toglie anche loro.
 
 ## Il registro di Android: niente dati, il codice sì: `FluidLogFailure` (R7-C2)
 

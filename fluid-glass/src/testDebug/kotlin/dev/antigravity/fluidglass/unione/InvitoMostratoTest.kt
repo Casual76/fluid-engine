@@ -22,8 +22,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * L'invito mostra un gesto che riesce. Si copia **il dito che si vede** (`InviteGesture.shown`), non la strada calcolata: il 25/12 le prove misuravano quella,
- * piu' lunga di un terzo, e l'invito del passo 4 copiato alla lettera sul telefono non staccava la goccia.
+ * L'invito mostra un gesto che riesce. Si copia **il dito che si vede** (`InviteGesture.shown`), non la strada calcolata: il 25/12 le prove misuravano
+ * quella, piu' lunga, e l'invito del passo 4 copiato per tre quarti sul telefono non staccava la goccia.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

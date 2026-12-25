@@ -41,6 +41,7 @@ data class Front(val center: Offset, val progress: Float)
 interface World {
   suspend fun prepare(step: Step, size: IntSize)
   fun DrawScope.draw(from: Step, to: Step, front: Front?, input: WorldInput)
+  fun report(): String? = null
 }
 
 // --- Misure in pixel della finestra, gia' scorse: chi scorre sposta i vetri, la sabbia si sposta da se'.

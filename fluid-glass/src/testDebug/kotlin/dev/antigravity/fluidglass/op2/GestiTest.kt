@@ -48,7 +48,7 @@ class GestiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private val p by lazy { Prova(compose) }
 
-  @Before fun start() { FluidGlassDiagnostics.resetForTesting(); FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true) }
+  @Before fun start() = acceptPairs()
   @After fun stop() = FluidGlassDiagnostics.resetForTesting()
 
   private fun near(what: String, a: Offset, b: Offset, by: Float) = assertTrue("$what: $a invece di $b", (a - b).getDistance() <= by)

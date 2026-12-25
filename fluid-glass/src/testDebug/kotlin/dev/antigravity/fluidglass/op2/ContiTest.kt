@@ -44,7 +44,7 @@ class ContiTest {
   private val windows = listOf(phone, tablet, upright, Stage(IntSize(1080, 1170), Density(3f)), Stage(IntSize(1080, 2340), Density(3f, 2f)))
 
   /** Un raggio per coppia l'engine lo usa solo se il compilatore ha accettato il suo programma. */
-  @Before fun start() { FluidGlassDiagnostics.resetForTesting(); FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true) }
+  @Before fun start() = acceptPairs()
   @After fun stop() = FluidGlassDiagnostics.resetForTesting()
 
   private fun engine(pieces: List<FluidForm.Slab>, blend: Float) = Campo().also { c -> PhysicsRenderPlan().also { buildRestPlan(it, FluidForm.Group(pieces, blend, restFused = true)); physicsFieldPlan(it, 1f, c.plan) } }

@@ -33,8 +33,10 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
 import dev.antigravity.fluidengine.ui.fluidphysics.physicsFieldPlan
+import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldGeometry
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
+import dev.antigravity.fluidengine.ui.glass.field.GlassShaderSources
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEngine
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.FluidHaptics
@@ -155,8 +157,18 @@ internal class Prova(private val compose: AndroidComposeTestRule<ActivityScenari
 }
 
 /**
+ * L'engine come sul dispositivo, per quello che si misura: risulta accettato solo il programma a coppie, quindi la sua sagoma ha un raggio per coppia come
+ * [dev.antigravity.fluidglass.guide.Bridges]. Gli altri risultano rifiutati, e quello che si disegna resta il vetro di prima: accettandoli tutti, alla
+ * prima fotografia lo Skia del PC cadrebbe sui programmi a otto lastre. Da togliere con `FluidGlassDiagnostics.resetForTesting()`.
+ */
+internal fun acceptPairs() {
+  FluidGlassDiagnostics.resetForTesting()
+  FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true, refusing = GlassShaderSources.all.map { it.name }.toSet() - GlassShaderSources.BodyPairs8.name)
+}
+
+/**
  * La sagoma del vetro dell'engine, punto per punto: sul PC si disegnano solo i primi due pezzi, coi numeri si vedono tutti. La legge e' la sua, non una
- * copia: con un raggio per coppia vale solo se il compilatore accetta il suo programma, quindi queste prove accettano i verdetti degli shader.
+ * copia: con un raggio per coppia vale solo se il compilatore accetta il suo programma ([acceptPairs]).
  */
 internal class Campo(val plan: GlassFieldPlan = GlassFieldPlan()) {
   fun at(x: Float, y: Float): Float = GlassFieldGeometry.distance(plan, x, y)

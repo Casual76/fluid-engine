@@ -60,7 +60,10 @@ store.signIn("acc-A")
 ```
 
 - **stato**: `signIn(account, nome)`, `signOut()` (le copie restano), `remoteExit()` (`remoteExitAt` e l'avviso `wiped`:
-  il cliente chiama i lavori di `onWiped`), `installed` falso per lo Store tolto;
+  il cliente chiama i lavori di `onWiped`), `installed` falso per lo Store tolto; `accountOpen` (R39.4) è quello che lo
+  Store dice dell'account a chi non è entrato: `false` chiuso, `true` aperto, `null` (di serie) niente, come la 1.9.1. Dopo
+  un cambio `notify(AccountProtocol.What.STATE)`. Le risposte sono quelle di `esempi/state.json`
+  (`ChatExamples.text("state.json")`): `chiuso`, `aperto`, `storeDiPrima`, `dentro`;
 - **token**: per il pubblico `sync` con gli ambiti di `allowed` (di serie `sync.data` e `sync.backup`), che scadono dopo
   `expiresInSeconds` sull'orologio `elapsed`. **Come lo Store vero li tiene in cache** e ridà lo stesso finche' manca piu'
   di un minuto alla scadenza; ne conia uno nuovo solo se la richiesta porta l'impronta del token in cache

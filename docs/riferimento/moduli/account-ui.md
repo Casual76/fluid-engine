@@ -22,6 +22,7 @@ Catalogo completo delle firme: [`../api/account-ui.md`](../api/account-ui.md).
 | la riga come voce del menu dell'avatar, gia' collegata (F8.71) | `val account = rememberPampaAccountMenuAction()` e `FluidMenuActions { listOf(account(), …) }` |
 | la voce del menu con uno stato mio | `pampaAccountMenuAction(state, onAction = { … })` |
 | fare quello che chiede un tocco (lo Store, o la pagina per scaricarlo) | `openPampaAccountAction(context, action)` |
+| nascondere titolo, riquadro o tasto quando l'account è chiuso (R39.4) | `if (showAccount) { … }` con `PampaAccount.accountVisible(context)`, sotto |
 | l'avatar dell'account altrove | `PampaAccountAvatar(state)` (neutro se nessuno è entrato, F8.79) |
 | sapere se l'avatar è neutro, senza Compose | `pampaAccountRowModel(state).neutralAvatar` |
 | le parole in un'altra lingua | `PampaAccountLabels(…)` |
@@ -41,6 +42,21 @@ Catalogo completo delle firme: [`../api/account-ui.md`](../api/account-ui.md).
 | `StoreTooOld` | Account Pampa | Aggiorna Pampa Store per usare l'account | lo Store |
 | `SignedOut` | Account Pampa | Accedi con Pampa Store | lo Store sulla pagina d'accesso |
 | `SignedIn` | il nome | Account Pampa (o «Entrato col codice di recupero») | lo Store sulla pagina dell'account |
+
+**Con l'account chiuso** (R39.4: lo Store dice `accountOpen: false` e nessuno è entrato) non c'è nessun invito a entrare:
+
+| pezzo | da chiuso |
+|---|---|
+| `PampaAccountRow()` e `PampaAccountRow(state, …)` | non ci sono, e tornano da sole quando lo Store riapre |
+| `rememberPampaAccountMenuAction(…)` | la voce neutra «Pampa Store», che apre lo Store com'è e non passa da `onAction` |
+| `PampaAccountAvatar(state)` | la sagoma neutra di sempre, senza parole e senza tocco |
+| i componenti delle persone | invariati: senza account sono già vuoti |
+
+La voce di menu non può sparire da sé, perché un menu aspetta una voce (`listOf(account(), …)`). Titolo, riquadro e tasto sono
+dell'app: li toglie con `PampaAccount.accountVisible`, con gli esempi in [account](account.md), «L'account chiuso o aperto». Le
+funzioni pure (`pampaAccountRowModel`, `pampaAccountMenuAction`) non lo guardano. Vale lo stesso, per chi è fuori, finché lo
+Store non ha risposto in questo processo. Con uno `state` passato dall'app vale quello che sa il cliente del processo; se nessuno l'ha ancora creato (un'anteprima, una prova) la riga resta com'è. Chi è dentro
+vede tutto come prima. Prove: `R394AccountClosedUiTest`, con le catture in `build/reports/r394-account/`.
 
 La riga e' una `FluidListRow` dell'engine con un `FluidAvatar` davanti: le iniziali del nome su un colore che viene
 dall'id dell'account, quindi uguale in ogni app; senza account, il glifo di una persona. La riga collegata legge

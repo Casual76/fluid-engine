@@ -34,6 +34,14 @@ android {
   kotlinOptions {
     jvmTarget = engine.jvmTarget
   }
+
+  testOptions {
+    unitTests {
+      all { it.maxHeapSize = '2g' }
+      // R39.4 · La riga e il menu con lo Store finto dietro il provider vero, in Robolectric.
+      includeAndroidResources = true
+    }
+  }
 }
 
 dependencies {
@@ -41,4 +49,10 @@ dependencies {
   api project(':engine-account')
 
   testImplementation "junit:junit:${engine.junit}"
+  testImplementation "org.robolectric:robolectric:${engine.robolectric}"
+  testImplementation "androidx.test:core:1.7.0"
+  testImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  testImplementation 'androidx.compose.ui:ui-test-junit4'
+  testImplementation 'androidx.compose.ui:ui-test-manifest'
+  testImplementation project(':engine-account-testing')
 }

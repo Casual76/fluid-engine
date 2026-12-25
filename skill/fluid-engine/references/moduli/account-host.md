@@ -35,6 +35,7 @@ Catalogo completo delle firme: [`../api/account-host.md`](../api/account-host.md
 | la classe di ogni chiave (Q7) | `KeyClassPolicy.CHOICE` |
 | il backup dello Store | `StoreBackupJob`, `BackupScheduler.schedule(context)`, l'`Application` che implementa `AccountHostOwner` |
 | il tema comune (Store → Aspetto) | `AppearanceStore.setGlobal(mapOf("appearance.mode" to "dark", …))`; fra i dispositivi `AppearanceSync.sync()` |
+| dire alle app che l'Account Pampa è chiuso o aperto (R39.4) | `AccountProtocolHandler(…, accountOpen = { … })` e l'avviso `state` quando cambia, sotto |
 | avvisare le app di un cambio | `AccountChangedBroadcaster(context).send(listOf("appearance"))` (dal callback dei depositi) |
 | avvisare **una** app che il relay ha scritto nei suoi `sync.data` (R36, FW-11, dal campanello FCM) | `AccountChangedBroadcaster(context).notifySyncData(pacchetto)`; in generale `sendTo(pacchetto, what)`. F10.9 · E-148: nell'engine non ha chiamanti, lo chiama lo Store dal campanello ([account-sync](account-sync.md), punto aperto) |
 | far partire la sincronizzazione di un'app senza consenso (F10.9, Q-36) | cifratura partita e `CustodyService.refreshWorkKeys()` anche quando si installa un'app della tabella ([account-sync](account-sync.md), «Q-36») |
@@ -67,6 +68,37 @@ e' cambiato manca (come da uno Store di prima), e un no non lo porta mai. Lo Sto
 Da F10.14 nella tabella c'e' anche **Pampa Archive** (`AppPolicy.ARCHIVE`, `dev.pampa.archive`): pubblico `sync` con
 `sync.data` (preferiti, etichette, elenco dei server) e `sync.backup`, niente luoghi ne' persone; e' la stessa riga di
 `apps.json` del server dalla F10.14. La parte di Aria dell'archivio e' un'altra tabella (`AiAssistPolicy`, F10.13).
+
+**R39.4 · L'account chiuso o aperto.** `AccountProtocolHandler` prende in coda `accountOpen: () -> Boolean? = { null }`, letto a
+ogni risposta. Il valore va nel campo `accountOpen` di `state`, **solo quando nessuno è entrato**: chi è dentro riceve la
+risposta di prima, intera. `null` (di serie) non scrive il campo.
+
+```kotlin
+AccountProtocolHandler(…, accountOpen = { catalog.engine.flags["accountOpen"] == true })
+```
+
+```json
+{
+  "signedIn": false,
+  "accountOpen": false,
+  "protocol": 1,
+  "capabilities": ["state", "token", "google", "appearance", "appKey", "places", "backup", "open"]
+}
+```
+
+- **Due regole diverse per «manca».** Nel catalogo dello Store un valore che manca vuol dire **chiuso**; nella risposta alle
+  app un campo che manca vuol dire **come prima**, cioè aperto. Quindi lo Store lo scrive sempre, `true` o `false`, e non
+  restituisce mai `null` quando il catalogo non lo dice.
+- Dev'essere un booleano JSON: `"false"` tra virgolette, `0` o `null` valgono come se mancasse.
+- **Quando il valore cambia** lo Store manda `AccountChangedBroadcaster(context).send(listOf(AccountProtocol.What.STATE))`: le
+  app aperte rileggono subito, le altre al prossimo avvio.
+- Se lo Store parte prima di aver letto il catalogo usa l'ultimo valore salvato, o chiuso.
+- **Non è una difesa**: dice alle app che cosa mostrare. Il cancello vero è l'ingresso dello Store e il server.
+
+Un'app con l'engine di prima ignora il campo e mostra la riga di sempre. Una con la R39.4 non si fida della sua copia
+locale: finché `state` non risponde, o risponde `unavailable`, chi è fuori non vede l'invito. Gli esempi condivisi sono in `esempi/state.json` di
+[account-testing](account-testing.md). Il costruttore della R39.3 resta per i binari già compilati; **da Java**, dove i valori di serie non ci sono,
+`new AccountProtocolHandler(…)` vuole l'undicesimo argomento (`() -> null` per non dirlo).
 
 **F10.9 · Il relay e' comune.** `AccountSyncRelay` (i luoghi) tiene le sue firme e passa dal relay di
 [account-sync](account-sync.md) (`PampaSyncRelay`, col cliente dello Store adattato da `asPampaServer`): lo stesso che le

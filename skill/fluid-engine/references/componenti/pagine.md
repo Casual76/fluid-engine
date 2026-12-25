@@ -330,9 +330,16 @@ FluidPageHost(stack = stack, onBack = { stack = stack.dropLast(1) }) { key ->
   cima nuova e vecchia non piu' presente = «Replace», trattata come push; le due cime **pari** secondo `peer` = passo fra schede. **I pari vincono su tutto**: `[home] → [home, cerca]` e' strutturalmente un push ma e' un passo laterale.
 - **Due strati.** La pagina sotto resta composta ma non disegnata mentre e' coperta, esce dall'albero semantico (`clearAndSetSemantics`, quindi TalkBack non la legge) e ha il ciclo di vita fermo a `CREATED`
   (con `FluidNavHost` lo fa il `NavController`; con `FluidPageHost` un proprietario del ciclo di vita con tetto). Resta composta perche' torna subito sotto il dito.
+- **Il fuoco è della pagina che si usa** (M-215, Pampa Mail). Una pagina che un'altra copre (push, sostituzione, passo fra schede) perde il fuoco, e la tastiera scende con la transizione. Finché è coperta niente lì dentro lo prende, né col Tab né con una
+  `requestFocus` in ritardo: le lettere non arrivano a un campo nascosto. Se la pagina nuova lo chiede appena composta (`LaunchedEffect(Unit) { campo.requestFocus() }`) la tastiera resta su, senza scendere e risalire.
+  **Al ritorno il fuoco non torna da solo**: chi rivuole la tastiera la chiede. Testo e cursore restano; una selezione si chiude sul suo ultimo carattere, come in ogni campo Compose che perde il fuoco. Un gesto indietro annullato, un menu, un foglio
+  o un avviso non tolgono niente, e due host affiancati tengono ognuno il suo. Vale per `FluidNavHost` e per le schede nascoste di `FluidTabPages`. Una pagina composta in anticipo (`precomposePage`) non prende il fuoco: lo chieda quando è davanti.
+  Un `FluidTokenField` a metà resta a metà quando la pagina si copre, esce o si smonta: conferma quello che c'è scritto solo se è la persona ad andare su un altro campo.
 - **`onBack`** si chiama quando un gesto e' confermato (o col back di sistema senza gesto: 3 tasti, Android 13 e prima, tastiera) *prima* che la pagina finisca di uscire: l'app accorcia la pila e la molla continua. Se l'app **non** la accorcia
   (un «salvare le modifiche?») la pagina, dopo due fotogrammi, torna dov'era con la molla del ritorno.
   **Non viene chiamato se una pagina ha un `BackHandler` attivo**: il back confermato passa dal dispatcher, risponde il gestore abilitato registrato per ultimo (dettagli in `pagine-back-e-barra.md`).
+  **Un gesto vale per le due pagine che si vedono**: se prima della conferma quella sotto sparisce o diventa un'altra (`[A, B]` che diventa `[B]` col dito giù) il gesto si annulla, la cima torna a posto e `onBack` non parte. Se cambia
+  solo ciò che sta più in basso, o una voce torna con la stessa chiave, continua. L'host conosce la pila nuova quando si ricompone: un'app che la cambia da sola controlli in `onBack` che sotto la cima ci sia una pagina.
 - **Input bloccato.** Durante una conferma (o un pop) la pagina che esce non prende tocchi; durante un push o un passo fra schede non li prende la pagina coperta (`pageInputGate`).
 - **Chi e' davanti.** `LocalFluidRouteFront` per ogni pagina passa di mano a meta' uscita (`FluidPageMotion.FrontHandoff` = 0,5), in AND con il davanti di chi contiene l'host: serve al vetro e alla chrome per rifrangere la pagina giusta.
   Mentre due pagine si muovono l'host «timbra» (`markMoving`) e il vetro scende alla qualita' di uno scorrimento veloce per quei fotogrammi (due pagine esistono insieme: due fondali, due serie di pannelli).
@@ -756,6 +763,7 @@ FluidTabPages(selected = route) { key ->
   fa da parte finché un host davanti ha una pagina da togliere, **sotto** di lei: un host che la contiene (un `FluidNavHost`
   di radice con la pagina delle schede in cima) non conta (revisione della R37). Dettagli in
   [pagine-back-e-barra.md](pagine-back-e-barra.md), «Il back passa dal dispatcher».
+- **Una scheda nascosta non tiene la tastiera** (M-215, Pampa Mail): cambiando scheda perde il fuoco, finché è nascosta non lo prende e tornando non lo riprende da sola. La regola è quella delle pagine coperte ([`FluidPageHost`](#fluidpagehost-e-fluidpagescope)).
 - **Una scheda nascosta non è una pagina preparata** (R37.1 · E-134, Pampa Archive). Per la barra, la tastiera, il
   fondale, la selezione e gli avvisi resta «in preparazione» come prima; il visore però la distingue dalla pagina che un
   host compone in anticipo (`precomposePage`): tiene composto lo strumento aperto (l'editor dell'app non si stacca) e non

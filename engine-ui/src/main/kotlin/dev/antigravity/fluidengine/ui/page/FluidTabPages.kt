@@ -356,6 +356,8 @@ private fun <K : Any> TabPageSlot(
   val shownNow = remember { mutableStateOf(shown) }
   shownNow.value = shown
   val front = remember(parentFront) { derivedStateOf { shownNow.value && parentFront.value } }
+  // M-215: una scheda nascosta non tiene il fuoco e non lo prende.
+  val pageFocus = rememberPageFocus(covered = !shown) { shownNow.value }
   Box(
     Modifier
       .fillMaxSize()
@@ -412,6 +414,7 @@ private fun <K : Any> TabPageSlot(
           Modifier
         },
       )
+      .then(pageFocus.modifier)
       .then(if (shown) Modifier else Modifier.clearAndSetSemantics { }),
   ) {
     CompositionLocalProvider(
@@ -426,6 +429,7 @@ private fun <K : Any> TabPageSlot(
       LocalFluidRouteFront provides front,
       LocalFluidPageBar provides (pageBar ?: LocalFluidPageBar.current),
       LocalFluidTabPage provides true,
+      LocalPageFocus provides pageFocus,
     ) {
       CappedLifecycle(capped = hidden || handingOver) {
         val registry = LocalSaveableStateRegistry.current

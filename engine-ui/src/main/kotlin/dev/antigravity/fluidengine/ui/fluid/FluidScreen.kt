@@ -4303,6 +4303,11 @@ internal fun FluidTopBarTitle(
   // la Posta stretta) non eredita un «illeggibile» che non la riguarda.
   val ellipsisPx = if (selector != null) rememberFluidTitleEllipsisWidth(compactStyle) else 0f
   val readable = remember { mutableStateOf(true) }
+  // R39.4 · E-155, seguito: uno stato derivato solo di questo livello. Compose osserva le letture di tutti i livelli della finestra con
+  // una mappa comune, che per ogni stato derivato ricorda un solo ultimo valore. Se un altro livello rilegge il progresso prima del
+  // confronto, per questo il valore risulta già visto e il blocco non si riesegue: il titolo agganciato restava trasparente anche a
+  // pagina ferma. L'ordine delle letture nella pagina è ricostruito, non tracciato.
+  val layerProgress = remember(collapseProgress) { derivedStateOf { collapseProgress.value } }
   val hidden = selector != null && !readable.value
   Box(
     modifier = Modifier
@@ -4344,7 +4349,7 @@ internal fun FluidTopBarTitle(
           alpha = 0f
           return@graphicsLayer
         }
-        val progress = collapseProgress.value.coerceIn(0f, 1f)
+        val progress = layerProgress.value.coerceIn(0f, 1f)
         val morphing = morphState != null && shouldMorphTitle(
           fontScale = fontScale,
           expandedLineCount = morphState.expandedLineCount,

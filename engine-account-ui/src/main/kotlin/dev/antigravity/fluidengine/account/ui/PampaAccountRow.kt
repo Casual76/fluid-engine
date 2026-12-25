@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Dp
 import dev.antigravity.fluidengine.account.AccountSections
 import dev.antigravity.fluidengine.account.AccountState
 import dev.antigravity.fluidengine.account.PampaAccount
+import dev.antigravity.fluidengine.account.PampaAccountInternalApi
 import dev.antigravity.fluidengine.account.PampaStoreLinks
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguageWords
@@ -136,7 +137,9 @@ val PampaAccountRowModel.neutralAvatar: Boolean get() = action != PampaAccountAc
  * L'avatar dell'account: le iniziali del nome su un colore che viene dall'id dell'account (lo stesso in ogni app), o,
  * quando nessuno è entrato, il glifo di una persona **neutro** ([neutralAvatar], F8.79, M-95): un tondo appena velato
  * nell'inchiostro del testo secondario (`onSurfaceVariant`) col glifo nello stesso inchiostro, senza il colore
- * d'identità. È [FluidAvatar] dell'engine: nessuna crittografia, nessuna chiave (progetto, T10).
+ * d'identità. È [FluidAvatar] dell'engine: nessuna crittografia, nessuna chiave (progetto, T10). Con l'account chiuso
+ * (R39.4) resta com'è, una sagoma senza parole e senza tocco: un tasto che serve solo ad aprire il menu dell'account lo
+ * toglie l'app, con [PampaAccount.accountVisible].
  */
 @Composable
 fun PampaAccountAvatar(state: AccountState, modifier: Modifier = Modifier, size: Dp = FluidAvatarDefaults.Size) {
@@ -184,6 +187,10 @@ private const val NeutralAvatarGlyph = 0.58f
  * - `SignedIn`: «Alessio · Account Pampa», con l'avatar.
  *
  * È una riga di gruppo dell'engine ([FluidListRow]): sta dentro un `FluidListGroup` come le altre.
+ *
+ * **Account chiuso** (R39.4): se Pampa Store ha detto che l'Account Pampa è chiuso e nessuno è entrato la riga **non
+ * c'è**, e torna da sola quando lo Store riapre. Il titolo e il gruppo intorno sono dell'app: li toglie con
+ * [PampaAccount.accountVisible].
  */
 @Composable
 fun PampaAccountRow(
@@ -192,6 +199,7 @@ fun PampaAccountRow(
   modifier: Modifier = Modifier,
   labels: PampaAccountLabels = PampaAccountLabels.of(fluidLanguage()),
 ) {
+  if (pampaAccountHidden(state)) return
   val model = pampaAccountRowModel(state, labels)
   FluidListRow(
     title = model.title,
@@ -204,10 +212,22 @@ fun PampaAccountRow(
 }
 
 /**
+ * R39.4 · Con uno [state] passato dall'app: vero se nessuno è entrato e l'account è chiuso, o lo Store non ha ancora
+ * risposto. Lo dice il cliente di questo processo, che parla con lo stesso Store; qui non si crea, così un'anteprima resta
+ * com'è.
+ */
+@OptIn(PampaAccountInternalApi::class)
+@Composable
+internal fun pampaAccountHidden(state: AccountState): Boolean {
+  val hidden by PampaAccount.accountHidden.collectAsState()
+  return hidden && state !is AccountState.SignedIn
+}
+
+/**
  * La riga già collegata a [PampaAccount]: legge lo stato, lo rilegge quando la riga compare, e al tocco apre lo Store
  * sulla pagina giusta ([openPampaAccountAction]). Senza Store, di serie, apre la pagina da cui si scarica
  * ([PampaStoreLinks.DOWNLOAD_PAGE], F8.71, M-83); un'app che vuole fare altro passa [onDownloadStore], che vale anche
- * quando lo Store c'è ma niente sa aprirlo.
+ * quando lo Store c'è ma niente sa aprirlo. Segue [PampaAccount.accountVisible] (R39.4): con l'account chiuso non c'è.
  */
 @Composable
 fun PampaAccountRow(
@@ -217,7 +237,9 @@ fun PampaAccountRow(
 ) {
   val context = LocalContext.current
   val state by PampaAccount.state(context).collectAsState()
+  val visible by PampaAccount.accountVisible(context).collectAsState()
   LaunchedEffect(Unit) { PampaAccount.refresh(context) }
+  if (!visible) return
   PampaAccountRow(state, modifier = modifier, labels = labels, onAction = { action ->
     val opened = openPampaAccountAction(context, action, downloadPage = if (onDownloadStore == null) PampaStoreLinks.DOWNLOAD_PAGE else null)
     if (!opened) onDownloadStore?.invoke()

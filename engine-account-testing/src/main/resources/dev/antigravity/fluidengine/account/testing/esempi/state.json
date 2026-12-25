@@ -1,0 +1,34 @@
+{
+  "method": "state",
+  "request": {},
+  "replies": {
+    "chiuso": {
+      "signedIn": false,
+      "accountOpen": false,
+      "protocol": 1,
+      "capabilities": ["state", "token", "google", "appearance", "appKey", "places", "backup", "open"]
+    },
+    "aperto": {
+      "signedIn": false,
+      "accountOpen": true,
+      "protocol": 1,
+      "capabilities": ["state", "token", "google", "appearance", "appKey", "places", "backup", "open"]
+    },
+    "storeDiPrima": {
+      "signedIn": false,
+      "protocol": 1,
+      "capabilities": ["state", "token", "google", "appearance", "appKey", "places", "backup", "open"]
+    },
+    "dentro": {
+      "signedIn": true,
+      "accountId": "acc_1",
+      "displayName": "Ada Lovelace",
+      "initials": "AL",
+      "sessionKind": "normal",
+      "recovery": false,
+      "appConnected": true,
+      "protocol": 1,
+      "capabilities": ["state", "token", "google", "appearance", "appKey", "places", "backup", "open"]
+    }
+  }
+}

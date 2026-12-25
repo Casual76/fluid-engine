@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.account.ui
 
+import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,13 +10,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import dev.antigravity.fluidengine.account.AccountSections
 import dev.antigravity.fluidengine.account.AccountState
 import dev.antigravity.fluidengine.account.PampaAccount
+import dev.antigravity.fluidengine.account.PampaStoreLinks
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import kotlinx.coroutines.flow.StateFlow
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidContextLeading
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.icons.Apps
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Person
 
@@ -31,7 +35,8 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Person
  *   ([FluidContextLeading.Avatar], M-81): le iniziali sul colore che viene dall'id, lo stesso in ogni app Pampa.
  *
  * Al tocco chiama [onAction] con l'azione dello stato ([PampaAccountAction]); [openPampaAccountAction] la fa come la
- * riga. Una funzione pura: per la voce già collegata a [PampaAccount] c'è [rememberPampaAccountMenuAction].
+ * riga. Una funzione pura: per la voce già collegata a [PampaAccount] c'è [rememberPampaAccountMenuAction], che sa anche
+ * dell'account chiuso (R39.4); chi usa questa guarda da sé [PampaAccount.accountVisible].
  *
  * @param startsSection la voce apre una sezione (la banda sopra): di solito no, perché sta in cima al menu e la
  *   sezione la apre la voce che la segue.
@@ -50,6 +55,29 @@ fun pampaAccountMenuAction(
     leading = pampaAccountMenuLeading(state, model),
     onClick = { onAction(model.action) },
   )
+}
+
+/**
+ * R39.4 · La voce quando l'account è chiuso e nessuno è entrato. Un menu vuole una voce (le app scrivono
+ * `listOf(account(), …)`), quindi al posto dell'invito c'è «Pampa Store», senza una parola su account o accessi: apre lo
+ * Store com'è. «Pampa Store» è un nome, uguale in ogni lingua.
+ */
+internal fun pampaStoreMenuAction(startsSection: Boolean, onOpen: () -> Unit): FluidContextAction = FluidContextAction(
+  label = PAMPA_STORE_NAME,
+  startsSection = startsSection,
+  leading = FluidContextLeading.Icon(FluidIcons.Apps),
+  onClick = onOpen,
+)
+
+private const val PAMPA_STORE_NAME = "Pampa Store"
+
+/**
+ * R39.4 · Apre lo Store sulla sua pagina principale, mai su quella d'accesso. [storeIntent] serve solo a sapere qual è il
+ * pacchetto dello Store. `false` se non c'è: il tocco non fa niente.
+ */
+internal fun openPampaStoreHome(context: Context, storeIntent: (String) -> Intent?): Boolean {
+  val section = storeIntent(AccountSections.ACCOUNT) ?: return false
+  return PampaStoreLinks.open(context, PampaStoreLinks.intents(context, section, downloadPage = null).filter { it !== section })
 }
 
 /** Il segno della voce: l'avatar dell'account quando si è entrati, il glifo di una persona negli altri stati. */
@@ -82,6 +110,11 @@ internal fun pampaAccountMenuLeading(state: AccountState, model: PampaAccountRow
  * (un `PampaAccountClient` col trasporto finto), passa i suoi: `state = client.state`, `storeIntent = client::storeIntent`.
  * Con uno [state] dato la voce non rilegge [PampaAccount] quando compare: rileggere è compito di chi possiede lo stato.
  *
+ * **Account chiuso** (R39.4): se Pampa Store ha detto che l'Account Pampa è chiuso e nessuno è entrato
+ * ([PampaAccount.accountVisible]), al posto di «Accedi con Pampa Store» c'è la voce neutra «Pampa Store», che apre lo Store
+ * com'è senza passare da [onAction] (non è nessuna delle sue azioni). Quando lo Store riapre la voce torna quella di
+ * sempre, anche col menu aperto.
+ *
  * @param state lo stato da mostrare; `null` (di serie) è `PampaAccount.state(context)`, riletto quando la voce compare.
  * @param storeIntent l'intent dello Store per una pagina, per il tocco di serie; `null` (di serie) è
  *   `PampaAccount.storeIntent(context, pagina)`. Con [onAction] non serve.
@@ -97,11 +130,14 @@ fun rememberPampaAccountMenuAction(
   val context = LocalContext.current
   val source = state ?: PampaAccount.state(context)
   val current by source.collectAsState()
+  val hidden = if (state == null) !PampaAccount.accountVisible(context).collectAsState().value else pampaAccountHidden(current)
   // Solo lo stato dell'engine si rilegge da qui: uno stato dato lo tiene aggiornato chi lo possiede.
   if (state == null) LaunchedEffect(Unit) { PampaAccount.refresh(context) }
   val open = rememberUpdatedState(onAction)
   val intents = rememberUpdatedState(storeIntent)
-  val entry = pampaAccountMenuAction(
+  val entry = if (hidden) pampaStoreMenuAction(startsSection) {
+    openPampaStoreHome(context, intents.value ?: { PampaAccount.storeIntent(context, it) })
+  } else pampaAccountMenuAction(
     state = current,
     onAction = { action ->
       val custom = open.value

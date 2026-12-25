@@ -1,6 +1,6 @@
 # Catalogo API (generato)
 
-Generato da `scripts/gen_api_catalog.py` sull'engine **4.0.0-dev**. **Non si modifica a mano**: si rigenera a ogni release. Una riga per dichiarazione pubblica, con la firma com'e' nel codice (i valori predefiniti piu' lunghi sono accorciati con «…») e la prima frase del KDoc. Il perche' e le trappole stanno nelle schede in `../componenti/` e `../moduli/`.
+Generato da `scripts/gen_api_catalog.py` sull'engine **4.0.0**. **Non si modifica a mano**: si rigenera a ogni release. Una riga per dichiarazione pubblica, con la firma com'e' nel codice (i valori predefiniti piu' lunghi sono accorciati con «…») e la prima frase del KDoc. Il perche' e le trappole stanno nelle schede in `../componenti/` e `../moduli/`.
 
 Per cercare: `grep -rn "NomeComponente" references/api/`.
 
@@ -49,7 +49,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-editor](editor.md) | 15 | 213 |
 | [engine-editor-select](editor-select.md) | 3 | 12 |
 | [engine-notify](notify.md) | 9 | 69 |
-| [engine-account](account.md) | 37 | 1198 |
+| [engine-account](account.md) | 37 | 1203 |
 | [engine-account-host](account-host.md) | 25 | 319 |
 | [engine-account-ui](account-ui.md) | 3 | 27 |
 | [engine-account-sync](account-sync.md) | 4 | 81 |

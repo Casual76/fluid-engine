@@ -256,10 +256,14 @@ class FluidPageHostState internal constructor() {
   /** R37 · E-108 · Chi vuole sapere se l'host, davanti, ha una pagina da togliere: la chrome della finestra. */
   internal var backHolder: ((Boolean) -> Unit)? = null
 
-  /** R37 · E-108 · Il gestore del back è acceso solo davanti e con una pagina da togliere; lo sa anche la chrome. */
+  /**
+   * R37 · E-108 · Il gestore del back è acceso solo davanti e con una pagina da togliere; lo sa anche la chrome. Un gesto
+   * di sistema già cominciato lo tiene acceso fino alla sua fine: spento a metà, senza altri gestori il sistema chiuderebbe
+   * l'app al posto della pagina.
+   */
   internal fun refreshBackEnabled() {
     val handler = backHandler
-    val enabled = routeFront && stackSize > 1
+    val enabled = routeFront && (stackSize > 1 || (handler as? FluidPageBackHandler)?.inHand == true)
     handler?.isBackEnabled = enabled
     backHolder?.invoke(enabled && handler != null)
   }
@@ -288,6 +292,10 @@ class FluidPageHostState internal constructor() {
 
   /** Cambia a ogni presa del dito: un riconoscitore che tiene un gettone vecchio ha perso la pagina. */
   private var dragToken = 0
+
+  /** Quante pagine nuove sono arrivate in cima. Un indietro cominciato prima di una di loro non la toglie. */
+  internal var arrivals = 0
+    private set
   private var processed by mutableStateOf<List<Any>>(emptyList())
   private var job: Job? = null
   private var touchClock: Job? = null
@@ -335,7 +343,7 @@ class FluidPageHostState internal constructor() {
     return action
   }
   internal val canRetakeVertical: Boolean get() =
-    vertical && phase == Phase.VerticalSettling && upper == interactionPage
+    vertical && phase == Phase.VerticalSettling && upper == interactionPage && stackSize > 1
   /** A composed destination which paints its own backdrop can reveal the page underneath. */
   internal val ownPageBackground = androidx.compose.runtime.mutableStateMapOf<Any, androidx.compose.ui.graphics.Color>()
   /** Optional face policy for a destination that can prepare its ink while the source is in flight. */
@@ -600,6 +608,7 @@ class FluidPageHostState internal constructor() {
       settle()
       return
     }
+    if (processed.lastOrNull() !in old) arrivals++
     val change = FluidPageMotion.classifyStackChange(old, processed, peerOf)
     val request = pendingOpen
     pendingOpen = null
@@ -608,12 +617,37 @@ class FluidPageHostState internal constructor() {
       beginPush(request.from, processed.last(), request)
       return
     }
+    // Un gesto vale per le due pagine con cui è cominciato: cambiata una, il suo gettone è scaduto, anche se era già a riposo.
+    if (old.takeLast(2) != processed.takeLast(2)) dragToken++
     when (change.kind) {
-      FluidStackChangeKind.None -> if (phase == Phase.Idle) settle()
+      FluidStackChangeKind.None -> if (phase == Phase.Idle) settle() else sameTop(old.getOrNull(old.size - 2))
       FluidStackChangeKind.Pop -> beginPop(change.from!!, change.to!!)
       FluidStackChangeKind.Push, FluidStackChangeKind.Replace -> beginPush(change.from!!, change.to!!)
       FluidStackChangeKind.Peer -> beginPeer(change.from!!, change.to!!, change.direction)
     }
+  }
+
+  /**
+   * La cima è la stessa, ma sotto può essere cambiato qualcosa: [before] era la pagina subito sotto. Un gesto indietro vale
+   * per le due pagine che la persona vede: se quella che si scopriva non c'è più, confermarlo ne aprirebbe un'altra o
+   * toglierebbe la radice. Si annulla: la cima torna a posto, il gettone del dito (e del sistema) non vale più e [onBack]
+   * non parte. Quello che cambia più in basso non conta, e una voce ricreata con la stessa chiave è già al suo posto
+   * ([adoptRestored]).
+   */
+  private fun sameTop(before: Any?) {
+    // Un'entrata copre quello che si vedeva, un'uscita ha già lasciato la pila: qui nessuno deve confermare niente.
+    if (phase == Phase.Pushing || phase == Phase.Peer || upper != processed.lastOrNull()) return
+    val below = processed.getOrNull(processed.size - 2)
+    if (below == before) return
+    val held = phase == Phase.Dragging
+    // Confermato, ma la pagina è ancora nella pila: in verticale [onBack] parte solo a corsa finita.
+    val leaving = phase == Phase.Committing || (phase == Phase.VerticalSettling && settlingOpen == false)
+    isInteractive = false
+    // Da qui si scopre la pagina che c'è adesso. Se non ce n'è, resta quella di prima finché la cima non la ricopre.
+    lower = (below ?: lower)?.takeIf(renderable)
+    if (kind == FluidPageMove.Push) show(kind, from = lower, to = to) else show(kind, from = from, to = lower)
+    if (below != null) onTransitionStart(listOfNotNull(upper, below))
+    if (held || leaving) cancelGesture(if (held) 0f else velocityPx)
   }
 
   /**
@@ -1157,7 +1191,7 @@ class FluidPageHostState internal constructor() {
         settle()
       } else {
         phase = Phase.Committing
-        if (departing != null && departing in processed) onBack()
+        if (isTop(departing)) onBack()
         finishCommit(departing)
       }
     }
@@ -1231,6 +1265,9 @@ class FluidPageHostState internal constructor() {
   }
 
   internal fun isDragging(token: Int): Boolean = phase == Phase.Dragging && dragToken == token
+
+  /** Falso quando il gesto [token] l'ha preso un altro dito, o gli sono cambiate le pagine ([sameTop]). */
+  internal fun isCurrent(token: Int): Boolean = dragToken == token
 
   internal val isHorizontalDrag get() = phase == Phase.Dragging && !vertical
 
@@ -1323,9 +1360,15 @@ class FluidPageHostState internal constructor() {
     aimZoom(exitTravel(), departing?.let(::zoomSourceShape))
     // Prima onBack, poi la molla: la pila si accorcia mentre la pagina vola, e [beginPop] riconosce
     // il pop come il proprio invece di ricominciare.
-    if (departing != null && departing in processed) onBack()
+    if (isTop(departing)) onBack()
     animateTravel(exitTravel(), zoomSpring(), velocity) { finishCommit(departing) }
   }
+
+  /**
+   * Se [page] è ancora la cima, cioè la pagina che [onBack] toglierebbe. Che sia nella pila non basta: riordinata dall'app, chi
+   * esce può essere la radice. Conta la chiave, perché la voce può essere stata ricreata mentre usciva.
+   */
+  private fun isTop(page: Any?): Boolean = page != null && processed.lastOrNull()?.let(keyOf) == keyOf(page)
 
   /**
    * La molla della corsa: quella dello zoom misurata su Apple se una sagoma viaggia fra la sorgente e la pagina (push,
@@ -1344,7 +1387,7 @@ class FluidPageHostState internal constructor() {
    * la pagina e' ancora li', l'app non l'ha tolta (un "salvare le modifiche?") e torna dov'era.
    */
   private fun finishCommit(departing: Any?) {
-    if (departing == null || departing !in processed) {
+    if (!isTop(departing)) {
       settle()
       return
     }
@@ -1355,7 +1398,7 @@ class FluidPageHostState internal constructor() {
     job = scope.launch {
       repeat(2) { withFrameNanos { } }
       job = null
-      if (departing in processed) {
+      if (isTop(departing)) {
         if (vertical) verticalEndpoint(open = true, velocity = 0f)
         else {
           phase = Phase.Cancelling

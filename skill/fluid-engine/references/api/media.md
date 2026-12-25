@@ -1,6 +1,6 @@
 # API · engine-media
 
-_Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-media/media/FluidAttachmentPanel.kt`
 

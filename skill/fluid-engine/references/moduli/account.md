@@ -15,6 +15,7 @@ Catalogo completo delle firme: [`../api/account.md`](../api/account.md).
 | ho bisogno di… | uso |
 |---|---|
 | sapere se c'e' l'account e chi e' | `PampaAccount.state(context)` (`StateFlow<AccountState>`: `NoStore`, `StoreTooOld`, `SignedOut`, `SignedIn`) |
+| sapere se ha senso mostrare l'account in quest'app (chiuso o aperto, R39.4) | `PampaAccount.accountVisible(context)` (`StateFlow<Boolean>`), sotto |
 | la riga «Account Pampa» nelle impostazioni | [account-ui](account-ui.md), `PampaAccountRow()` |
 | la stessa riga come voce del menu dell'avatar | [account-ui](account-ui.md), `rememberPampaAccountMenuAction()` |
 | un token per il mio servizio (Notes, `sync`) | `PampaAccount.token(context, "notes", setOf("notes.sync"))` → `TokenResult` (15 minuti, solo in memoria) |
@@ -248,6 +249,86 @@ nel campo `ciphertext`; i dati associati `accountId|pacchetto|raccolta|idRiga|ve
 **Il backup** (`PampaBackupFormat`, `b/chiavi.md` § 7). Il pacchetto `{ v, app, appVersion, schema, createdAt, files }`
 in CBOR deterministico, chiuso con `K_bak(app, epoca)`, legato a `accountId|app|backup|n|epoca`, con la testa
 `"PBK1" || epoca || nonce`. Al massimo 5 MB. `fingerprint` ignora la data: un backup uguale non riparte.
+
+## L'account chiuso o aperto (R39.4)
+
+Pampa Store può tenere l'Account Pampa **chiuso**: nessuno entra e nessuno ne crea uno. Lo dice alle app nella risposta di
+`state`, solo a chi non è entrato, col campo `accountOpen` (`AccountProtocol.KEY_ACCOUNT_OPEN`). `AccountState` non cambia: da
+chiuso resta `SignedOut`. Un'app guarda un valore solo, `PampaAccount.accountVisible(context)`: **ha senso mostrare
+l'account qui?**
+
+| che cosa si sa dallo Store | nessuno è entrato | qualcuno è dentro |
+|---|---|---|
+| risponde `accountOpen: false` | **falso** | vero |
+| risponde `accountOpen: true` | vero | vero |
+| risponde senza il campo (fino alla 1.9.1), o con un valore che non è un booleano | vero | vero |
+| in questo processo non ha ancora risposto, o risponde `unavailable` | **falso** | vero |
+| non c'è | vero | |
+
+- **La copia locale non invita nessuno.** Dice com'era l'ultima volta, e nel frattempo lo Store può aver chiuso: può averla
+  scritta un'app che non conosceva `accountOpen`, o uno Store che allora era aperto. Un campo che manca vuol dire «come
+  prima» solo in una risposta viva.
+- **Chi è fuori aspetta a ogni avvio dell'app**, non solo al primo: ogni processo nuovo parte da falso e la riga torna quando
+  lo Store risponde, anche se è aperto e anche con la 1.9.1. Di solito è un attimo; se lo Store risponde `unavailable` dura
+  fino alla prossima rilettura riuscita. Meglio così che una promessa ritirata.
+- **Dal primo fotogramma.** Senza Store si sa già. Chi era dentro lo è da subito, col suo nome, **da quando il file piccolo
+  `pampa_account_hint` è stato scritto una volta**: lo scrive la prima lettura riuscita con la R39.4, e all'uscita il nome si
+  toglie. Al primo avvio dopo l'aggiornamento il file non c'è ancora e il nome arriva con la copia locale, un attimo dopo;
+  fino ad allora la riga non c'è e la voce di menu dice «Pampa Store», mai un invito.
+- **Dal vivo.** Lo Store manda l'avviso `state`, l'app rilegge e il valore cambia senza riavviare niente. Una chiamata
+  fallita non lo cambia. Se l'avviso si perde vale quello di prima fino alla prossima rilettura (`refresh`, al ritorno in
+  primo piano).
+- **Un'app che parte da un suo `NoStore`** prima che il cliente esista (uno stato tenuto da lei, creato fuori dal filo
+  principale) mette la riga sotto `if (showAccount)`: l'engine non può sapere che quel `NoStore` è provvisorio.
+- **Non è una difesa.** Dice solo che cosa mostrare. Chi può entrare lo decidono lo Store e il server: `token`, `appKey` e
+  gli altri metodi non guardano questo campo.
+
+`PampaAccountRow` e `rememberPampaAccountMenuAction` ([account-ui](account-ui.md)) lo seguono da soli. All'app resta quello
+che ci mette intorno: il titolo, il riquadro, il tasto, e le frasi scritte da lei («Accedi per usare il backup»).
+
+Le Impostazioni, col gruppo intero sotto la condizione:
+
+```kotlin
+val showAccount by PampaAccount.accountVisible(context).collectAsState()
+FluidScreen(title = "Impostazioni") {
+  if (showAccount) {
+    item(key = "account-title") { FluidSectionHeader(title = "Account Pampa") }
+    item(key = "account") { FluidListGroup { PampaAccountRow() } }
+  }
+  // … le altre sezioni
+}
+```
+
+Un tasto con l'avatar che serve solo ad aprire il menu dell'account si toglie del tutto:
+
+```kotlin
+val showAccount by PampaAccount.accountVisible(context).collectAsState()
+val state by PampaAccount.state(context).collectAsState()
+val account = rememberPampaAccountMenuAction()
+FluidScreen(title = "Posta", toolbar = {
+  if (showAccount) {
+    item("account", label = "Account", opensOn = FluidMenuOpensOn.Tap, menu = { FluidMenuActions { listOf(account()) } }) {
+      PampaAccountAvatar(state)
+    }
+  }
+}) { /* … */ }
+```
+
+Se lo stesso tasto apre anche altro (Impostazioni, Informazioni) resta: la voce dell'account diventa «Pampa Store».
+
+**Le altre superfici dell'account**, con l'account chiuso (o aperto) e nessuno dentro:
+
+| superficie | che cosa succede |
+|---|---|
+| la fila delle persone in `FluidShareSheet` (`PampaPeople.row`, «I tuoi dispositivi») | si nasconde da sola: lo Store risponde `signed_out` e la fila è vuota. Del foglio restano solo 12 dp di spazio, che spariscono con `people = null` |
+| «Condivisi con te» (`PampaPeople.received`, `FluidSharedWithYou`) e la notifica di `onReceived` | si nasconde da sola. Se l'app tiene una sua copia di ciò che ha ricevuto, la nasconde l'app |
+| il ripristino al primo avvio (`PampaAccount.availableBackups`) | si nasconde da solo: l'elenco è vuoto |
+| la richiesta dei luoghi (`placesAccess`, `placesRequestIntent`) | **la nasconde l'app**, sotto `if (showAccount)`: i luoghi stanno sul telefono, quindi `placesAccess` dice `NOT_ASKED` anche senza account. Un permesso già dato continua a valere |
+
+`PampaAccountClient.accountVisible` è lo stesso valore per un cliente proprio (le prove sopra uno Store finto): parte da
+falso, `restoreCache()` lo fa vero solo per chi è dentro, `refresh()` per tutti gli altri. `PampaAccount.accountHidden` è per i moduli dell'engine
+(`@PampaAccountInternalApi`), non per le app. Che cosa deve fare lo Store: [account-host](account-host.md). Prove:
+`R394AccountVisibleTest`, `R394AccountOpenContractTest` (le quattro combinazioni di app e Store, vecchi e nuovi).
 
 ## Le persone (F10.6)
 

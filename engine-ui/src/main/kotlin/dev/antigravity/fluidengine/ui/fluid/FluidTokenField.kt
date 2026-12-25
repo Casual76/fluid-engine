@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.ui.fluid
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.Error
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.page.LocalPageFocus
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -271,6 +272,7 @@ fun FluidTokenField(
   val ownFocus = remember { FocusRequester() }
   val inputFocus = inputFocusRequester ?: ownFocus
   val inputMinWidth = tokenFieldInputMinWidth(placeholder)
+  val pageFocus = LocalPageFocus.current
   var focused by remember { mutableStateOf(false) }
   var activeSuggestion by remember { mutableStateOf<String?>(null) }
   fun commit() = onValueChange(FluidTokenFieldDefaults.update(value,
@@ -337,7 +339,8 @@ fun FluidTokenField(
           .semantics { contentDescription = label ?: placeholder.orEmpty(); stateDescription = "${labels.tokenCount}: ${value.tokens.size}" }
           .focusRequester(inputFocus)
           .onFocusChanged { state ->
-            if (focused && !state.isFocused) commit()
+            // M-215: se è la pagina ad andarsene, coperta o smontata, chi scriveva non ha finito e la bozza resta a metà.
+            if (focused && !state.isFocused && pageFocus?.leaving != true) commit()
             focused = state.isFocused
           }.onPreviewKeyEvent { event ->
             if (!enabled || event.type != KeyEventType.KeyDown) false

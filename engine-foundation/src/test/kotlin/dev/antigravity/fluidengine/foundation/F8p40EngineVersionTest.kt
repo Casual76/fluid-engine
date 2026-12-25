@@ -17,13 +17,15 @@ import org.junit.Test
 class F8p40EngineVersionTest {
 
   @Test
-  fun `il ramo 4_0 si dichiara un'anteprima della 4_0_0, sopra ogni 3_x`() {
+  fun `la 4_0_0 sta sopra ogni 3_x e sopra le sue anteprime, e il canale stabile la offre`() {
     val version = EngineBuild.VERSION
-    assertTrue("$version non e' dopo la 3.1.3", compareVersions(version, "3.1.3") > 0)
     assertTrue("$version non e' dopo l'ultima 3.x", compareVersions(version, "3.99.99") > 0)
-    assertTrue("$version non e' prima della 4.0.0", compareVersions(version, "4.0.0") < 0)
-    // Un'anteprima: il canale stabile non la offre mai a nessuno.
-    assertFalse(isStableVersionNewer(version, "3.1.3"))
+    assertTrue("$version viene prima della 4.0.0", compareVersions(version, "4.0.0") >= 0)
+    // Chi era agganciato al ramo (`4.0.0-dev`) vede la 4.0.0 come un aggiornamento.
+    assertTrue("$version non e' dopo la 4.0.0-dev", compareVersions(version, "4.0.0-dev") > 0)
+    assertTrue(isStableVersionNewer("4.0.0", "3.1.3"))
+    // Un'anteprima no: il canale stabile non la offre mai a nessuno.
+    assertFalse(isStableVersionNewer("4.0.0-dev", "3.1.3"))
   }
 
   @Test
@@ -35,14 +37,19 @@ class F8p40EngineVersionTest {
   }
 
   @Test
-  fun `un manifest remoto che chiede la 3_1_x non manda ad aggiornare il ramo, uno che chiede la 4_0_0 si'`() {
+  fun `un manifest remoto che chiede la 3_1_x non manda ad aggiornare il ramo, uno che chiede di piu' si'`() {
     assertEquals(
       EngineCompatibility.OK,
       engineCompatibility(minimumVersion = "3.1.0", recommendedVersion = "3.1.3"),
     )
+    // Un'app rimasta sull'anteprima deve aggiornarsi quando il manifest chiede la 4.0.0; chi ha la 4.0.0 no.
     assertEquals(
       EngineCompatibility.UPDATE_REQUIRED,
-      engineCompatibility(minimumVersion = "4.0.0", recommendedVersion = null),
+      engineCompatibility(minimumVersion = "4.0.0", recommendedVersion = null, engineVersion = "4.0.0-dev"),
+    )
+    assertEquals(
+      EngineCompatibility.OK,
+      engineCompatibility(minimumVersion = "4.0.0", recommendedVersion = null, engineVersion = "4.0.0"),
     )
   }
 }

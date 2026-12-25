@@ -398,6 +398,13 @@ internal class FluidPageBackHandler(private val state: FluidPageHostState) :
   NavigationEventHandler<FluidPageBackInfo>(FluidPageBackInfo, false) {
 
   private var token: Int? = null
+
+  /** Un gesto di sistema è cominciato qui e non è ancora finito: vedi [FluidPageHostState.refreshBackEnabled]. */
+  var inHand = false
+    private set
+
+  /** [FluidPageHostState.arrivals] quando il gesto è cominciato. */
+  private var arrivals = 0
   private var anchor = 0f
   private var direction = 1
   private var lastTouchX = 0f
@@ -414,6 +421,8 @@ internal class FluidPageBackHandler(private val state: FluidPageHostState) :
 
   override fun onBackStarted(event: NavigationEvent) {
     reset()
+    inHand = true
+    arrivals = state.arrivals
     val edge = when (event.swipeEdge) {
       NavigationEvent.EDGE_LEFT -> FluidSwipeEdge.Left
       NavigationEvent.EDGE_RIGHT -> FluidSwipeEdge.Right
@@ -444,6 +453,8 @@ internal class FluidPageBackHandler(private val state: FluidPageHostState) :
 
   override fun onBackProgressed(event: NavigationEvent) {
     val current = token ?: return
+    // Annullato perché sotto è cambiata la pagina: il resto del gesto si beve, anche se il dito c'è ancora.
+    if (!state.isCurrent(current)) return
     if (cancelInferred) {
       if (abs(event.touchX - lastTouchX) < FluidPageMotion.SystemStillPx) {
         lastProgress = event.progress
@@ -486,12 +497,13 @@ internal class FluidPageBackHandler(private val state: FluidPageHostState) :
   override fun onBackCompleted() {
     val current = token
     if (current == null) {
-      state.requestBack()
+      // Un gesto che l'host non ha potuto prendere vale come il tasto, ma non per una pagina aperta dopo il suo inizio.
+      if (!inHand || arrivals == state.arrivals) state.requestBack()
     } else {
       val velocity = tracker.calculateVelocity() * direction
       if (cancelInferred) state.systemCommit(current, velocity) else state.release(current, velocity, decided = true)
     }
-    reset()
+    finish()
   }
 
   override fun onBackCancelled() {
@@ -499,7 +511,13 @@ internal class FluidPageBackHandler(private val state: FluidPageHostState) :
     if (current != null && !cancelInferred) {
       state.release(current, tracker.calculateVelocity() * direction, decided = false)
     }
+    finish()
+  }
+
+  private fun finish() {
     reset()
+    inHand = false
+    state.refreshBackEnabled()
   }
 
   private fun follow(current: Int, event: NavigationEvent) {

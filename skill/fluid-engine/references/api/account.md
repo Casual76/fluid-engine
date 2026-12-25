@@ -1,6 +1,6 @@
 # API · engine-account
 
-_Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-account-testing/account/testing/ChatBaseContract.kt`
 
@@ -677,6 +677,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val METHOD_TOKEN`
   - `const val KEY_REJECTED_TOKEN` — F10.9 · R-08 · Nella richiesta di `token`: l'impronta ([tokenFingerprint]) di un token che il server ha rifiutato (`401`). Lo Store, se e' quello che ha in cache, lo dimentica e ne chiede uno nuovo al server. Uno Store di prima ignora il campo e ridà quello in cache: l'app riprova una volta sola, poi si ferma su `unauthorized`.
   - `fun tokenFingerprint(token: String): String` — F10.9 · R-08 · L'impronta di un token: SHA-256 in base64url. Il token stesso non torna allo Store.
+  - `const val KEY_ACCOUNT_OPEN` — R39.4 · Nella risposta di `state` quando nessuno è entrato: l'Account Pampa è **aperto** a chi vuole entrare o crearne uno? Solo un `false` vero chiude, e le app nascondono gli inviti ([PampaAccount.accountVisible]). Un campo che manca (lo Store fino alla 1.9.1) o un valore storto valgono «aperto», cioè le app come prima.
   - `const val METHOD_GOOGLE`
   - `const val METHOD_GRANTS`
   - `const val METHOD_APPEARANCE`
@@ -778,6 +779,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun configure(config: AccountClientConfig)` — La configurazione, prima del primo uso: i pacchetti dello Store (R8: chi ricompila mette i suoi).
   - `fun client(context: Context): PampaAccountClient` — Il cliente di questo processo; alla prima chiamata rimette la copia locale e rilegge dallo Store.
   - `fun state(context: Context): StateFlow<AccountState>` — Lo stato dell'account segue gli avvisi e i cambi d'installazione dello Store. Chiama [refresh] quando l'app torna in primo piano.
+  - `fun accountVisible(context: Context): StateFlow<Boolean>` — R39.4 · **Ha senso mostrare l'Account Pampa in quest'app?** Vero se la persona è già dentro, se lo Store non c'è, se l'account è aperto o se lo Store è vecchio e non dice niente: tutto come prima. Falso se Pampa Store dice che l'account è chiuso e nessuno è entrato, e, per chi è fuori, finché lo Store non ha risposto in questo processo. La riga e la voce di menu di `engine-account-ui` lo seguono da sé;
+  - `val accountHidden: StateFlow<Boolean>` — R39.4 · Per `engine-account-ui`, non per le app: vero se il cliente di questo processo c'è e [accountVisible] è falso. Non crea il cliente, così una riga con uno stato passato dall'app (un'anteprima, una prova) non va a cercare lo Store.
   - `suspend fun refresh(context: Context): AccountState` — Rilegge dallo Store (una chiamata locale, meno di un millisecondo di lavoro nello Store).
   - `suspend fun syncRemoteWipe(context: Context): RemoteWipeSyncResult` — Conferma l'uscita da remoto con lo Store e attende la pulizia locale.
   - `suspend fun token(context: Context, audience: String, scopes: Set<String>): TokenResult`
@@ -796,6 +799,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun storeIntent(context: Context, section: String): Intent?` — L'intent che apre lo Store sulla pagina [section] (`AccountSections`), o `null` senza Store.
   - `fun onWiped(context: Context, handler: suspend () -> Unit)` — Un lavoro da fare quando lo Store conferma un'uscita da remoto, come cancellare le copie sincronizzate e le chiavi. Durante il lavoro, chiama l'account dallo stesso contesto di coroutine. Vedi [PampaAccountClient.onWiped].
 - `class PampaAccountChangedReceiver : BroadcastReceiver()` — L'avviso `dev.pampa.account.CHANGED` dello Store (`b\api.md` § 5.4). Esportato senza permesso di proposito: chiunque può mandarlo, ma l'app non si fida del contenuto e rilegge dal provider.
+- `annotation class PampaAccountInternalApi` — R39.4 · Un pezzo di `engine-account` che serve solo agli altri moduli dell'engine: può cambiare senza avviso.
 
 ## `engine-account/account/PampaAccountClient.kt`
 
@@ -826,6 +830,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `class PampaAccountClient(private val locate: () -> StoreHost?, private val transport: AccountTransport, private val cache: AccountCache? = null, private val clientVersion: String = "engine-account/4.0.0", private val elapsed: () -> Long = { defaultElapsedMillis() })` — Il cliente dell'account dentro un'app: trova lo Store ([StoreLocator]), negozia, e chiede. **Non usa mai la rete** (R9): tutto passa dal provider dello Store sul telefono. Non si fida del contenuto dei broadcast: a ogni avviso rilegge dal provider (`b\api.md` § 5.4).
   - `fun addChangeListener(listener: suspend (List<String>) -> Unit)` — F10.6 · Un lavoro da fare a ogni avviso `CHANGED`, con i suoi `what` (lo usa [PampaPeople] per `share`).
   - `val state: StateFlow<AccountState>`
+  - `val accountVisible: StateFlow<Boolean>` — R39.4 · Ha senso mostrare l'Account Pampa in quest'app? Vero se qualcuno è dentro, se lo Store non c'è, e se una risposta **viva** dello Store non dice che l'account è chiuso (`true`, o niente, come la 1.9.1: tutto come prima).
   - `val appearance: StateFlow<SharedAppearance>`
   - `val grants: StateFlow<Set<String>>`
   - `val sharedLayer: Flow<EngineAppearanceLayer?>` — F10.8 · Le scelte comuni per quest'app, eccezione compresa ([PampaAppearance.layerOf]); `null` senza Store (R1). Il primo valore arriva dopo la copia locale ([restoreCache]) o la prima lettura, così il tema non lampeggia su quello dell'app prima di passare al comune.

@@ -3,7 +3,7 @@
 
 # API · Condivisione: foglio, copia preparata, immagine, PDF e stampa
 
-_Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-ui/ui/fluid/output/FluidOffscreen.kt`
 

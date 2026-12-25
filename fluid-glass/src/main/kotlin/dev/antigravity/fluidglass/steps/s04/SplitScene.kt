@@ -101,8 +101,18 @@ internal class SplitScene : StepScene {
    */
   override fun invite(scope: StepScope): InviteGesture = gesture ?: InviteGesture { u ->
     val s = scope.stage; val from = scope.guide.pieces.getOrNull(Puller)?.frame?.center ?: Offset.Zero
-    lerp(from, if (s.landscape) s.at(s.width / 2f + 260f, s.height * .45f - 70f) else s.at(s.width * .80f, max(s.height * .20f, s.free(step).top / s.unit + 40f)), u)
+    val to = if (s.landscape) s.at(s.width / 2f + 260f, s.height * .45f - 70f) else s.at(s.width * .80f, max(s.height * .20f, s.free(step).top / s.unit))
+    lerp(from, from + (to - from) * longer(s, (to - from).getDistance()), u)
   }.also { gesture = it }
+
+  /**
+   * Di quanto si allunga un tratto lungo [far] pixel, perche' ne bastino tre quarti. La goccia si stacca a una distanza che cresce con le gocce, e in una
+   * finestra bassa come mezzo telefono il punto d'arrivo qui sopra da solo e' troppo vicino.
+   */
+  private fun longer(stage: Stage, far: Float): Float {
+    val drop = pose(stage).pieces[Puller].frame.width / (2f * Drops[Puller].third)
+    return if (far <= 0f) 1f else max(1f, drop * Natural * Copied / far)
+  }
 
   @Composable
   override fun Content(scope: StepScope) = with(scope) {
@@ -275,6 +285,8 @@ internal class SplitScene : StepScene {
     private const val Room = 230f
     /** A quanti dp si stacca la seconda goccia, tirata come fa l'invito. */
     private const val Natural = 106f
+    /** Quanto e' piu' lungo il tratto dell'invito: copiato per tre quarti, passa lo strappo con un po' di margine. */
+    private const val Copied = 1.36f
     /** Quanto si sporgono al massimo le altre gocce, in dp. */
     const val Lean = 9f
     /** Il contraccolpo della rottura, in dp al secondo. */

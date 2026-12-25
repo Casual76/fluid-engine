@@ -72,10 +72,16 @@ class AiMemoryR3Test {
 
     // Col salvataggio automatico l'aggiornamento entra subito: neanche li'.
     val auto = book(autoSave = true)
-    auto.remember(firma, AiMemorySource.Manual)
+    auto.remember(firma, AiMemorySource.chat(1))
     val updated = AiMemoryInbox(auto).call(AiMemoryProtocol.MethodPropose, AiMemoryProtocol.proposeRequest(proposed))
     assertEquals(OutcomeUpdated, AiMemoryProposalResult.fromJson(updated).outcome)
     assertFalse("l'aggiornamento porta all'app il ricordo privato: $updated", secret.containsMatchIn(updated))
+    // E-316: al posto di uno scritto a mano si chiede anche col salvataggio automatico. E la domanda non lo porta.
+    val byHand = book(autoSave = true)
+    byHand.remember(firma, AiMemorySource.Manual)
+    val asked = AiMemoryInbox(byHand).call(AiMemoryProtocol.MethodPropose, AiMemoryProtocol.proposeRequest(proposed))
+    assertEquals(OutcomePending, AiMemoryProposalResult.fromJson(asked).outcome)
+    assertFalse("la domanda porta all'app il ricordo privato: $asked", secret.containsMatchIn(asked))
   }
 
   // ── D2 (risposta di Alessio, R3-S1b) · lo stesso testo di un ricordo non suo non lo cambia ───────────────────

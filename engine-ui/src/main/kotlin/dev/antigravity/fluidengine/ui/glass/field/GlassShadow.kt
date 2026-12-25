@@ -638,14 +638,25 @@ float glassShadowMask(float2 q, float sigma, out float seen) {
  * R40 · E2 · La maschera dell'ombra di un gruppo con **un raggio per coppia** ([GlassFieldKernelPairs]): quella di
  * [GlassShadowMask8], ma il collo di ogni coppia ha il raggio di quella coppia, e `seen` è la distanza di
  * [GlassPairDistanceBlock]. L'ombra resta attaccata alla sagoma che il corpo disegna.
+ *
+ * E-281 · Dove i pezzi si coprono, la parte in comune si conta una volta sola. [GlassShadowMask8] toglie a ogni pezzo la
+ * sovrapposizione più grande con quelli **prima di lui**: con tre pezzi che si coprono il valore cambia con la lista, e
+ * l'ombra scattava quando una goccia ci cambiava posto. Qui si sommano le sovrapposizioni di ogni pezzo con tutti gli altri
+ * e si tolgono quelle del pezzo che ne ha di più (è il limite di Kounias per un'unione): non c'è un prima e un dopo, con due
+ * pezzi è lo stesso conto, e non si scende mai sotto il pezzo che copre di più. A `pairFold` 1 resta il conto di
+ * [GlassShadowMask8], come per la distanza: un viaggio che arriva da lì non scatta al cambio di programma.
  */
 @Language("AGSL")
 internal const val GlassShadowMaskPairs = """$GlassShadowNeckBlock
 
 float glassShadowMask(float2 q, float sigma, out float seen) {
     float cover = 0.0;
+    float most = 0.0;
+    float listed = 0.0;
     float neck = 0.0;
     float slabD[$GlassFieldMaxPieces];
+    float shared[$GlassFieldMaxPieces];
+    for (int i = 0; i < $GlassFieldMaxPieces; ++i) shared[i] = 0.0;
     float d = 1000000.0;
     float next = 1000000.0;
     for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
@@ -655,6 +666,8 @@ float glassShadowMask(float2 q, float sigma, out float seen) {
         next = min(next, max(slabD[i], d));
         d = min(d, slabD[i]);
         float own = glassShadowPiece(q - ri.xy, ri.zw, pieceRadii[i], pieceSmooth[i], sigma);
+        cover += own;
+        most = max(most, own);
         float overlap = 0.0;
         for (int j = 0; j < $GlassFieldMaxPieces; ++j) {
             if (j >= i) break;
@@ -662,15 +675,21 @@ float glassShadowMask(float2 q, float sigma, out float seen) {
             float2 lo = max(ri.xy - ri.zw, rj.xy - rj.zw);
             float2 hi = min(ri.xy + ri.zw, rj.xy + rj.zw);
             if (hi.x > lo.x && hi.y > lo.y) {
-                overlap = max(overlap, glassShadowBox(q - (lo + hi) * 0.5, (hi - lo) * 0.5, sigma));
+                float both = glassShadowBox(q - (lo + hi) * 0.5, (hi - lo) * 0.5, sigma);
+                shared[i] += both;
+                shared[j] += both;
+                overlap = max(overlap, both);
             }
             float blend = mix(pairBlend[i * (i - 1) / 2 + j], pieceBlend[i], pairFold);
             if (blend > 0.0001) {
                 neck += glassShadowNeck(q, ri, pieceRadii[i], rj, pieceRadii[j], blend, sigma);
             }
         }
-        cover += max(own - overlap, 0.0);
+        listed += max(own - overlap, 0.0);
     }
+    float twice = 0.0;
+    for (int i = 0; i < $GlassFieldMaxPieces; ++i) twice = max(twice, shared[i]);
+    cover = mix(max(cover - twice, most), listed, pairFold);
 $GlassPairDistanceBlock
     if (pairFold > 0.0) {
         float old = slabD[0];

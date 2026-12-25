@@ -171,7 +171,12 @@ Col materiale nuovo il motore non ha shader suoi: dà il piano al corpo del mate
     `tools/qa/ponte-tre-gocce.sh`; `log.tag.FluidR40NoPairs` a `VERBOSE` lo spegne.
   - **Un gruppo premuto** cresce con `GlassFieldPlan.grow`, che scala ogni lunghezza del piano, raggi di coppia compresi. Un
     valore nuovo del piano va anche lì, se è una misura: `R40E2PairKernelTest` scorre i campi della classe.
-  - **Lo shader e il gemello Kotlin** si confrontano eseguendo l'AGSL in `R40E2PairShaderTest`.
+  - **L'ombra dove i pezzi si coprono** (E-281). `GlassShadowMask8` toglie a ogni pezzo la sovrapposizione più grande con
+    quelli prima di lui, e con tre pezzi addosso il valore cambia con la lista. `GlassShadowMaskPairs` somma le
+    sovrapposizioni di ogni pezzo con tutti gli altri e toglie quelle del pezzo che ne ha di più: stesso numero in ogni
+    ordine. A `pairFold` uno resta il conto di prima.
+  - **Lo shader e il gemello Kotlin** si confrontano eseguendo l'AGSL in `R40E2PairShaderTest`, che per l'ombra guarda
+    anche il valore: uguale in ogni ordine, e uguale a `GlassShadowMask8` dove deve esserlo.
   - **Cambio di viaggio.** Un viaggio normale col ponte vivo interrotto da uno verso un gruppo `restFused` parte dalla
     fusione di prima (`pairFold` a uno) e la lascia in un quarto del tempo. Al contrario, un viaggio che interrompe un
     gruppo fuso tiene il raggio per coppia fino alla rottura.

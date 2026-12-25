@@ -20,6 +20,7 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   - **Strappo:** una goccia staccata resta staccata anche se la lista cambia ordine in quel momento.
   - **Da un gruppo fuso a uno separato** con un ponte più largo la vita non si gonfia più al primo fotogramma: il raggio del ponte parte da quello che si vedeva. Vale anche con due gocce.
   - Con `Classic`, o a un livello più basso, il programma nuovo non si compila (E-280).
+  - **L'ombra** non cambia più quando cambia l'ordine di tre gocce addosso l'una all'altra (E-281). Prima il suo valore poteva scattare quando il dito portava una goccia in fondo alla lista.
   - Prove: `R40E2ThreeDropsTest`, `R40E2PairKernelTest`, `R40E2PairShaderTest`, `R40E2PairSurfaceTest`. Misura: `tools/qa/ponte-tre-gocce.sh`. Schede `componenti/fluid-physics.md` e `componenti/fluid-physics-motore.md`. **Nessuna rottura per le app.**
 - R40 · E2 (`engine-ui`) — `FluidForm.Group(restFused = true)` tiene unite le gocce vicine anche dopo la posa con `Liquid` a livello `Full`. Di serie restano separate. `FluidForm.Group.fromDp` accetta il raggio del ponte in dp. Restano disponibili le firme precedenti in pixel.
 - R39.4 · Account chiuso (`engine-account`, `engine-account-ui`, `engine-account-host`, `engine-account-testing`) — **Quando Pampa Store tiene chiuso l'Account Pampa, le altre app non invitano più a entrare.** Prima «Accedi con Pampa Store» restava e portava a un avviso «arriva presto».

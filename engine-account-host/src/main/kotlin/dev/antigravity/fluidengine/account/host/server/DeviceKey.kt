@@ -105,7 +105,7 @@ class AndroidKeystoreDeviceKey(
    * alias, e il Keystore terrebbe la seconda mentre il server registra la prima. E dopo averla creata la si **rilegge**
    * dal Keystore: si usa sempre quella che c'è davvero, mai quella appena tenuta in mano.
    *
-   * R39.5 · IA-2 · La crea solo se quella di prima di sicuro non c'è o è persa. Se il Keystore adesso non risponde,
+   * R39.5 · IA-2 · La crea solo se quella di prima di sicuro non c'è o è persa (e il Keystore lo ripete). Se il Keystore adesso non risponde,
    * [IOException], come senza rete: si riprova. Prima ogni errore ne faceva una nuova con lo stesso nome, e il server, che
    * conosceva l'altra, rifiutava ogni rinnovo: la persona si trovava fuori dall'account.
    */
@@ -117,12 +117,14 @@ class AndroidKeystoreDeviceKey(
 
   /** La chiave che c'è; `null` se di sicuro non c'è, o se è persa per sempre. [IOException] se il Keystore non lo dice. */
   private fun stored(): Pair<PrivateKey, ECPublicKey>? {
-    repeat(2) {
+    repeat(2) { asked ->
       val entry = try {
         keyStore.getEntry(alias, null) as? KeyStore.PrivateKeyEntry
       } catch (e: Exception) {
-        if (AndroidVaultKeystore.isKeyLost(e)) return null
-        throw IOException(NoAnswer, e)
+        loaded = null
+        if (!AndroidVaultKeystore.isKeyLost(e)) throw IOException(NoAnswer, e)
+        if (asked == 0) return@repeat
+        return null
       }
       if (entry != null) return entry.privateKey to (entry.certificate.publicKey as ECPublicKey)
       val there = try {

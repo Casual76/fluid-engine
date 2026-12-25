@@ -153,28 +153,40 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
     }
   }
 
-  override fun aesEncrypt(alias: String): VaultCipherOp {
+  override fun aesEncrypt(alias: String): VaultCipherOp = askTwiceIfLost {
     val key = secretKey(alias)
     val cipher = Cipher.getInstance(Gcm)
     initGuarded { cipher.init(Cipher.ENCRYPT_MODE, key) }
-    return AndroidOp(cipher, cipher.iv ?: ByteArray(0))
+    AndroidOp(cipher, cipher.iv ?: ByteArray(0))
   }
 
-  override fun aesDecrypt(alias: String, iv: ByteArray): VaultCipherOp {
+  override fun aesDecrypt(alias: String, iv: ByteArray): VaultCipherOp = askTwiceIfLost {
     val key = secretKey(alias)
     val cipher = Cipher.getInstance(Gcm)
     initGuarded { cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(VaultCrypto.TagBits, iv)) }
-    return AndroidOp(cipher, iv)
+    AndroidOp(cipher, iv)
   }
 
-  override fun rsaDecrypt(alias: String): VaultCipherOp {
+  override fun rsaDecrypt(alias: String): VaultCipherOp = askTwiceIfLost {
     val key = find(alias) as? PrivateKey ?: throw VaultException.Invalidated(VaultInvalidation.KeyLost)
     val cipher = Cipher.getInstance(VaultCrypto.RsaOaep)
     initGuarded { cipher.init(Cipher.DECRYPT_MODE, key, VaultCrypto.OaepParams) }
-    return AndroidOp(cipher, ByteArray(0))
+    AndroidOp(cipher, ByteArray(0))
   }
 
   // --- dentro -----------------------------------------------------------------------------------------------------
+
+  /**
+   * R39.5 · E-315 · Chi riceve «persa» butta, quindi un errore che lo dice si riprova una volta con un `KeyStore` appena aperto:
+   * vale se il Keystore lo ripete. Non costa niente a chi ha una chiave buona. Un «non c'è» l'ha già chiesto due volte [find].
+   */
+  private inline fun askTwiceIfLost(operation: () -> VaultCipherOp): VaultCipherOp = try {
+    operation()
+  } catch (e: VaultException.Invalidated) {
+    if (e.cause == null) throw e
+    loaded = null
+    operation()
+  }
 
   private fun secretKey(alias: String): SecretKey =
     find(alias) as? SecretKey ?: throw VaultException.Invalidated(VaultInvalidation.KeyLost)
@@ -258,6 +270,10 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
     } catch (e: InvalidKeyException) {
       if (needsAuthentication(e)) throw VaultException.NeedsAuthentication(e)
       throw failed(e)
+    } catch (e: ProviderException) {
+      throw fallen(e)
+    } catch (e: NullPointerException) {
+      throw fallen(e)
     }
   }
 
@@ -269,6 +285,16 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
   private fun failed(e: Exception): VaultException =
     if (isKeyLost(e)) VaultException.Invalidated(VaultInvalidation.KeyLost, e)
     else VaultException.Unavailable(VaultUnavailability.KeystoreError, e)
+
+  /**
+   * R39.5 · E-315 · Il servizio delle chiavi è caduto, o non è ancora ripartito (Android 8–11): esce come `ProviderException`
+   * (`KeyStoreConnectException`) o come `NullPointerException`, che prima nessuno raccoglieva. Un `KeyStore` aperto in quel
+   * momento resta guasto, quindi si butta e la prossima domanda ne apre uno nuovo.
+   */
+  private fun fallen(e: RuntimeException): VaultException {
+    loaded = null
+    return failed(e)
+  }
 
   private fun invalidationReason(): VaultInvalidation =
     if (!isDeviceSecure) VaultInvalidation.ScreenLockRemoved else VaultInvalidation.BiometricsChanged
@@ -291,6 +317,8 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
     } catch (e: IllegalStateException) {
       // Un Cipher dato a BiometricPrompt e poi annullato: non si può più usare.
       throw VaultException.NeedsAuthentication(e)
+    } catch (e: ProviderException) {
+      throw fallen(e)
     }
 
     /**
@@ -311,7 +339,9 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
   } catch (e: GeneralSecurityException) {
     throw failed(e)
   } catch (e: ProviderException) {
-    throw failed(e)
+    throw fallen(e)
+  } catch (e: NullPointerException) {
+    throw fallen(e)
   }
 
   companion object {
@@ -328,17 +358,29 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
     private val LostMessages = setOf("User changed or deleted their auth credentials", "Key permanently invalidated")
 
     /**
+     * Come comincia il testo di `android.security.KeyStoreException` per una chiave rovinata: il chip non la riconosce più (−33,
+     * di solito dopo un aggiornamento del sistema) o il suo file è guasto (8). Dopo, da Android 13, c'è dell'altro. Il codice
+     * pubblico non basta: esiste da Android 13, e −33 lo dà come un errore qualunque (`ERROR_KEYMINT_FAILURE`).
+     */
+    private val LostBlobs = listOf("Invalid key blob", "Key blob corrupted")
+
+    /** Per nome: la classe è pubblica solo da Android 13, e c'è da prima. */
+    private const val ServiceError = "android.security.KeyStoreException"
+
+    /**
      * R39.5 · E-315 · Vero se [error], uscito dal Keystore di Android, dice che la chiave è **persa per sempre**: invalidata,
      * rovinata, o sparita. Falso per tutto il resto, che può passare: si riprova, e niente si butta.
      *
-     * Serve a chi tiene una chiave sua nel Keystore, fuori dalla cassaforte, e deve decidere se rifarla.
+     * Serve a chi tiene una chiave sua nel Keystore, fuori dalla cassaforte, e deve decidere se rifarla. Prima di farlo
+     * conviene chiedere una seconda volta con un `KeyStore` appena aperto, come fa la cassaforte.
      */
     fun isKeyLost(error: Throwable): Boolean = error.causes().any { cause ->
       cause is KeyPermanentlyInvalidatedException ||
         (Build.VERSION.SDK_INT >= 33 && cause is android.security.KeyStoreException &&
           (cause.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_CORRUPTED ||
             cause.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_DOES_NOT_EXIST)) ||
-        cause.message.orEmpty() in LostMessages
+        cause.message.orEmpty() in LostMessages ||
+        (cause.javaClass.name == ServiceError && LostBlobs.any { cause.message.orEmpty().startsWith(it) })
     }
 
     /** Vero se fra le cause c'è il «chiave non autenticata» del Keystore (Android 6–16). */

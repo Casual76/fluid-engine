@@ -72,7 +72,16 @@ class F8p157StreamEndTest {
     val text = collect(event("""{"choices":[{"delta":{"content":"ok"}}]}"""))
     assertEquals(ChatDelta.Text("ok"), text.first())
     assertTrue(text.last() is ChatDelta.Finish)
-    val tool = collect(event("""{"choices":[{"delta":{"tool_calls":[{"id":"call","function":{"name":"lookup","arguments":"{}"}}]}}]}"""))
+    // R39.5 · A2: una chiamata a strumento senza [DONE] ne' finish_reason non chiude come valida (rischio argomenti
+    // mancanti diventati {}); con la fine confermata da finish_reason o [DONE] chiude normalmente.
+    val unconfirmed = runCatching {
+      collect(event("""{"choices":[{"delta":{"tool_calls":[{"id":"call","function":{"name":"lookup","arguments":"{}"}}]}}]}"""))
+    }.exceptionOrNull()
+    assertTrue("atteso AiError.Parse su chiamata senza conferma di fine, avuto $unconfirmed", unconfirmed is AiError.Parse)
+    val tool = collect(
+      event("""{"choices":[{"delta":{"tool_calls":[{"id":"call","function":{"name":"lookup","arguments":"{}"}}]}}]}""") +
+        event("""{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}"""),
+    )
     assertEquals(ChatDelta.ToolCallPart(0, "call", "lookup", "{}"), tool.first())
     assertTrue(tool.last() is ChatDelta.Finish)
   }

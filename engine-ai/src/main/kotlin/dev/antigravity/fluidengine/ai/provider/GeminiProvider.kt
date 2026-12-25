@@ -5,6 +5,7 @@ import dev.antigravity.fluidengine.ai.net.AiErrorMapper
 import dev.antigravity.fluidengine.ai.net.BadReason
 import dev.antigravity.fluidengine.ai.net.AiHttp
 import dev.antigravity.fluidengine.ai.net.RateLimitInfo
+import dev.antigravity.fluidengine.ai.net.UnconfirmedSseEnd
 import dev.antigravity.fluidengine.ai.net.asArray
 import dev.antigravity.fluidengine.ai.net.at
 import dev.antigravity.fluidengine.ai.net.double
@@ -12,6 +13,7 @@ import dev.antigravity.fluidengine.ai.net.get
 import dev.antigravity.fluidengine.ai.net.string
 import java.io.File
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flow
@@ -88,6 +90,7 @@ class GeminiProvider(
       var started = false
       var rateLimit = RateLimitInfo.EMPTY
       val state = GeminiCodec.StreamState()
+      val sawDone = AtomicBoolean(false)
       try {
         val payloadBody = body(request, fallbacks, stream = true)
         ProviderWireAttempt.begin(request, dispatch(request, fallbacks), payloadBody, true).execute {
@@ -98,10 +101,16 @@ class GeminiProvider(
               body = payloadBody,
               chunkTimeoutMillis = request.readTimeoutMillis,
               onResponse = { code, headers -> response(code); rateLimit = AiErrorMapper.parseRateLimit(headers) },
+              onDone = { sawDone.set(true) },
             ).flowOn(transport).collect { payload ->
               started = true
               partialResponse = true
               GeminiCodec.parseStreamChunk(payload, state).forEach { emit(it) }
+            }
+            // R39.5 · A2: se Gemini chiude lo stream dopo una functionCall senza finishReason ne' [DONE],
+            // non si puo' sapere se il giro era finito o stava per arrivare MALFORMED_FUNCTION_CALL / MAX_TOKENS.
+            if (!sawDone.get() && state.finish == null && state.callIndex > 0) {
+              throw AiError.Parse("stream SSE terminato senza conferma dopo chiamata a strumento", UnconfirmedSseEnd())
             }
             if (!state.malformed) state.raw()?.let { emit(ChatDelta.Raw(it)) }
             emit(

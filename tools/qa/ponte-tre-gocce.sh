@@ -52,10 +52,10 @@ mkdir -p "$OUT"
 if ask dumpsys window policy | grep -Eq '^[[:space:]]*(showing=true|mIsShowing=true)|screenState=SCREEN_STATE_OFF'; then
   echo "schermo bloccato o spento: va sbloccato a mano" >&2; exit 3
 fi
-[ -z "$APK" ] || dev install -r -t -d "$APK" || exit 1
+[ -z "$APK" ] || dev install --user 0 -r -t -d "$APK" || exit 1
 ask pm path "$PKG" | grep -q '^package:' || { echo "manca $PKG: installarla o passare --apk" >&2; exit 1; }
 # Qualunque cosa succeda, la proprieta' torna com'e' per tutti e la galleria si chiude.
-finish() { ask setprop $PROP INFO; ask am force-stop "$PKG"; }
+finish() { ask setprop $PROP INFO; [ -n "${FG_APRI:-}" ] || ask am force-stop "$PKG"; }
 trap finish EXIT
 
 { date '+%F %T'; ask getprop ro.product.model; ask wm size; ask wm density; ask dumpsys package "$PKG" | grep -E 'versionName|lastUpdateTime'
@@ -80,8 +80,9 @@ one() {
   cool
   ask setprop $PROP $level
   dev logcat -c
-  ask am start -S -W -n "$PKG/$ACT" --es gallery.page measure --es measure.scene physics --es measure.journey drops \
-    --es measure.pieces "$drops" --es measure.warmup 5 --es measure.runs 2 > /dev/null
+  local extras=(--es gallery.page measure --es measure.scene physics --es measure.journey drops --es measure.pieces "$drops" --es measure.warmup 5 --es measure.runs 2)
+  # Con FG_APRI l'app la apre quel comando («<comando> <pacchetto> <extra...>», per esempio agent-device): se non ci riesce ci si ferma.
+  if [ -n "${FG_APRI:-}" ]; then $FG_APRI "$PKG" "${extras[@]}" || exit 1; else ask am start -S -W -n "$PKG/$ACT" "${extras[@]}" > /dev/null; fi
   # La frequenza si campiona sul dispositivo, con l'ora: ~200 letture, finche' dura la misura.
   dev shell "i=0; while [ \$i -lt 230 ]; do echo \$(cat /proc/uptime | cut -d' ' -f1) \$(cat $FREQ); i=\$((i+1)); sleep 0.1; done" \
     | tr -d '\r' > "$name.freq" &

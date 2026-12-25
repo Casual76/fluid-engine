@@ -1,0 +1,3 @@
+<resources>
+  <string name="fluid_update_bad_file_name">Can’t save the update with this file name.</string>
+</resources>

@@ -154,6 +154,8 @@ updater.install(update).collect { step ->
 **Comportamento — `download` e `installFile` separati (dalla 2.10.0).** `download` restituisce il `File` senza installare (stessa cartella `engine_updates`); `installFile` fa gli stessi controlli (checksum se dato, pacchetto, versione) e la stessa sessione per un APK
 arrivato in un altro modo. `expectedPackageName` e' **questa app** di serie, l'unico pacchetto che un auto-aggiornatore dovrebbe installare; per l'APK di un altro pacchetto lo si dice esplicitamente. `install()` e' rimasto identico.
 
+`download` accetta solo nomi semplici (R39.5). Rifiuta separatori, `..`, caratteri di controllo, collegamenti simbolici e destinazioni fuori da `cacheDir/engine_updates/` prima di contattare il server. La stessa regola vale per il nome ricavato dalla versione.
+
 **Trappole.**
 - **`Installed` puo' non arrivare mai.** Quando l'APK sostituisce l'app che sta girando, Android termina il processo: un auto-aggiornamento non e' garantito di poter raccontare il successo. Non costruire logica che dipende dal ricevere `Installed` nello stesso processo; se serve
   un «aggiornato!», controllalo al lancio dopo (versione corrente piu' alta della precedente).

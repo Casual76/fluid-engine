@@ -15,6 +15,7 @@ import dev.antigravity.fluidengine.foundation.AppUpdateInstallState
 import dev.antigravity.fluidengine.foundation.AvailableAppUpdate
 import dev.antigravity.fluidengine.net.EngineHttp
 import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
@@ -70,8 +71,7 @@ class AndroidAppUpdateInstaller(
     update: AvailableAppUpdate,
     onProgress: (AppUpdateInstallState.Downloading) -> Unit = {},
   ): File {
-    val directory = File(context.cacheDir, "engine_updates").apply { mkdirs() }
-    val target = File(directory, update.apkAsset.ifBlank { "update-${update.version}.apk" })
+    val target = withContext(Dispatchers.IO) { downloadTarget(update) }
     return http.download(
       url = update.downloadUrl,
       target = target,
@@ -79,6 +79,20 @@ class AndroidAppUpdateInstaller(
     ) { progress, downloaded, total ->
       onProgress(AppUpdateInstallState.Downloading(progress, downloaded, total))
     }
+  }
+
+  /** Anche il nome costruito dalla versione proviene dal catalogo. Non seguire collegamenti nella cache. */
+  private fun downloadTarget(update: AvailableAppUpdate): File {
+    val name = update.apkAsset.ifBlank { "update-${update.version}.apk" }
+    val message = context.getString(R.string.fluid_update_bad_file_name)
+    require(name != "." && ".." !in name && name.none { it in "/\\:" || it.isISOControl() }) { message }
+    val cache = context.cacheDir.canonicalFile
+    val directory = File(cache, "engine_updates")
+    require(!Files.isSymbolicLink(directory.toPath()) && directory.canonicalFile == directory) { message }
+    require(directory.isDirectory || directory.mkdirs() || directory.isDirectory) { message }
+    val target = File(directory, name)
+    require(!Files.isSymbolicLink(target.toPath()) && target.canonicalFile.parentFile == directory) { message }
+    return target
   }
 
   /**

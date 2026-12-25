@@ -179,12 +179,9 @@ internal class FluidNotifyCenterImpl(private val notify: FluidNotify) : FluidNot
   override fun setDigest(enabled: Boolean, times: List<Int>) {
     val clean = times.map { it.coerceIn(0, 24 * 60 - 1) }.distinct().sorted().ifEmpty { listOf(8 * 60, 18 * 60) }
     val queue = notify.store.read().digestQueue
-    notify.store.update { it.copy(digestEnabled = enabled, digestTimes = clean, digestQueue = if (enabled) it.digestQueue else emptyList()) }
+    notify.store.update { it.copy(digestEnabled = enabled, digestTimes = clean) }
     // Spegnere il riepilogo consegna subito ciò che aspettava: niente resta nascosto.
-    if (!enabled && queue.isNotEmpty()) {
-      notify.store.update { it.copy(digestQueue = queue) }
-      notify.deliverDigest()
-    }
+    if (!enabled && queue.isNotEmpty()) notify.deliverDigest()
     notify.armDigest()
     refreshSettings()
   }

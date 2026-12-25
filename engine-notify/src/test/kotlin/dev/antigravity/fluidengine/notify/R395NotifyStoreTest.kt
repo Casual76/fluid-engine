@@ -67,13 +67,18 @@ class R395NotifyStoreTest {
     assertFalse(store.writeFailed)
   }
 
+  /** Un file che non si leggerà mai più non deve fermare i promemoria nuovi per sempre: dopo un minuto si riparte. */
   @Test
   fun `se continua a non rispondere, il file di prima va accanto e non si copre`() {
     file.writeText(good)
     val kept = File(dir, "tenuto")
     Files.move(file.toPath(), kept.toPath())
     Files.createSymbolicLink(file.toPath(), file.toPath().fileName)
-    val store = FluidNotifyStore(file)
+    var now = 0L
+    val store = FluidNotifyStore(file) { now }
+    store.started()
+    store.read()
+    now = 61_000
     store.update { it.copy(digestTimes = listOf(9 * 60)) }
     store.flush()
     val aside = File(dir, "fluid_notify.json.bak")

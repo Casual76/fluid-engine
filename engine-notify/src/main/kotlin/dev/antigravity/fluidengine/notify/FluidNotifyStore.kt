@@ -40,8 +40,9 @@ import kotlinx.serialization.json.put
 // verità del processo anche se il disco rifiuta: così un promemoria messo in programma suona finché il processo vive.
 //
 // R39.5 · IA-1 · Un disco che non risponde per un istante all'avvio non è una memoria vuota: prima lo sembrava, e la prima
-// scrittura cancellava i promemoria. Adesso quella lettura non si ricorda, il cambio dopo rilegge, e se il file continua a
-// non leggersi va accanto (`.bak`) prima che il nuovo prenda il suo posto.
+// scrittura cancellava i promemoria. Adesso quella lettura non si ricorda e la prossima rilegge. Un cambio chiesto intanto
+// aspetta, e si rifà sopra i promemoria veri appena si leggono; fino ad allora non si scrive niente. Solo se il file non si
+// legge per un minuto intero si riparte, e lui va accanto (`.bak`).
 
 /** Un promemoria come sta nella memoria. [lastScheduledMillis] è l'ultimo appuntamento già consegnato. */
 internal data class FluidStoredReminder(
@@ -70,9 +71,12 @@ internal data class FluidNotifyMemory(
 
 /**
  * Il file della memoria, con accesso serializzato. La copia in memoria è la verità del processo; il disco la segue su un
- * filo suo ([Writer]), sempre con l'ultima versione.
+ * filo suo ([Writer]), sempre con l'ultima versione. [elapsed] è un orologio in millisecondi che va solo avanti.
  */
-internal class FluidNotifyStore(private val file: File?) {
+internal class FluidNotifyStore(
+  private val file: File?,
+  private val elapsed: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
+) {
   private var cached: FluidNotifyMemory? = null
 
   /** L'ultima versione ancora da scrivere, o null. */
@@ -99,13 +103,23 @@ internal class FluidNotifyStore(private val file: File?) {
   private var dirtyClears = false
 
   /**
-   * R39.5 · IA-1 · Il file c'era ma il disco non lo ha letto, e la memoria è ripartita da vuoto: prima di scrivere il file
-   * nuovo quello va accanto ([writeDirty]), mai coperto.
+   * R39.5 · IA-1 · I cambi chiesti mentre il disco non legge il file: si rifanno sopra la memoria vera appena si legge
+   * ([current]). Prima partivano da una memoria vuota, che poi copriva i promemoria.
    */
-  private var unreadOnDisk = false
+  private val waiting = ArrayList<(FluidNotifyMemory) -> FluidNotifyMemory>()
 
-  /** R39.5 · IA-1 · L'ultima lettura non è riuscita per il disco: l'avviso si dà una volta, e si toglie alla lettura buona. */
-  private var diskSilent = false
+  /** Vero mentre [catchUp] sta riprovando. */
+  private var catching = false
+
+  /** Da quando il disco non legge il file ([elapsed]), o `null`: l'avviso si dà una volta, e si toglie alla lettura buona. */
+  private var silentSince: Long? = null
+
+  /**
+   * Il file non si è letto per [GiveUpMillis] e la memoria è ripartita: prima di scrivere il file nuovo quello va accanto
+   * ([writeDirty]), mai coperto. [unreadable] allora resta: di quello che c'era dentro non si sa niente.
+   */
+  private var gaveUp = false
+  private var unreadOnDisk = false
 
   /** R38 · M-160 · Vero mentre [writeDirty] sta scrivendo e spostando il file su disco (sotto il monitor dello store). */
   private var writing = false
@@ -123,12 +137,21 @@ internal class FluidNotifyStore(private val file: File?) {
     running = true
   }
 
+  /** La memoria. Se il disco adesso non legge il file sono solo i cambi in attesa, e la prossima chiamata riprova. */
   @Synchronized
-  fun read(): FluidNotifyMemory {
+  fun read(): FluidNotifyMemory = current() ?: provisional()
+
+  /** La memoria vera coi cambi in attesa rifatti sopra, o `null` se il disco adesso non la legge. */
+  private fun current(): FluidNotifyMemory? {
     cached?.let { return it }
-    // Una lettura che il disco non ha saputo fare non si ricorda: la prossima riprova.
-    return load()?.also { cached = it } ?: FluidNotifyMemory()
+    val loaded = load() ?: return null
+    if (waiting.isEmpty()) return loaded.also { cached = it }
+    val caught = waiting.fold(loaded) { memory, change -> change(memory) }
+    waiting.clear()
+    return keep(caught)
   }
+
+  private fun provisional(): FluidNotifyMemory = waiting.fold(FluidNotifyMemory()) { memory, change -> change(memory) }
 
   /** La memoria sul disco, vuota se il file non c'è; `null` se il file c'è (o forse c'è) e il disco adesso non lo legge. */
   private fun load(): FluidNotifyMemory? {
@@ -136,15 +159,20 @@ internal class FluidNotifyStore(private val file: File?) {
     val text = try {
       readOrAbsent(target)?.decodeToString() ?: return FluidNotifyMemory()
     } catch (_: IOException) {
-      if (!diskSilent) {
-        diskSilent = true
+      val since = silentSince
+      if (since == null) {
+        silentSince = elapsed()
         unreadable = -1
         onTrouble?.invoke()
+      } else if (waiting.isNotEmpty() && elapsed() - since >= GiveUpMillis) {
+        gaveUp = true
+        unreadOnDisk = true
+        return FluidNotifyMemory()
       }
       return null
     }
-    val back = diskSilent
-    diskSilent = false
+    val back = silentSince != null
+    silentSince = null
     val decoded = runCatching { FluidNotifyCodec.decodeCounting(text) }.getOrNull()
     if (decoded == null || decoded.second > 0) {
       // Rovinato, tutto o in parte: la copia com'era, prima che la prossima scrittura la sostituisca.
@@ -161,8 +189,33 @@ internal class FluidNotifyStore(private val file: File?) {
 
   @Synchronized
   fun update(change: (FluidNotifyMemory) -> FluidNotifyMemory): FluidNotifyMemory {
-    val now = cached ?: load() ?: FluidNotifyMemory().also { unreadOnDisk = true }
-    val next = change(now)
+    current()?.let { return keep(change(it)) }
+    waiting += change
+    current()?.let { return it } // aspettava già da troppo: si riparte
+    if (!writeFailed) {
+      writeFailed = true
+      onTrouble?.invoke()
+    }
+    catchUp()
+    return provisional()
+  }
+
+  /** Riprova a leggere il file sul filo delle scritture, per poco più di un secondo; poi riprova la prossima chiamata. */
+  private fun catchUp() {
+    if (catching) return
+    catching = true
+    Writer.execute {
+      for (pause in CatchUpPauses) {
+        Thread.sleep(pause)
+        if (synchronized(this) { current() } != null) break
+      }
+      synchronized(this) { catching = false }
+      // Subito, e non in fondo alla fila: chi aspetta le scritture già chieste ([flush], [afterWrites]) aspetta anche questa.
+      writeDirty()
+    }
+  }
+
+  private fun keep(next: FluidNotifyMemory): FluidNotifyMemory {
     cached = next
     if (file != null) {
       dirty = next
@@ -190,14 +243,15 @@ internal class FluidNotifyStore(private val file: File?) {
     val ok = try {
       runCatching {
         target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, target.name + ".tmp")
+        temp.writeText(FluidNotifyCodec.encode(memory))
         if (synchronized(this) { unreadOnDisk }) {
-          // Se non si sposta, non si scrive: l'errore si vede in «Le notifiche non arrivano?», e la scrittura dopo riprova.
+          // Solo adesso che quello nuovo è scritto. Se non si sposta non si copre: l'errore si vede in «Le notifiche non
+          // arrivano?», e la scrittura dopo riprova.
           val aside = File(target.parentFile, target.name + ".bak").toPath()
           if (!Files.notExists(target.toPath())) Files.move(target.toPath(), aside, StandardCopyOption.REPLACE_EXISTING)
           synchronized(this) { unreadOnDisk = false }
         }
-        val temp = File(target.parentFile, target.name + ".tmp")
-        temp.writeText(FluidNotifyCodec.encode(memory))
         // In un colpo solo: niente «cancella e rinomina», che con una morte in mezzo lasciava la memoria vuota.
         Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
       }.isSuccess
@@ -205,7 +259,7 @@ internal class FluidNotifyStore(private val file: File?) {
       synchronized(this) { writing = false }
     }
     // Una scrittura riuscita riscrive tutto: dopo l'avvio spegne anche la spia del file rovinato (R2 n. 11, R4).
-    val healed = ok && clears && unreadable != 0
+    val healed = ok && clears && unreadable != 0 && !synchronized(this) { gaveUp }
     if (healed) unreadable = 0
     if (writeFailed == ok || healed) {
       writeFailed = !ok
@@ -221,7 +275,7 @@ internal class FluidNotifyStore(private val file: File?) {
 
   /** Vero se ci sono scritture su disco ancora in sospeso o in corso per questo file. */
   @Synchronized
-  fun hasPendingWrites(): Boolean = file != null && (dirty != null || writing)
+  fun hasPendingWrites(): Boolean = file != null && (dirty != null || writing || catching)
 
   /** Esegue [done] sul filo delle scritture, dopo quelle già chieste. */
   fun afterWrites(done: () -> Unit) {
@@ -231,10 +285,18 @@ internal class FluidNotifyStore(private val file: File?) {
   /** Dimentica la copia in memoria (le prove simulano un processo nuovo). */
   fun forget() {
     flush()
-    synchronized(this) { cached = null }
+    synchronized(this) {
+      cached = null
+      waiting.clear()
+    }
   }
 
   private companion object {
+    /** Dopo quanto un file che non si legge non si aspetta più. */
+    const val GiveUpMillis = 60_000L
+
+    val CatchUpPauses = longArrayOf(0L, 250L, 1_000L)
+
     /** Il filo delle scritture, uno per il processo; si spegne da solo quando non c'è niente da scrivere. */
     val Writer: ThreadPoolExecutor = ThreadPoolExecutor(
       1, 1, 2L, TimeUnit.SECONDS, LinkedBlockingQueue(),

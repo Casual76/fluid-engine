@@ -49,7 +49,7 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
     - **`StoreBackupJob.run()`** con la sessione che non si legge risponde `Locked`, e il lavoro riprova.
   - **La persona:** `PersonaStore.create` non riscrive più la radice se il disco non risponde; una radice rimasta sola va accanto (`persona-radice.bin.rotto-<ora>`). `wipe()` prova tutti i file e, se qualcosa resta, lancia `IOException`.
   - **La rubrica vuota non copre quella del server.** Se lo stato delle persone è ripartito da vuoto, `exportRubrica` si rifiuta (`IOException`) finché `importRubrica` non ha ripreso la copia, anche dopo un riavvio. `PeopleClient.rubricaRestarted` lo dice; se la copia non si può più aprire, `acceptRestartedRubrica()` la abbandona, ma solo dopo una risposta della persona.
-  - **Registro a blob** (`BlobSyncStore`): leggere non salva più. **Promemoria:** un file che non si legge va accanto (`.bak`) invece di sparire. **Aria:** una foto o una trascrizione già pagate non si buttano se all'avvio il disco non risponde.
+  - **Registro a blob** (`BlobSyncStore`): leggere non salva più. **Promemoria:** se all'avvio il file non si legge, un cambio chiesto intanto aspetta e si aggiunge ai promemoria di prima; solo dopo un minuto si riparte, col file accanto (`.bak`). **Aria:** una foto o una trascrizione già pagate non si buttano se all'avvio il disco non risponde.
   - Prove: `FluidStoredFilesTest`, `R395IA1HostTest`, `R395UnreadableSessionTest`, `R395IA1PeopleTest`, `R395BlobSyncStoreTest`, `R395NotifyStoreTest`, `R395ResultsTest`.
 
 ## 4.0.0 - in lavorazione

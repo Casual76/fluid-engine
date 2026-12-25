@@ -359,8 +359,9 @@ colpo solo; la copia in memoria resta la verità del processo anche se il disco 
 promemoria» si spegne alla prima scrittura riuscita, che riscrive tutto: per una scrittura fallita, la prossima; per un
 file rovinato, la prima di un cambio venuto dopo l'avvio (R4: le scritture che l'avvio fa da sé, rimettendo i
 promemoria, non la spengono, se no la pagina non avrebbe il tempo di dirlo). La copia `.bak` resta nello spazio
-privato dell'app senza scadenza. Se all'avvio il disco non risponde (R39.5, IA-1) la memoria non si crede vuota: il cambio
-dopo rilegge il file, e se ancora non si legge lo mette accanto (`.bak`) prima di scrivere il nuovo.
+privato dell'app senza scadenza. Se all'avvio il disco non risponde (R39.5, IA-1) la memoria non si crede vuota: un cambio
+chiesto intanto aspetta, e si rifà sopra i promemoria veri appena si leggono. Fino ad allora il file non si tocca, e la riga
+«Memoria dei promemoria» è accesa. Se non si legge per un minuto intero si riparte, e il file va accanto (`.bak`).
 
 ## I numeri
 

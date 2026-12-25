@@ -90,7 +90,8 @@ uscita da remoto e' rimasta a meta'**. `Confirmed(StoreTooOld("state"))`: lo Sto
 non sa dire di nessuna uscita (stessa condizione). `Confirmed(SignedIn | SignedOut)`: lo stato letto dal vivo, con l'uscita
 da remoto gia' pulita e registrata. `PendingWipe`: un'uscita da remoto ancora da verificare o pulire. `Inconclusive`: solo
 un guasto che passa, con lo Store presente (`unavailable` del provider, una chiamata fallita, `state` illeggibile): si
-riprova al prossimo avviso o in primo piano. Un'app che apre il cancello d'avvio solo con uno stato confermato apre con
+riprova al prossimo avviso o in primo piano. Dalla R39.5 un'uscita vista e non finita si finisce anche qui, e fino ad allora la
+risposta e' `PendingWipe`. Un'app che apre il cancello d'avvio solo con uno stato confermato apre con
 ogni `Confirmed`, e mostra «Installa» o «Aggiorna Pampa Store» per `NoStore` e `StoreTooOld`: prima della R37 restava a
 riprovare per sempre se l'utente disinstallava lo Store. `refresh()` e gli stati pubblicati non cambiano.
 

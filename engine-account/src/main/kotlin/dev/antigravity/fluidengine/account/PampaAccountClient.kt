@@ -109,12 +109,13 @@ sealed interface RemoteWipeSyncResult {
    * Un guasto **temporaneo**: lo Store c'è ma non ha dato una risposta che si capisce (`unavailable` del provider, una
    * chiamata fallita, uno `state` illeggibile). Non vuol dire che lo Store manca né che è vecchio: si riprova, al
    * prossimo avviso o al ritorno in primo piano. Da R37 (FW-13) non copre più «nessuno Store» né «Store troppo vecchio»,
-   * che sono [Confirmed].
+   * che sono [Confirmed]. Dalla R39.5 non copre un'uscita vista e non finita: quella si finisce anche se lo Store non
+   * risponde, e fino ad allora è [PendingWipe].
    */
   data object Inconclusive : RemoteWipeSyncResult
   /**
    * Un'uscita da remoto richiede ancora verifica o pulizia. Vale anche quando **lo Store di adesso non la dice più**
-   * (sparito, troppo vecchio, o uno nuovo senza uscita): un'uscita vista e non finita resta in sospeso in una chiave
+   * (sparito, troppo vecchio, che non risponde, o uno nuovo senza uscita): un'uscita vista e non finita resta in sospeso in una chiave
    * durevole (revisione R37), e finché c'è la risposta è questa, mentre la pulizia si rifà con i gestori di [PampaAccountClient.onWiped].
    * Senza nessun gestore registrato resta qui, come con un'uscita viva. Finisce a pulizia riuscita e registrata.
    */
@@ -358,7 +359,7 @@ class PampaAccountClient(
   private suspend fun syncRemoteWipe(backoffMode: WipeBackoffMode): RemoteWipeSyncResult = withContext(Dispatchers.IO) {
     if (inWipeHandler()) return@withContext RemoteWipeSyncResult.PendingWipe
     when (val read = sessionLock.withLock { refreshStore() }) {
-      StoreRead.Unsure -> RemoteWipeSyncResult.Inconclusive
+      StoreRead.Unsure -> finishWithoutAnswer(backoffMode)
       is StoreRead.Settled -> settle(read.state, live = false, backoffMode = backoffMode)
       is StoreRead.Live -> when (if (read.exit == null) Wipe.Done else wipeIfConfirmed(read.exit, backoffMode)) {
         Wipe.Done -> settle(read.state, live = true, backoffMode = backoffMode)
@@ -382,6 +383,18 @@ class PampaAccountClient(
       Wipe.Pending -> RemoteWipeSyncResult.PendingWipe
       Wipe.Unknown -> RemoteWipeSyncResult.Inconclusive
     }
+  }
+
+  /**
+   * R39.5 · E-321 · Lo Store c'è ma non ha risposto. Un'uscita vista e non finita non lo aspetta: l'aveva già confermata lui, e
+   * i dati di prima vanno tolti. Prima la risposta era [RemoteWipeSyncResult.Inconclusive] senza guardarla, e un'app che dopo
+   * un po' si apre lo stesso li mostrava. A pulizia finita resta `Inconclusive`: chi c'è adesso non si sa.
+   */
+  private suspend fun finishWithoutAnswer(backoffMode: WipeBackoffMode): RemoteWipeSyncResult {
+    val at = unfinishedExit(live = false) ?: 0L
+    if (at == 0L) return RemoteWipeSyncResult.Inconclusive
+    if (cache == null || finishPendingExit(at, backoffMode) == Wipe.Pending) return RemoteWipeSyncResult.PendingWipe
+    return RemoteWipeSyncResult.Inconclusive
   }
 
   private suspend fun refreshStore(): StoreRead {

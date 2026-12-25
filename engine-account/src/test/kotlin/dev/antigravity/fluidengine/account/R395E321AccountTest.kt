@@ -50,7 +50,18 @@ class R395E321AccountTest {
     put("remoteExitAt", at)
   }
 
-  @After fun forget() = instance().set(null, null)
+  /** Un messaggio che dice di essere lungo 7 byte e ne ha uno: la scrittura interrotta dallo spegnimento. */
+  private val ruined = byteArrayOf(0x0a, 7, 0x0a)
+
+  @After fun forget() {
+    instance().set(null, null)
+    forgetExits()
+  }
+
+  /** Il secondo file, come su un altro telefono. */
+  private fun forgetExits() {
+    app.getSharedPreferences("pampa_account_exits", Context.MODE_PRIVATE).edit().clear().commit()
+  }
 
   private fun instance() = DataStoreAccountCache::class.java.getDeclaredField("instance").apply { isAccessible = true }
 
@@ -148,13 +159,16 @@ class R395E321AccountTest {
       return client(DataStoreAccountCache.of(context)) { said }
     }
 
-    fun breakTheCopy() {
+    fun loseTheCopy() {
+      files = tmp.newFolder()
+    }
+
+    fun breakTheCopy(bytes: ByteArray = ruined) {
       val next = tmp.newFolder()
       files.copyRecursively(next, overwrite = true)
       files = next
-      // Un messaggio che dice di essere lungo 7 byte e ne ha uno: la scrittura interrotta dallo spegnimento.
       File(files, "datastore").mkdirs()
-      File(files, "datastore/pampa_account.preferences_pb").writeBytes(byteArrayOf(0x0a, 7, 0x0a))
+      File(files, "datastore/pampa_account.preferences_pb").writeBytes(bytes)
     }
   }
 
@@ -190,6 +204,67 @@ class R395E321AccountTest {
     val later = phone.boot().apply { onWiped { runs++ } }
     assertEquals(RemoteWipeSyncResult.Confirmed(AccountState.SignedOut), later.syncRemoteWipe())
     assertEquals("era stata chiesta, e si finisce", 1, runs)
+  }
+
+  // «Vuota» senza passare dal gestore della corruzione: zero byte per DataStore sono un file buono e vuoto, e un file che
+  // manca (il disco pieno non ha lasciato scrivere quello nuovo) è un file mai nato.
+  private val emptied: List<Phone.() -> Unit> = listOf({ breakTheCopy(ByteArray(0)) }, { loseTheCopy() })
+
+  @Test fun `una copia ripartita da vuoto non fa rifare un'uscita già finita`() = runBlocking {
+    for (empty in emptied) {
+      val phone = Phone()
+      var runs = 0
+      phone.said = exitedAt(1_764_000_000_000)
+      phone.boot().apply { onWiped { runs++ } }.syncRemoteWipe()
+      assertEquals(1, runs)
+
+      // Due volte: la prima lettura della copia vuota non deve cancellare i segni che stanno nel secondo file.
+      repeat(2) {
+        phone.empty()
+        val later = phone.boot().apply { onWiped { runs++ } }
+        later.restoreCache()
+        assertEquals(RemoteWipeSyncResult.Confirmed(AccountState.SignedOut), later.syncRemoteWipe())
+        assertEquals("era già finita: i dati nuovi restano", 1, runs)
+      }
+      forgetExits()
+    }
+  }
+
+  @Test fun `una copia ripartita da vuoto non fa dimenticare un'uscita vista e non finita`() = runBlocking {
+    for (empty in emptied) {
+      val phone = Phone()
+      phone.said = exitedAt(1_764_000_000_000)
+      phone.boot().apply { onWiped { throw IOException("la pulizia è caduta a metà") } }.syncRemoteWipe()
+
+      phone.empty()
+      phone.said = nobody
+      var runs = 0
+      val later = phone.boot().apply { onWiped { runs++ } }
+      later.restoreCache()
+      assertEquals(RemoteWipeSyncResult.Confirmed(AccountState.SignedOut), later.syncRemoteWipe())
+      assertEquals("era stata chiesta, e si finisce", 1, runs)
+      later.syncRemoteWipe()
+      assertEquals("una volta sola", 1, runs)
+      forgetExits()
+    }
+  }
+
+  /** La copia si è rovinata con la R39.4: il secondo file non esiste ancora, e di che cosa era finito non resta traccia. */
+  @Test fun `una copia già vuota al primo avvio dopo l'aggiornamento aspetta una richiesta nuova`() = runBlocking {
+    for (bytes in listOf(ByteArray(0), ruined)) {
+      val phone = Phone()
+      phone.breakTheCopy(bytes)
+      phone.said = exitedAt(1_764_000_000_000)
+      var runs = 0
+      val account = phone.boot().apply { onWiped { runs++ } }
+      account.restoreCache()
+      account.syncRemoteWipe()
+      assertEquals("non si sa se era finita: non si cancella", 0, runs)
+      phone.said = exitedAt(System.currentTimeMillis() + 60_000)
+      account.syncRemoteWipe()
+      assertEquals("un'uscita chiesta adesso si fa", 1, runs)
+      forgetExits()
+    }
   }
 
   @Test fun `il file rovinato resta accanto, e la copia riparte`() = runBlocking {

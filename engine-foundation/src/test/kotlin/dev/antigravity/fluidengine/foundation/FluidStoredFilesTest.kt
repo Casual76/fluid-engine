@@ -42,14 +42,18 @@ class FluidStoredFilesTest {
   }
 
   @Test
-  fun `un file rovinato va accanto, e se ne tengono due`() {
+  fun `di un file rovinato va accanto una copia, e se ne tengono due`() {
     val file = File(tmp.root, "tema.pb")
     for (day in 1L..3L) {
       file.writeText("rovinato il giorno $day")
       assertEquals(File(tmp.root, "tema.pb.rovinato-$day"), setAsideDamaged(file, now = day))
-      assertFalse(file.exists())
+      // DataStore lo rilegge subito dopo: se non lo trovasse, butterebbe il valore con cui ripartire.
+      assertEquals("il file resta dov'è", "rovinato il giorno $day", file.readText())
     }
+    // Chi non riesce a ripartire ci riprova, sullo stesso file: la copia c'è già.
+    assertEquals(File(tmp.root, "tema.pb.rovinato-3"), setAsideDamaged(file, now = 4L))
     assertEquals(listOf("rovinato il giorno 2", "rovinato il giorno 3"), damagedCopiesOf(file).map { it.readText() })
+    file.delete()
     assertNull("un file che manca non si mette da parte", setAsideDamaged(file, now = 9L))
     assertEquals(2, damagedCopiesOf(file).size)
   }

@@ -5,6 +5,8 @@ import dev.antigravity.fluidengine.account.crypto.PampaCrypto
 import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
 import dev.antigravity.fluidengine.foundation.readOrAbsent
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.GeneralSecurityException
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -269,11 +271,8 @@ class PeopleChatGrants(
       file.parentFile?.mkdirs()
       val t = tmp()
       t.writeBytes(seal.seal(json.toString().toByteArray()))
-      if (!t.renameTo(file)) {
-        // Su Windows (le prove) la rinomina non sostituisce: si toglie il vecchio solo adesso, col nuovo già scritto.
-        file.delete()
-        check(t.renameTo(file)) { "non riesco a scrivere ${file.name}" }
-      }
+      // R39.5 · IA-1 · Un colpo solo: se non riesce i permessi di prima restano.
+      Files.move(t.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     } catch (x: Exception) {
       // F8.126b · La memoria torna a quella del disco: un cambio non scritto non vale.
       records = null

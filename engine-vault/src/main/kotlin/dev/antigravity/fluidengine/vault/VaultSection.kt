@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.ProviderException
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.Job
@@ -1001,11 +1002,15 @@ class VaultSection internal constructor(
       moveIntoPlace(temp, target)
     }
 
-    /** Mette [temp] (già sul disco) al posto di [target] con un solo scambio; dove `ATOMIC_MOVE` non c'è, il ripiego. */
+    /**
+     * Mette [temp] (già sul disco) al posto di [target] con un solo scambio; dove `ATOMIC_MOVE` non c'è, il ripiego. R39.5 ·
+     * E-312 · Solo lì: il ripiego di Android prima toglie [target] e poi rinomina, e dopo un altro errore (il disco pieno)
+     * poteva non restare nessuno dei due. Se lo scambio non riesce esce l'errore, e [target] è quello di prima.
+     */
     fun moveIntoPlace(temp: File, target: File) {
       try {
         Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-      } catch (e: IOException) {
+      } catch (_: AtomicMoveNotSupportedException) {
         Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
       }
     }

@@ -9,6 +9,7 @@ import dev.antigravity.fluidengine.people.crypto.ChatTypes
 import dev.antigravity.fluidengine.people.crypto.PersonCard
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.UnrecoverableKeyException
 import java.util.TreeMap
 import kotlinx.serialization.json.Json
@@ -619,14 +620,11 @@ class PeopleStateStore(private val file: File, private val vault: PersonVault) {
       file.parentFile?.mkdirs()
       val tmp = File(file.parentFile, file.name + ".nuovo")
       tmp.writeBytes(vault.seal(PersonKeyRole.WORK, state.toJson().toString().toByteArray(), AAD))
-      if (!tmp.renameTo(file)) {
-        file.delete()
-        check(tmp.renameTo(file)) { "non riesco a scrivere ${file.name}" }
-      }
+      // R39.5 · IA-1 · Un colpo solo: se non riesce il file di prima resta, e non si toglie per riprovare.
+      Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
       cached = state
     } catch (x: Throwable) {
-      // Il file di prima c'è: la memoria torna a lui. Senza (solo dove la rinomina non sostituisce, e il vecchio è già
-      // tolto) la memoria resta com'è: è l'unica copia.
+      // Il file di prima c'è: la memoria torna a lui. Senza (non è mai stato scritto) la memoria resta com'è: è l'unica copia.
       if (!Files.notExists(file.toPath())) cached = null
       throw x
     }

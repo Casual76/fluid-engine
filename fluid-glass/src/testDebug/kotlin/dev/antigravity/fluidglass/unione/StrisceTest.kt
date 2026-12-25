@@ -44,10 +44,10 @@ class StrisceTest : BancoVero() {
     else -> {}
   }
 
-  /** Tutto il percorso, un'immagine a grandezza vera per ogni momento fermo. */
-  private fun steps(folder: String, theme: ThemeMode) {
-    settings = EngineSettings(themeMode = theme); show(Step.Drop); shot().recycle(); frames(110); settle(); save("$folder/1-goccia.png")
-    for (to in Step.entries.drop(1)) {
+  /** Il percorso da [from] a [until], un'immagine a grandezza vera per ogni momento fermo. */
+  private fun steps(folder: String, theme: ThemeMode, from: Step = Step.Drop, until: Step = Step.Engine) {
+    settings = EngineSettings(themeMode = theme); show(from); shot().recycle(); frames(110); settle(); if (from == Step.Drop) save("$folder/1-goccia.png")
+    for (to in Step.entries.filter { it > from && it <= until }) {
       if (to == Step.Collect) { click("Cratere"); frames(75); shot().let { Banco.save(it, "$folder/7-entrando.png"); it.recycle() }; while (journey.step != to) frame() } else ui { journey.next() }
       settle(); val n = to.ordinal + 1; save("$folder/$n-${to.key}.png")
       if (to == Step.Place || to == Step.Engine) continue
@@ -57,8 +57,11 @@ class StrisceTest : BancoVero() {
 
   @Test fun telefonoChiaro() = steps("passi/telefono-chiaro", ThemeMode.LIGHT)
   @Test fun telefonoScuro() = steps("passi/telefono-scuro", ThemeMode.DARK)
-  @Test @Config(qualifiers = Tablet) fun tabletChiaro() = steps("passi/tablet-chiaro", ThemeMode.LIGHT)
-  @Test @Config(qualifiers = Tablet) fun tabletScuro() = steps("passi/tablet-scuro", ThemeMode.DARK)
+  // Il tablet ha tre volte i punti: in due meta', che un lotto resti breve.
+  @Test @Config(qualifiers = Tablet) fun tabletChiaroPrima() = steps("passi/tablet-chiaro", ThemeMode.LIGHT, until = Step.Draw)
+  @Test @Config(qualifiers = Tablet) fun tabletChiaroDopo() = steps("passi/tablet-chiaro", ThemeMode.LIGHT, from = Step.Draw)
+  @Test @Config(qualifiers = Tablet) fun tabletScuroPrima() = steps("passi/tablet-scuro", ThemeMode.DARK, until = Step.Draw)
+  @Test @Config(qualifiers = Tablet) fun tabletScuroDopo() = steps("passi/tablet-scuro", ThemeMode.DARK, from = Step.Draw)
   @Test @Config(qualifiers = Mezzo) fun mezzoChiaro() = steps("passi/mezzo-chiaro", ThemeMode.LIGHT)
   @Test @Config(qualifiers = Mezzo) fun mezzoScuro() = steps("passi/mezzo-scuro", ThemeMode.DARK)
   @Test @Config(sdk = [32]) fun telefonoAndroid12() = steps("passi/android-12", ThemeMode.LIGHT)
@@ -68,9 +71,9 @@ class StrisceTest : BancoVero() {
     val taken = ArrayList<Bitmap>(); go(); film(length, every, taken); sheet(taken, name, height); settle()
   }
 
-  private fun forward(folder: String, height: Int, every: Int) {
-    settings = EngineSettings(); show(Step.Drop); shot().recycle(); frames(110); settle()
-    for (to in Step.entries.drop(1)) {
+  private fun forward(folder: String, height: Int, every: Int, from: Step = Step.Drop, until: Step = Step.Engine) {
+    settings = EngineSettings(); show(from); shot().recycle(); frames(110); settle()
+    for (to in Step.entries.filter { it > from && it <= until }) {
       val n = to.ordinal
       if (to == Step.Collect) enter(folder, height, every) else passage("$folder/$n-${n + 1}-avanti.png", height, every = every) { ui { journey.next() } }
       check(journey.step == to); settle()
@@ -99,7 +102,8 @@ class StrisceTest : BancoVero() {
   // A un punto per dp: sono piu' di duecento disegni, e qui li fa il processore.
   @Test @Config(qualifiers = TelefonoLeggero) fun avantiTelefono() = forward("passaggi/telefono", 780, 6)
   @Test @Config(qualifiers = TelefonoLeggero) fun indietroTelefono() = backward("passaggi/telefono", 780, 6)
-  @Test @Config(qualifiers = Tablet) fun avantiTablet() = forward("passaggi/tablet", 420, 11)
+  @Test @Config(qualifiers = Tablet) fun avantiTabletPrima() = forward("passaggi/tablet", 420, 11, until = Step.Throw)
+  @Test @Config(qualifiers = Tablet) fun avantiTabletDopo() = forward("passaggi/tablet", 420, 11, from = Step.Throw)
   @Test @Config(qualifiers = Tablet) fun indietroTablet() = backward("passaggi/tablet", 420, 11)
 }
 

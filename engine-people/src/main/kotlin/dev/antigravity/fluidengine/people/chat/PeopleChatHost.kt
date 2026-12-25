@@ -49,6 +49,10 @@ interface PeopleChatHost {
    * F8.126b · L'account, l'ingresso e la persona di adesso **in una lettura sola** ([ChatSession]). Lo Store vero la
    * scrive sopra un'unica lettura della sua sessione (lo stato dell'account e il cliente delle persone presi insieme). Di
    * serie legge [signedIn] e poi [people]: va bene solo dove i due non cambiano fra una lettura e l'altra (le prove).
+   *
+   * R39.5 · IA-1 · `null` vuol dire «nessuno è entrato», ed è certo: Mail butta il suo permesso. Se **per ora non si sa** (la
+   * sessione non si legge, o si legge e le persone non sono ancora ricollegate) si lancia [java.io.IOException]: Mail
+   * riceve `unavailable`, tiene il permesso e riprova.
    */
   fun session(): ChatSession? = signedIn()?.let { ChatSession(it, people()) }
 

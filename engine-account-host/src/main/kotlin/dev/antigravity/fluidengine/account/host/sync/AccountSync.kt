@@ -157,7 +157,7 @@ class PlacesSync(
   private fun keys(): AppKeySet? = keyring.sharedKeys(PampaLabels.SHARED_PLACES)
 
   suspend fun sync(): StoreSyncResult {
-    val s = when (val now = session.settled()) {
+    val s = when (val now = session.state.value) {
       is HostSession.SignedIn -> now
       is HostSession.Unreadable -> return StoreSyncResult.Locked
       HostSession.SignedOut -> return StoreSyncResult.SignedOut
@@ -218,7 +218,7 @@ class AppearanceSync(
   private val store: AppearanceStore,
 ) {
   suspend fun sync(): StoreSyncResult {
-    when (session.settled()) {
+    when (session.state.value) {
       is HostSession.SignedIn -> Unit
       is HostSession.Unreadable -> return StoreSyncResult.Locked
       HostSession.SignedOut -> return StoreSyncResult.SignedOut

@@ -310,7 +310,7 @@ dentro. Quando il file della sessione c'è ma non si legge, `restore()` dà `Hos
 | `why` | che cosa è successo | che cosa fa lo Store |
 |---|---|---|
 | `LOCKED` | il telefono non è ancora stato sbloccato dall'accensione | richiama `restore()` dopo lo sblocco |
-| `RETRY` | il disco o il Keystore non rispondono adesso | richiama `restore()` fra poco, o al ritorno in primo piano |
+| `RETRY` | il disco o il Keystore non rispondono adesso | richiama `restore()` fra poco, o al ritorno in primo piano; se dura, offre anche «rientra» |
 | `LOST` | la chiave è persa, o il file è rovinato o rimasto vuoto | dice «rientra nell'account»: `adopt` funziona da qui |
 
 **In nessuno dei tre si cancella qualcosa**: persona, rubrica, gruppi e sigilli si tolgono solo quando la persona è uscita, o
@@ -318,7 +318,20 @@ quando l'ha fatta uscire il server. Un'eliminazione rimasta a metà si finisce s
 chiesta, mai deducendola da un file o da una chiave che non si vede. Un `when` completo su `HostSession` va completato con
 questo caso. **Attenzione a `state as? HostSession.SignedIn`**: compila lo stesso, e su `Unreadable` dà `null` come su «uscito».
 Chi da lì cancella si ferma prima, con `if (state is HostSession.Unreadable) return`.
-Alle app il provider risponde `unavailable`: tengono lo stato che sapevano e non staccano la sincronizzazione.
+Alle app il provider risponde `unavailable`: tengono lo stato che sapevano e non staccano la sincronizzazione. Anche per ogni
+`chat.*`, senza chiedere al gestore della Chat: Mail tiene il suo permesso e riprova.
+
+- **Rileggere.** Lo stato lo cambia solo `restore()`, e non avvisa nessuno: niente nell'engine rilegge da sé. Se si torna dentro
+  lo Store ricollega le persone e la Chat **come all'avvio** (è la stessa entrata, non una nuova), e per ultimo avvisa le app con
+  `state`. Nel mezzo `PeopleChatHost.session()` lancia `IOException`, non `null`: `null` vuol dire «nessuno è entrato».
+- **Rientrare.** `adopt` funziona da ognuno dei tre e non toglie nessun file: custodia, persone e luoghi restano. Quello che
+  era chiuso con una chiave persa non si apre più comunque: va accanto, e si riprende dal server. Se quella chiave c'è ancora
+  col suo nome, `KeystoreCustodyVault.seal` la sostituisce: prima il rientro falliva ogni volta. Se invece il Keystore
+  continua a non rispondere anche a chi scrive, `adopt` dà `IOException`: si riprova. L'ultima strada è `signOut()`, che toglie la
+  custodia da questo telefono: solo se la persona lo sceglie, sapendo che per riaprire i dati servirà una porta (il codice di
+  recupero, una passkey, un altro telefono).
+- **Il backup.** `StoreBackupJob.run()` risponde `Locked`, e WorkManager riprova. `AccountHostOwner.storeBackupJob()` deve dare il
+  lavoro anche in `Unreadable`: un `null` lo chiude come riuscito.
 Il provider, i token e le sincronizzazioni riprovano da soli `LOCKED` e `RETRY` a ogni richiesta.
 
 **Gli avvisi alle app (F10.8)** (`AccountChangedBroadcaster`). Un broadcast esplicito per app, solo a quelle col

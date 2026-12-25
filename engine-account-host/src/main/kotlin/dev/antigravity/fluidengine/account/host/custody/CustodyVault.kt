@@ -92,14 +92,38 @@ open class KeystoreCustodyVault(
     unlockedDeviceRequired = keyClass == KeyClass.MOTHER && sdkInt >= config.unlockedRequiredFromApi,
   )
 
+  /**
+   * R39.5 · IA-1 · Se la chiave c'è ancora ma è **persa di sicuro** (`Invalidated`), si toglie e se ne fa una nuova: quello che
+   * chiudeva non si apre più comunque, e senza una chiave nuova dalla sessione persa non si potrebbe rientrare. Un Keystore che
+   * adesso non risponde invece è [IOException], e la chiave resta.
+   */
   override fun seal(keyClass: KeyClass, plaintext: ByteArray, aad: ByteArray): ByteArray = guarded(keyClass) {
-    synchronized(this) {
-      if (!keystore.contains(alias(keyClass))) strongBoxBacked[keyClass] = keystore.createSecretKey(alias(keyClass), specFor(keyClass)).strongBox
+    synchronized(this) { if (!keystore.contains(alias(keyClass))) create(keyClass) }
+    try {
+      sealNow(keyClass, plaintext, aad)
+    } catch (_: VaultException.Invalidated) {
+      synchronized(this) {
+        try {
+          // Un altro filo può averla già rifatta.
+          sealNow(keyClass, plaintext, aad)
+        } catch (_: VaultException.Invalidated) {
+          keystore.delete(alias(keyClass))
+          create(keyClass)
+          sealNow(keyClass, plaintext, aad)
+        }
+      }
     }
+  }
+
+  private fun create(keyClass: KeyClass) {
+    strongBoxBacked[keyClass] = keystore.createSecretKey(alias(keyClass), specFor(keyClass)).strongBox
+  }
+
+  private fun sealNow(keyClass: KeyClass, plaintext: ByteArray, aad: ByteArray): ByteArray {
     val op = keystore.aesEncrypt(alias(keyClass))
     op.associate(aad)
     val body = op.finish(plaintext)
-    op.iv + body
+    return op.iv + body
   }
 
   override fun open(keyClass: KeyClass, sealed: ByteArray, aad: ByteArray): ByteArray = guarded(keyClass) {

@@ -135,10 +135,14 @@ class AccountProtocolHandler(
   /**
    * F10.17 · Un metodo `chat.*`: prima la tabella delle app, a ogni chiamata (M-18), poi il gestore. Chi non ha la
    * capacità riceve `not_allowed` anche senza account e anche se lo Store la Chat non l'ha ancora.
+   *
+   * R39.5 · IA-1 · Con la sessione che non si legge il gestore non si chiede nemmeno: non avrebbe un account, direbbe
+   * «nessuno è entrato» e Mail butterebbe il suo permesso. `unavailable` per Mail è un esito incerto, e riprova.
    */
   private suspend fun chatCall(caller: String, method: String, capability: String, request: JsonObject?): JsonObject {
     if (!policy.allowsCapability(caller, capability)) return fail("not_allowed")
     val handler = chat?.takeIf { chatServes(it.capabilities, capability) } ?: return unknownMethod(method)
+    if (session.state.value is HostSession.Unreadable) return fail("unavailable")
     return handler.handle(caller, method, request)
   }
 
@@ -147,13 +151,13 @@ class AccountProtocolHandler(
    * risposta è `unavailable`, che le app conoscono dalla R37 come «riprova»: tengono quello che sapevano, non staccano la
    * sincronizzazione e non mostrano «Accedi».
    */
-  private fun notSignedIn(): JsonObject? = when (session.settled()) {
+  private fun notSignedIn(): JsonObject? = when (session.state.value) {
     HostSession.SignedOut -> fail("signed_out")
     is HostSession.Unreadable -> fail("unavailable")
     is HostSession.SignedIn -> null
   }
 
-  private fun state(caller: String): JsonObject = when (val s = session.settled()) {
+  private fun state(caller: String): JsonObject = when (val s = session.state.value) {
     is HostSession.Unreadable -> fail("unavailable")
     is HostSession.SignedOut -> buildJsonObject {
       put("signedIn", false)

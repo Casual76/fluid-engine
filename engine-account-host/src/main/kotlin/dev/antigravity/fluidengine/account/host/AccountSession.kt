@@ -49,7 +49,10 @@ sealed interface HostSession {
     /** Il disco o il Keystore adesso non rispondono: si riprova. */
     RETRY,
 
-    /** La chiave è persa, o il file è rovinato o rimasto vuoto: riprovare non serve, c'è da rientrare. I dati restano. */
+    /**
+     * La chiave è persa, o il file è rovinato o rimasto vuoto: riprovare non serve, c'è da rientrare. I dati restano. Non è
+     * [SignedOut] apposta: su «uscito» lo Store cancella.
+     */
     LOST,
   }
 }
@@ -117,6 +120,10 @@ class AccountSession(
    * Rilegge la sessione dal disco all'avvio dello Store. R39.5 · IA-1 · [HostSession.SignedOut] solo se la sessione di
    * sicuro non c'è; ogni errore è [HostSession.Unreadable] col suo perché. Si può richiamare: dopo lo sblocco, o al ritorno
    * in primo piano.
+   *
+   * **Non avvisa nessuno, e niente nell'engine rilegge da sé**: finché lo Store non chiama questa funzione le app sentono
+   * `unavailable`. Se da [HostSession.Unreadable] si torna dentro, lo Store prima ricollega tutto (le persone, la Chat) come
+   * all'avvio, e per ultimo avvisa le app con `state`.
    */
   fun restore() {
     synchronized(lock) { _state.value = read() }
@@ -133,16 +140,6 @@ class AccountSession(
   /** La chiave persa, il cifrato rovinato, o un contenuto che non è una sessione. Il resto è un guasto che passa. */
   private fun isLost(e: Exception): Boolean = e is CustodyKeyLostException || e is PampaCryptoException ||
     e is IllegalArgumentException || e is ClassCastException || e is NullPointerException
-
-  /**
-   * R39.5 · IA-1 · Lo stato di adesso per chi sta rispondendo a un'app: se la sessione non si leggeva per un motivo che
-   * passa, prima si riprova.
-   */
-  internal fun settled(): HostSession {
-    val s = _state.value
-    if (s is HostSession.Unreadable && s.why != HostSession.Why.LOST) restore()
-    return _state.value
-  }
 
   /**
    * Una risposta d'ingresso del server (`register/verify`, `login/verify`, `recovery/redeem`, `google/login`): salva
@@ -251,7 +248,7 @@ class AccountSession(
    * (un token gia' sostituito) non cambia niente.
    */
   suspend fun appToken(packageName: String, audience: String, scopes: Set<String>, rejected: String?): TokenOutcome {
-    when (val s = settled()) {
+    when (val s = _state.value) {
       HostSession.SignedOut -> return TokenOutcome.SignedOut
       // R39.5 · IA-1 · Non si sa chi c'è: l'app riprova più tardi, e non crede che nessuno sia entrato.
       is HostSession.Unreadable ->

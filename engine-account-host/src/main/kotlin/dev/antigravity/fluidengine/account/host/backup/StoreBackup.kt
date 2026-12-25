@@ -16,6 +16,7 @@ import dev.antigravity.fluidengine.account.crypto.PampaBase64
 import dev.antigravity.fluidengine.account.host.AccountSession
 import dev.antigravity.fluidengine.account.host.AppPolicy
 import dev.antigravity.fluidengine.account.host.BackupDirectory
+import dev.antigravity.fluidengine.account.host.HostSession
 import dev.antigravity.fluidengine.account.host.TokenOutcome
 import dev.antigravity.fluidengine.account.host.custody.AppKeyPurpose
 import dev.antigravity.fluidengine.account.host.custody.CustodyKeyLostException
@@ -66,6 +67,8 @@ class StoreBackupJob(
   private val fingerprintFile get() = File(stateDir, "backup-impronta")
 
   suspend fun run(): Outcome {
+    // R39.5 · IA-1 · Una sessione che adesso non si legge non è un'uscita: il lavoro riprova, come a chiavi chiuse.
+    if (session.state.value is HostSession.Unreadable) return Outcome.Locked
     val account = accountId() ?: return Outcome.SignedOut
     if (!keyring.hasCustody) return Outcome.NoE2e
     val keys = try {

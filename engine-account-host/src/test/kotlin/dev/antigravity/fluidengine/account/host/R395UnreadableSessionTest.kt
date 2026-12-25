@@ -7,6 +7,7 @@ import dev.antigravity.fluidengine.account.host.backup.StoreBackupJob
 import dev.antigravity.fluidengine.account.host.custody.CustodyKeyring
 import dev.antigravity.fluidengine.account.host.custody.CustodyVault
 import dev.antigravity.fluidengine.account.host.custody.DoorSecret
+import dev.antigravity.fluidengine.account.host.custody.KeyClass
 import dev.antigravity.fluidengine.account.host.custody.KeyCustody
 import dev.antigravity.fluidengine.account.host.custody.KeystoreCustodyVault
 import dev.antigravity.fluidengine.account.host.custody.RecoveryCode
@@ -16,6 +17,7 @@ import dev.antigravity.fluidengine.account.host.server.TokenCache
 import dev.antigravity.fluidengine.account.host.testing.MemoryCustodyVault
 import dev.antigravity.fluidengine.account.host.testing.SoftwareDeviceKey
 import dev.antigravity.fluidengine.vault.MemoryVaultKeystore
+import dev.antigravity.fluidengine.vault.VaultCipherOp
 import dev.antigravity.fluidengine.vault.VaultException
 import dev.antigravity.fluidengine.vault.VaultInvalidation
 import dev.antigravity.fluidengine.vault.VaultKeyInfo
@@ -169,6 +171,46 @@ class R395UnreadableSessionTest {
     phone.signIn(session)
     assertTrue(session.state.value is HostSession.SignedIn)
     assertTrue("e resta dopo un riavvio", phone.boot().also { it.restore() }.state.value is HostSession.SignedIn)
+  }
+
+  /** Un Keystore che da un certo punto, per un po', dice «non c'è» di chiavi che ci sono: Android 8–11, un errore del suo disco. */
+  private class VanishingKeys(private val memory: MemoryVaultKeystore = MemoryVaultKeystore()) : VaultKeystore by memory {
+    var vanishing = false
+    private var gone = false
+    var created = 0
+
+    fun back() {
+      vanishing = false
+      gone = false
+    }
+
+    override fun contains(alias: String): Boolean = !gone && memory.contains(alias)
+    override fun aesEncrypt(alias: String): VaultCipherOp {
+      if (vanishing) gone = true
+      if (gone) throw VaultException.Invalidated(VaultInvalidation.KeyLost)
+      return memory.aesEncrypt(alias)
+    }
+
+    override fun createSecretKey(alias: String, spec: VaultKeySpec): VaultKeyInfo {
+      created++
+      gone = false
+      return memory.createSecretKey(alias, spec)
+    }
+  }
+
+  @Test
+  fun `una chiave che c'era e un attimo dopo no resta, e la custodia con lei`() {
+    val keys = VanishingKeys()
+    val vault = KeystoreCustodyVault(keys, isDeviceLocked = { false }, sdkInt = 30)
+    val aad = "prova".toByteArray()
+    val custody = vault.seal(KeyClass.DELIVERY, "custodia".toByteArray(), aad)
+    val made = keys.created
+    keys.vanishing = true
+    val e = runCatching { vault.seal(KeyClass.DELIVERY, "sessione".toByteArray(), aad) }.exceptionOrNull()
+    assertTrue("si riprova, e la chiave resta: $e", e is IOException)
+    keys.back()
+    assertEquals(made, keys.created)
+    assertEquals("custodia", vault.open(KeyClass.DELIVERY, custody, aad).decodeToString())
   }
 
   @Test

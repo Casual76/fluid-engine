@@ -207,6 +207,26 @@ class R395E315KeystoreTest {
     assertEquals("una volta sola", 2, StumblingKeyStore.created)
   }
 
+  /** Fino ad Android 11 il servizio dice «non trovata» anche per un errore del suo disco: una contraddizione, non una perdita. */
+  @Test @Config(sdk = [30]) fun `una chiave che c'era e un attimo dopo no non si rifà`() {
+    val before = key().seal("prima".toByteArray())
+    StumblingKeyStore.onGetKey = { StumblingKeyStore.nulls = 99; StumblingKeyStore.lies = 99 }
+    assertUnavailable(failure { key().seal("dopo".toByteArray()) })
+    StumblingKeyStore.calm()
+    assertEquals(1, StumblingKeyStore.created)
+    assertArrayEquals("prima".toByteArray(), key().open(before))
+  }
+
+  /** Quella protetta dall'impronta o dal codice la persona l'ha scelta: che non valga più lo decide lei, come prima. */
+  @Test fun `una chiave con un'autenticazione che non vale più si dice e non si rifà`() {
+    val mine = FluidKeystoreKey("prova.auth", AndroidVaultKeystore(), VaultKeySpec(auth = VaultKeyAuth.Recent(30)))
+    mine.seal("prima".toByteArray())
+    val made = StumblingKeyStore.created
+    StumblingKeyStore.onInit = { throw KeyPermanentlyInvalidatedException() }
+    assertTrue(failure { mine.seal("dopo".toByteArray()) } is VaultException.Invalidated)
+    assertEquals(made, StumblingKeyStore.created)
+  }
+
   @Test @Config(sdk = [30]) fun `fino ad Android 11 un solo non c'è non basta`() {
     val sealed = key().seal("segreto".toByteArray())
     // Il servizio cade fra le due domande: «no» anche da getKey, una volta.

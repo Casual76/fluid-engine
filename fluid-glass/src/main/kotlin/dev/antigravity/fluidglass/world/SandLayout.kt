@@ -41,7 +41,7 @@ class SandLayout internal constructor(widthPx: Int, heightPx: Int, density: Floa
   private val phraseY = if (landscape) height - 58f else height - (if (raised) 124f else 46f)
 
   // Nelle finestre basse (schermo diviso) pista, cifre e duna si stringono fra i tasti in alto e la frase, contata a stima: la sabbia non legge le scritte.
-  // Dove ci stanno gia', i numeri sono quelli della pagina.
+  // Dove ci stanno gia', i numeri sono quelli della pagina. La pista stretta la sceglie [lowTrack].
   private val roomTop = 110f
   private fun roomBottom(lines: Int) = phraseY - (lines - .24f) * phrase - 6f
 
@@ -49,13 +49,56 @@ class SandLayout internal constructor(widthPx: Int, heightPx: Int, density: Floa
   val orbitX = if (landscape) width * .53f else width / 2f
   private val room = roomBottom(2) - roomTop
   private val tight = !landscape && sunHits(height * .425f, min(width / 2f - 46f * zoom, height * .30f), height * .245f, 33f * zoom)
-  val orbitY = if (landscape) height * .48f else if (tight) roomTop + room / 2f else height * .425f
-  val orbitA = if (landscape) height * .50f else if (tight) width / 2f - 46f * zoom else min(width / 2f - 46f * zoom, height * .30f)
   val sunRadius = if (landscape) 48f else if (tight) min(33f * zoom, max(24f, room * .17f)) else 33f * zoom
-  val orbitB = if (landscape) height * .375f else if (tight) max(12f, room / 2f - sunRadius) else height * .245f
+  /** Quanto sono grandi le cifre dove c'e' posto. */
+  private val fullClock = if (landscape) height / 753f * 1.52f else .68f * min(width / 360f, height / 780f * 1.2f)
+  private val narrow: Track? = if (tight) track(this) else null
+  val orbitY = narrow?.y ?: (height * if (landscape) .48f else .425f)
+  val orbitA = narrow?.a ?: if (landscape) height * .50f else min(width / 2f - 46f * zoom, height * .30f)
+  val orbitB = narrow?.b ?: (height * if (landscape) .375f else .245f)
+
+  /** Una pista in una finestra bassa: semiassi, centro, e quanto grandi ci stanno dentro le cifre. */
+  internal class Track(val a: Float, val b: Float, val y: Float, val clock: Float)
+
+  /**
+   * La pista che lascia le cifre piu' grandi senza che il sole le tocchi. Larga quanto la finestra e schiacciata fra i tasti e la frase, il sole ci
+   * passava sopra; piu' stretta puo' salire fra Indietro e il numero. A parita' di cifre vince la piu' larga, e la piu' bassa.
+   */
+  private fun lowTrack(): Track {
+    val floor = roomBottom(2); val full = width / 2f - 46f * zoom; val r = sunRadius
+    fun at(a: Float, top: Float): Track? {
+      val b = (floor - top) / 2f - r; val y = floor - r - b
+      return if (b < 12f || sunHits(y, a, b, r)) null else Track(a, b, y, min(fullClock, clockIn(a, b, r)))
+    }
+    // Dove non ci sta niente (una striscia di schermo) resta quella schiacciata, con le cifre piccole.
+    var best = at(full, roomTop) ?: max(12f, room / 2f - r).let { Track(full, it, roomTop + room / 2f, .1f) }
+    for (k in 0..8) {
+      if (best.clock >= fullClock) break
+      val a = full * (1f - .07f * k); var high = roomTop; var low = SunTop
+      if (at(a, high) == null) continue
+      repeat(6) { val middle = (low + high) / 2f; if (at(a, middle) == null) low = middle else high = middle }
+      at(a, high)?.let { if (it.clock > best.clock + .004f) best = it }
+    }
+    return best
+  }
+
+  /** Quanto possono essere grandi le cifre perche' il sole, girando, resti a tre dp da loro: contate come il riquadro della coppia piu' larga. */
+  private fun clockIn(a: Float, b: Float, r: Float): Float {
+    var fits = fullClock
+    for (i in 0..12) {
+      val t = i * PI.toFloat() / 24f; val x = cos(t) * (a + 14f * zoom); val y = sin(t) * b
+      var low = 0f; var high = fits
+      // La goccia premuta e' piu' larga dell'8%.
+      fun clear(k: Float) = hypot(max(0f, x - ClockHalfWidth * k), max(0f, y - ClockHalfHeight * k)) >= r * 1.08f + 3f
+      if (clear(high)) continue
+      repeat(9) { val middle = (low + high) / 2f; if (clear(middle)) low = middle else high = middle }
+      fits = low
+    }
+    return max(fits, .1f)
+  }
 
   /** Se girando il sole toccherebbe indietro, il numero o la frase. */
-  private fun sunHits(y: Float, a: Float, b: Float, r: Float): Boolean = y + b + r > roomBottom(2) || (0 until 72).any {
+  private fun sunHits(y: Float, a: Float, b: Float, r: Float): Boolean = y + b + r > roomBottom(2) + .01f || (0 until 72).any {
     val t = it * PI.toFloat() / 36f; val sx = width / 2f + cos(t) * a; val sy = y + sin(t) * b; val count = if (largeText) 110f else 62f
     hypot(sx - margin - 28f, sy - 76f) < r + 36f || hypot(max(0f, width - margin - count - sx), max(0f, sy - 88f)) < r + 8f
   }
@@ -63,7 +106,7 @@ class SandLayout internal constructor(widthPx: Int, heightPx: Int, density: Floa
   /** L'angolo del sole a quell'ora: mezzogiorno in alto, un giro al giorno. */
   fun sunAngle(hour: Float): Float = ((hour - 12f) / 24f * 2f * PI - PI / 2f).toFloat()
 
-  internal val clockScale = if (landscape) height / 753f * 1.52f else min(.68f * min(width / 360f, height / 780f * 1.2f), if (tight) max(.1f, (orbitB - 10f) / 105f) else Float.MAX_VALUE)
+  internal val clockScale = narrow?.clock ?: fullClock
   internal val clockGap = if (landscape) 14f else 12f
   /** Le cifre si scostano dal sole che passa di lato, cosi' non si toccano mai. */
   internal fun clockX(hour: Float): Float = orbitX - (if (landscape) 0f else 14f * zoom * cos(sunAngle(hour)))
@@ -104,4 +147,22 @@ class SandLayout internal constructor(widthPx: Int, heightPx: Int, density: Floa
   internal val widthPx: Int = widthPx
   internal val heightPx: Int = heightPx
   private val density: Float = density
+
+  private companion object {
+    /** Fin dove puo' salire il bordo del sole: sotto le icone di Android. */
+    const val SunTop = 44f
+    /** Mezza coppia di cifre a grandezza uno: la piu' larga e' quella delle 22 e delle 20. */
+    const val ClockHalfWidth = 163f
+    const val ClockHalfHeight = 105f
+
+    /**
+     * L'ultima pista cercata. Una finestra nuova fa nascere decine di [SandLayout] uguali (le frasi si misurano provando piu' corpi), e cercarla ogni
+     * volta si sentirebbe.
+     */
+    @Volatile private var last: Pair<List<Any>, Track>? = null
+    fun track(of: SandLayout): Track {
+      val window = listOf(of.width, of.height, of.largeText)
+      return last?.takeIf { it.first == window }?.second ?: of.lowTrack().also { last = window to it }
+    }
+  }
 }

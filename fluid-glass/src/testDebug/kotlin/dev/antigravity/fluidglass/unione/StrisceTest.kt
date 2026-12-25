@@ -68,7 +68,7 @@ class StrisceTest : BancoVero() {
     val taken = ArrayList<Bitmap>(); go(); film(length, every, taken); sheet(taken, name, height); settle()
   }
 
-  private fun passages(folder: String, height: Int, every: Int) {
+  private fun forward(folder: String, height: Int, every: Int) {
     settings = EngineSettings(); show(Step.Drop); shot().recycle(); frames(110); settle()
     for (to in Step.entries.drop(1)) {
       val n = to.ordinal
@@ -77,16 +77,25 @@ class StrisceTest : BancoVero() {
       while (journey.step != to) frame(); settle()
       if (to != Step.Place && to != Step.Engine) { gesture(to); settle() }
     }
+  }
+
+  /** Dalla fine all'inizio, col tasto Indietro. */
+  private fun backward(folder: String, height: Int, every: Int) {
+    settings = EngineSettings(); show(Step.Engine); look().recycle()
     for (to in Step.entries.dropLast(1).reversed()) {
       val n = to.ordinal + 1; passage("$folder/$n-${n + 1}-indietro.png", height, every = every) { ui { compose.activity.onBackPressedDispatcher.onBackPressed() } }
       check(journey.step == to) { "tornando a $to si e' in ${journey.step}" }
     }
   }
 
-  @Test fun passaggiTelefono() = passages("passaggi/telefono", 560, 6)
-  @Test @Config(qualifiers = Tablet) fun passaggiTablet() = passages("passaggi/tablet", 340, 11)
+  // A un punto per dp: sono piu' di duecento disegni, e qui li fa il processore.
+  @Test @Config(qualifiers = TelefonoLeggero) fun avantiTelefono() = forward("passaggi/telefono", 780, 6)
+  @Test @Config(qualifiers = TelefonoLeggero) fun indietroTelefono() = backward("passaggi/telefono", 780, 6)
+  @Test @Config(qualifiers = Tablet) fun avantiTablet() = forward("passaggi/tablet", 420, 11)
+  @Test @Config(qualifiers = Tablet) fun indietroTablet() = backward("passaggi/tablet", 420, 11)
 }
 
 private const val Telefono = "it-w360dp-h780dp-port-xhdpi"
+private const val TelefonoLeggero = "it-w360dp-h780dp-port-mdpi"
 private const val Tablet = "it-w1205dp-h753dp-land-mdpi"
 private const val Mezzo = "it-w360dp-h390dp-xhdpi"

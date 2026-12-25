@@ -120,6 +120,7 @@ keys.states.collect { showAssistantButton(factory.ordered(ProviderFactory.Kind.C
   con una chiave (un HMAC): non serve a ricostruire la chiave, e chi ha già la chiave non ne ricava niente di nuovo.
 - `markVerified(provider, key, atMillis)` segna la verifica e restituisce `true` solo se il testo della chiave salvata coincide con `key`. La firma senza `key` segna qualunque chiave presente.
 - Un file DataStore **corrotto** si lascia (`AiDataStores`, dalla 3.0.0): le chiavi vanno reinserite, ma l'app riparte invece di fallire ogni lettura e scrittura per sempre. Dalla R39.5 (E-320) il file rovinato va accanto (`….rovinato-<ora>`, gli ultimi due) invece di sparire: `damagedCopiesOf(context.preferencesDataStoreFile("ai_keys"))` dice se è successo. Vale coi costruttori a `Context`, con `open(file)` e con `AiDataStores.of(context, nome)`; `corruptionHandler()` da solo non sa quale file è, e non lo mette da parte.
+- **Se il disco per un istante non risponde** (R39.5, E-318), con le stesse aperture le chiavi sembrano mancare e tornano da sole; salvarne una riprova per mezzo secondo, poi dà `IOException` e non cambia niente. Prima la chiave salvata in quel momento cancellava le altre. Chi salva mostri l'errore. Un'app che apre il file da sé e passa il `DataStore` non ha questa protezione: usi `AiDataStores.open(file)`.
 
 **Trappole.**
 - **Risalvare la stessa chiave la fa uscire da `ProviderFactory.ordered`** finche' non si riverifica: una UI «Salva» deve sempre chiamare `AiKeyVerifier.verify` subito dopo.

@@ -715,6 +715,10 @@ val state = readOrAbsent(file)?.let(::read) ?: State()             // «nuovo» 
 - `eraseFile(file)` copre con zeri e cancella senza chiedere prima se il file c'è, e risponde vero se adesso di sicuro non c'è
   più. Non lancia: chi pulisce più file li prova tutti, poi dice quali sono rimasti.
 - Per la sola domanda «c'è?»: `!Files.notExists(path)`, che nel dubbio risponde sì.
+- **Un DataStore in chiaro ha lo stesso difetto** (E-318): se il disco non risponde crede il file vuoto, e lo rilegge a ogni
+  `updateData`, quindi scrive il solo valore nuovo sopra tutto il resto. `requireKnown(file)` si mette in `produceFile` e lancia se
+  il disco non sa dire se il file c'è; `requireNothingIn(file)` si chiama dentro `updateData`/`edit` **se il valore letto è vuoto**,
+  prima di cambiarlo, e lancia se il file vuoto non è. I DataStore dell'engine (`AiDataStores.open`, `EngineSettingsStore`) lo fanno già.
 - `setAsideDamaged(file)` (E-321) mette accanto una copia di un file **rovinato**, come `<nome>.rovinato-<ora>`, tiene le ultime due e
   risponde dov'è, o `null` se non ci è riuscito. **Il file resta dov'è** e ci si riparte sopra: nel gestore della corruzione di un
   DataStore è obbligatorio, perché DataStore dopo lo rilegge, e se non lo trova riparte da vuoto e butta il valore del gestore.

@@ -12,7 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -76,6 +78,17 @@ class R395E318PlainStoreTest {
     }
     // E il tentativo dopo va.
     process { store -> store.edit { it[second] = "finta-2" } }
+    assertEquals(mapOf("key_prima" to "finta-1", "key_seconda" to "finta-2"), saved())
+  }
+
+  @Test fun `se il disco torna mentre si salva, si salva tutto e nessuno se ne accorge`() = runBlocking {
+    process { store -> store.edit { it[first] = "finta-1" } }
+    process { store ->
+      stumble()
+      val back = launch(Dispatchers.IO) { delay(200); recover() }
+      store.edit { it[second] = "finta-2" }
+      back.join()
+    }
     assertEquals(mapOf("key_prima" to "finta-1", "key_seconda" to "finta-2"), saved())
   }
 

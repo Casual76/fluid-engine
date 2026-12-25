@@ -19,6 +19,8 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import dev.antigravity.fluidengine.diagnostics.FluidLogFailure
 import dev.antigravity.fluidengine.foundation.damagedCopiesOf
 import dev.antigravity.fluidengine.foundation.eraseFile
+import dev.antigravity.fluidengine.foundation.requireKnown
+import dev.antigravity.fluidengine.foundation.requireNothingIn
 import dev.antigravity.fluidengine.foundation.setAsideDamaged
 import java.io.File
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * L'Account Pampa visto da un'app (`b\architettura.md` § 9.4). Tutto passa da Pampa Store sul telefono: **mai la
@@ -410,7 +413,11 @@ internal class DataStoreAccountCache private constructor(
       Wiped.name -> exits.learn(wiped = value.asTime())
       Pending.name -> exits.learn(pending = value.asTime())
     }
-    store.edit { if (value == null) it.remove(stringPreferencesKey(key)) else it[stringPreferencesKey(key)] = value }
+    store.edit {
+      // E-318 · DataStore rilegge il file qui: «vuoto» può essere un errore del disco, e scriverci sopra lo perderebbe.
+      if (it.asMap().isEmpty()) withContext(Dispatchers.IO) { requireNothingIn(file) }
+      if (value == null) it.remove(stringPreferencesKey(key)) else it[stringPreferencesKey(key)] = value
+    }
     if (key == Pending.name && value == null) exits.forgetPending()
     // Un'uscita da remoto finita toglie anche le copie rovinate: dentro c'era il nome di chi era entrato.
     if (key == Wiped.name && value != null) damagedCopiesOf(file).forEach { eraseFile(it) }
@@ -436,6 +443,7 @@ internal class DataStoreAccountCache private constructor(
         }
       }
       val store = PreferenceDataStoreFactory.create(corruptionHandler = handler) {
+        requireKnown(file)
         // Una copia che c'è ha sempre qualcosa dentro: zero byte sono una scrittura interrotta, e il gestore non lo sa.
         if (file.exists() && file.length() == 0L) exits.restart()
         file

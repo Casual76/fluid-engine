@@ -10,9 +10,13 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import dev.antigravity.fluidengine.ai.provider.SelectionRevision
+import dev.antigravity.fluidengine.foundation.requireKnown
+import dev.antigravity.fluidengine.foundation.requireNothingIn
 import dev.antigravity.fluidengine.foundation.setAsideDamaged
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -21,7 +25,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 
 /**
@@ -41,6 +49,10 @@ import kotlinx.coroutines.withContext
  *
  * R39.5 · E-320 · Prima di ripartire da vuoto, [open] e [of] mettono **accanto** il file rovinato
  * (`<nome>.rovinato-<ora>`, gli ultimi due): `damagedCopiesOf(file)` di `engine-foundation` li elenca.
+ *
+ * R39.5 · E-318 · Se il disco per un istante non risponde, chi legge riceve «vuoto» come prima, e i valori veri appena
+ * tornano. Chi scrive aspetta fino a mezzo secondo, poi riceve un errore (`IOException`) e **niente cambia**. Prima la chiave
+ * salvata in quel momento restava l'unica.
  */
 object AiDataStores {
 
@@ -57,13 +69,17 @@ object AiDataStores {
   fun open(
     file: File,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-  ): DataStore<Preferences> = PreferenceDataStoreFactory.create(
-    corruptionHandler = ReplaceFileCorruptionHandler {
-      setAsideDamaged(file)
-      emptyPreferences()
-    },
-    scope = scope,
-    produceFile = { file },
+  ): DataStore<Preferences> = SurePreferences(
+    file,
+    PreferenceDataStoreFactory.create(
+      corruptionHandler = ReplaceFileCorruptionHandler {
+        setAsideDamaged(file)
+        emptyPreferences()
+      },
+      scope = scope,
+      produceFile = { file },
+    ),
+    scope.coroutineContext[ContinuationInterceptor] ?: Dispatchers.IO,
   )
 
   private val named = HashMap<String, DataStore<Preferences>>()
@@ -71,6 +87,66 @@ object AiDataStores {
   /** R39.5 · Il file di serie [name] dell'app (`files/datastore/<name>.preferences_pb`), aperto una volta per processo. */
   fun of(context: Context, name: String): DataStore<Preferences> = synchronized(named) {
     named.getOrPut(name) { open((context.applicationContext ?: context).preferencesDataStoreFile(name)) }
+  }
+}
+
+/**
+ * R39.5 · E-318 · [inner] senza il suo «vuoto» sbagliato: DataStore crede mai nato un file che il disco adesso non sa trovare,
+ * e lo rilegge **a ogni scrittura**. [io] è il filo del disco, lo stesso di [inner].
+ */
+private class SurePreferences(
+  private val file: File,
+  private val inner: DataStore<Preferences>,
+  private val io: CoroutineContext,
+) : DataStore<Preferences> {
+  @Volatile private var known = false
+
+  // Nel dubbio non si lancia: un'app che raccoglie le chiavi da una schermata oggi non cade, e non deve cominciare adesso.
+  override val data: Flow<Preferences> = flow {
+    var wait = FirstRetryMillis
+    while (!known && !askTheDisk()) {
+      if (wait == FirstRetryMillis) emit(emptyPreferences())
+      delay(wait)
+      wait = (wait * 2).coerceAtMost(MaxRetryMillis)
+    }
+    emitAll(inner.data)
+  }
+
+  override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+    var changing = false
+    val once: suspend () -> Preferences = {
+      inner.updateData { read ->
+        if (read.asMap().isEmpty()) withContext(io) { requireNothingIn(file) }
+        changing = true
+        transform(read)
+      }
+    }
+    for (pause in WritePauses) {
+      try {
+        return once()
+      } catch (e: IOException) {
+        if (changing) throw e // il file si era letto: è la scrittura che non è riuscita (il disco pieno)
+      }
+      delay(pause)
+    }
+    return once()
+  }
+
+  /** Vero se il disco sa dire se il file c'è: da lì DataStore lo legge, e poi lo tiene in memoria. */
+  private suspend fun askTheDisk(): Boolean = withContext(io) {
+    try {
+      requireKnown(file)
+      known = true
+    } catch (_: IOException) {
+      // Si richiede.
+    }
+    known
+  }
+
+  private companion object {
+    const val FirstRetryMillis = 250L
+    const val MaxRetryMillis = 60_000L
+    val WritePauses = longArrayOf(100L, 400L)
   }
 }
 

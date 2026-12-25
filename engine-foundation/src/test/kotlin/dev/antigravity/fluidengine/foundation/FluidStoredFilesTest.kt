@@ -42,6 +42,23 @@ class FluidStoredFilesTest {
   }
 
   @Test
+  fun `vuoto si dice solo di un file dove non c'è niente`() {
+    val missing = File(File(tmp.root, "mai-nata"), "chiavi.pb")
+    assertEquals(missing, requireKnown(missing))
+    requireNothingIn(missing)
+    val file = tmp.newFile("chiavi.pb")
+    requireNothingIn(file)
+    file.writeText("tre chiavi")
+    assertEquals(file, requireKnown(file))
+    assertTrue(runCatching { requireNothingIn(file) }.exceptionOrNull() is IOException)
+
+    val loop = File(tmp.root, "giro.bin")
+    Files.createSymbolicLink(loop.toPath(), loop.toPath().fileName)
+    assertTrue(runCatching { requireKnown(loop) }.exceptionOrNull() is IOException)
+    assertTrue(runCatching { requireNothingIn(loop) }.exceptionOrNull() is IOException)
+  }
+
+  @Test
   fun `di un file rovinato va accanto una copia, e se ne tengono due`() {
     val file = File(tmp.root, "tema.pb")
     for (day in 1L..3L) {

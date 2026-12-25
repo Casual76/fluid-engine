@@ -27,6 +27,34 @@ fun readOrAbsent(file: File): ByteArray? = try {
 }
 
 /**
+ * R39.5 · E-318 · [file] stesso, o [IOException] se il disco adesso non sa dire se c'è. Per chi lo dà da leggere a una
+ * libreria che in quel caso lo crede mai nato, come DataStore: `PreferenceDataStoreFactory.create { requireKnown(file) }`.
+ */
+@Throws(IOException::class)
+fun requireKnown(file: File): File {
+  sizeOf(file)
+  return file
+}
+
+/**
+ * R39.5 · E-318 · Passa se di sicuro in [file] non c'è niente: manca, o è di zero byte. Se no [IOException]: chi lo ha letto
+ * «vuoto» non lo ha letto davvero, e **non deve scriverci sopra**. DataStore rilegge il suo file a ogni scrittura, e un errore
+ * del disco in quel momento gli sembra un file vuoto: dentro `updateData`, se il valore è vuoto, si chiede qui prima di andare
+ * avanti.
+ */
+@Throws(IOException::class)
+fun requireNothingIn(file: File) {
+  if (sizeOf(file) > 0L) throw IOException("${file.name} non è vuoto: il disco non lo ha letto")
+}
+
+/** I byte di [file], 0 se di sicuro non c'è. */
+private fun sizeOf(file: File): Long = try {
+  Files.size(file.toPath())
+} catch (_: NoSuchFileException) {
+  0L
+}
+
+/**
  * R39.5 · E-321 · Mette da parte una copia di [file], che c'è ma non si legge più: `<nome>.rovinato-<ora>`, accanto.
  * **[file] resta dov'è**, e chi chiama ci riparte sopra. Risponde dov'è la copia, o `null` se non ci è riuscito. Ne tiene
  * le ultime [keep]: un disco che rovina lo stesso file ogni giorno non deve riempire il telefono. Se l'ultima è già uguale

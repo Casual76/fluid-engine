@@ -22,7 +22,10 @@ import dev.antigravity.fluidengine.foundation.EngineAppearanceOrigin
 import dev.antigravity.fluidengine.foundation.EngineHapticsStrength
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
+import dev.antigravity.fluidengine.foundation.requireKnown
+import dev.antigravity.fluidengine.foundation.requireNothingIn
 import dev.antigravity.fluidengine.foundation.setAsideDamaged
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
@@ -71,7 +74,38 @@ private fun openEngineStore(context: Context): DataStore<Preferences> {
     setAsideDamaged(file)
     lastTheme(context)
   }
-  return PreferenceDataStoreFactory.create(corruptionHandler = restart) { file }
+  return SureEngineStore(file, PreferenceDataStoreFactory.create(corruptionHandler = restart) { requireKnown(file) })
+}
+
+/**
+ * R39.5 · E-318 · Il file dell'engine quando il disco per un istante non risponde. DataStore lo crede vuoto, e lo rilegge a
+ * ogni scrittura: un tema scelto in quel momento copriva tutto il resto. Se adesso non si sa, leggere dà [IOException], e chi
+ * legge tiene l'ultimo valore e riprova ([steady]). Scrivere riprova da sé per mezzo secondo, e solo dopo dà l'errore.
+ */
+private class SureEngineStore(private val file: File, private val inner: DataStore<Preferences>) : DataStore<Preferences> by inner {
+  override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+    var changing = false
+    val once: suspend () -> Preferences = {
+      inner.updateData { read ->
+        if (read.asMap().isEmpty()) withContext(Dispatchers.IO) { requireNothingIn(file) }
+        changing = true
+        transform(read)
+      }
+    }
+    for (pause in WritePauses) {
+      try {
+        return once()
+      } catch (e: IOException) {
+        if (changing) throw e // il file si era letto: è la scrittura che non è riuscita (il disco pieno)
+      }
+      delay(pause)
+    }
+    return once()
+  }
+
+  private companion object {
+    val WritePauses = longArrayOf(100L, 400L)
+  }
 }
 
 /** L'ultimo tema mostrato, come se fosse scritto nel file dell'engine; vuoto se non ce n'è uno. */

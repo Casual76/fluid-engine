@@ -136,6 +136,16 @@ FluidFormPresets.fromFreehand(points, rounding = 6f)      // tratto a mano liber
   momento, quindi l'app può portare in fondo quella che tocca. I pezzi restano al più otto. Il programma che le disegna si
   prepara appena la superficie vede un gruppo `restFused`, anche di un pezzo solo: chi arriva a tre gocce sotto il dito
   parta da lì, non da una lastra.
+- **Chi disegna qualcosa di suo sulla stessa sagoma** (sabbia, una linea) chiede prima `fluidRestFusedAvailable()`: vero se
+  qui i ponti ci sono con qualunque numero di pezzi. Falso, passa `blendRadius` 0 al gruppo e usa 0 anche nel suo disegno: i
+  pezzi si uniscono solo dove si toccano, in tutti e due. È la stessa domanda del motore, si fa anche fuori dalla
+  composizione. Non conta un `Classic` o un livello più basso chiesti dall'app: lì i ponti di `restFused` non ci sono.
+
+  ```kotlin
+  val blend = if (fluidRestFusedAvailable()) bridgePx else 0f
+  state.snapTo(FluidForm.Group(drops, blend, restFused = true))
+  drawSand(drops, blend)                                                    // lo stesso raggio, o la sabbia esce dal vetro
+  ```
 - `blob` ha 12 vertici, `irregularity` 0..0,6; `star` ha `points` fra 3 e 32; `trapezoid` tiene l'inset fra 0 e 0,45.
 - `fromFreehand`: semplifica (Ramer–Douglas–Peucker, tolleranza 1,5% della diagonale), toglie il punto doppio se il dito
   è tornato entro il 5% della diagonale dalla partenza, chiude, ricampiona a `FluidFormPresets.FreehandVertices` (48)

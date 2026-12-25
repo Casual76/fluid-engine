@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.ui.fluidphysics
 
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassLiquidMinSdk
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModel
+import dev.antigravity.fluidengine.ui.glass.backdrop.glassApiLevel
 import dev.antigravity.fluidengine.ui.glass.backdrop.isRenderEffectSupported
 import dev.antigravity.fluidengine.ui.glass.backdrop.isRuntimeShaderSupported
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldHealth
@@ -117,6 +118,26 @@ internal fun resolvePhysicsGlass(
  * al vetro di prima.
  */
 internal fun physicsLiquidShadersHealthy(): Boolean = GlassShaderSources.travel.all(GlassFieldHealth::usable)
+
+/**
+ * Vero se qui i ponti di un gruppo [FluidForm.Group.restFused] ci sono, con qualunque numero di pezzi: Android 13 o più
+ * (AGSL) e il compilatore del dispositivo che accetta i programmi del vetro che viaggia e quello con un raggio per coppia.
+ * È la stessa domanda che il motore si fa prima di disegnare.
+ *
+ * Serve a chi disegna **qualcosa di suo sulla stessa sagoma** (sabbia, un'ombra, una linea) e i ponti li calcola per conto
+ * suo. Falso, i due disegni non coinciderebbero: si passa `blendRadius` 0 al gruppo e si usa 0 anche nel proprio, così i
+ * pezzi si uniscono solo dove si toccano, in tutti e due. Chi usa solo [fluidPhysicsSurface] non deve chiederlo: il ripiego
+ * lo fa il motore.
+ *
+ * Vale per il materiale nuovo al livello pieno. Chi chiede `FluidGlassModel.Classic` o un [FluidPhysicsTier] più basso non
+ * ha i ponti di `restFused` anche dove qui è vero.
+ *
+ * Si chiama da dove si vuole, anche fuori dalla composizione e a ogni fotogramma. La prima volta può compilare, come la
+ * prima superficie; poi la risposta non cambia per tutto il processo.
+ */
+fun fluidRestFusedAvailable(): Boolean =
+  isRenderEffectSupported() && isRuntimeShaderSupported() && glassApiLevel() >= FluidGlassLiquidMinSdk &&
+    physicsLiquidShadersHealthy() && physicsPairsReady()
 
 /** Il livello per questo processo, senza richieste: il tetto del dispositivo. */
 internal fun currentPhysicsTierCeiling(): FluidPhysicsTier = resolvePhysicsTier(

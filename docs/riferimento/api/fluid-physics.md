@@ -94,3 +94,4 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
 ## `engine-ui/ui/fluidphysics/FluidPhysicsTier.kt`
 
 - `enum class FluidPhysicsTier` — Quanto materiale un morph può portare su questo dispositivo, adesso.
+- `fun fluidRestFusedAvailable(): Boolean` — Vero se qui i ponti di un gruppo [FluidForm.Group.restFused] ci sono, con qualunque numero di pezzi: Android 13 o più (AGSL) e il compilatore del dispositivo che accetta i programmi del vetro che viaggia e quello con un raggio per coppia. È la stessa domanda che il motore si fa prima di disegnare.

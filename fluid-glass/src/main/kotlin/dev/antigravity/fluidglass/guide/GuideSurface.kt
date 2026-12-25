@@ -1,5 +1,6 @@
 package dev.antigravity.fluidglass.guide
 
+import android.graphics.PathMeasure
 import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -54,20 +56,58 @@ private fun ClearGuide(guide: GuideState, backdrop: GlassBackdropState) {
 
 /**
  * La goccia quando il vetro dell'engine non fa vedere che cosa c'e' sotto ([GuideState.hasLens]). Una goccia limpida senza lente e' un velo leggero col
- * suo filo, chiaro dentro e scuro fuori, perche' si veda su ogni sabbia. Le gocce che si toccano hanno un filo solo. Col contrasto alto il filo e' piu'
- * largo e pieno.
+ * suo filo, chiaro dentro e scuro fuori, perche' si veda su ogni sabbia. Le gocce che si toccano hanno un filo solo, e fra loro non restano buchi. Col
+ * contrasto alto il filo e' piu' largo e pieno.
  */
 @Composable
 private fun PlainGuide(guide: GuideState) {
-  val all = remember { Path() }; val one = remember { Path() }; val strong = LocalFluidSystemContrast.current > 0f
+  val outline = remember { PlainOutline() }; val strong = LocalFluidSystemContrast.current > 0f
   Spacer(Modifier.fillMaxSize().drawBehind {
-    all.reset()
-    for (p in guide.pieces) { one.reset(); one.addRoundRect(RoundRect(p.frame, CornerRadius(p.cornerRadii.topLeft))); all.op(all, one, PathOperation.Union) }
-    val a = guide.strength; val line = 1.dp.toPx()
+    val all = outline.of(guide.pieces); val a = guide.strength; val line = 1.dp.toPx()
     drawPath(all, Color.White.copy(alpha = DropVeil * a))
     drawPath(all, Color.Black.copy(alpha = (if (strong) .8f else .22f) * a), style = Stroke((if (strong) 5f else 3f) * line))
     drawPath(all, Color.White.copy(alpha = (if (strong) 1f else .85f) * a), style = Stroke((if (strong) 2.4f else 1.4f) * line))
   })
+}
+
+/**
+ * La sagoma delle gocce senza vetro vero: unite dove si toccano. Tirandone una, fra tre gocce ancora attaccate si apre un triangolo di sabbia col suo
+ * filo: col ponte non c'e' mai, e qui sembra un difetto. Un contorno che sta dentro un altro quindi non si disegna.
+ */
+internal class PlainOutline {
+  private val all = Path(); private val one = Path(); private val outer = Path()
+  private val measure = PathMeasure(); private val at = FloatArray(2)
+
+  fun of(pieces: List<FluidForm.Slab>): Path {
+    all.reset()
+    for (p in pieces) { one.reset(); one.addRoundRect(RoundRect(p.frame, CornerRadius(p.cornerRadii.topLeft))); all.op(all, one, PathOperation.Union) }
+    // Un buco vuole almeno tre gocce: con meno non si guarda.
+    val rings = if (pieces.size < 3) return all else rings(all)
+    if (rings.size < 2) return all
+    outer.reset()
+    for (r in rings) if (rings.none { it !== r && it.holds(r.xs[0], r.ys[0]) }) outer.addPath(r.path)
+    return outer
+  }
+
+  /** Un contorno chiuso, e i suoi punti ogni pochi pixel. */
+  private class Ring(val path: Path, val xs: FloatArray, val ys: FloatArray) {
+    fun holds(x: Float, y: Float): Boolean {
+      var inside = false; var j = xs.lastIndex
+      for (i in xs.indices) { if ((ys[i] > y) != (ys[j] > y) && x < (xs[j] - xs[i]) * (y - ys[i]) / (ys[j] - ys[i]) + xs[i]) inside = !inside; j = i }
+      return inside
+    }
+  }
+
+  private fun rings(path: Path): List<Ring> {
+    val found = ArrayList<Ring>(2); measure.setPath(path.asAndroidPath(), true)
+    do {
+      val length = measure.length; if (length <= 1f) continue
+      val n = (length / 6f).toInt().coerceIn(12, 240); val xs = FloatArray(n); val ys = FloatArray(n)
+      for (i in 0 until n) { measure.getPosTan(length * i / n, at, null); xs[i] = at[0]; ys[i] = at[1] }
+      val ring = Path(); measure.getSegment(0f, length, ring.asAndroidPath(), true); ring.close(); found += Ring(ring, xs, ys)
+    } while (measure.nextContour())
+    return found
+  }
 }
 
 @Composable

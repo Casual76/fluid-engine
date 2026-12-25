@@ -22,6 +22,12 @@ plugins {
 
 apply from: "${projectDir}/../versions.gradle"
 
+// E-279 · Moduli che servono solo alle prove. Un'app che non li include deve poter configurare lo stesso la build: le prove di questo
+// modulo allora non esistono (svuotare le cartelle non basta: il plugin di Kotlin le rimette).
+def hasPeople = rootProject.findProject(':engine-people') != null
+def hasAccountTesting = rootProject.findProject(':engine-account-testing') != null
+if (!(hasPeople && hasAccountTesting)) androidComponents.beforeVariants(androidComponents.selector().all(), { it.enableUnitTest = false })
+
 android {
   namespace = 'dev.antigravity.fluidengine.account.host'
   compileSdk engine.compileSdk
@@ -69,7 +75,7 @@ dependencies {
   testImplementation "com.squareup.okhttp3:mockwebserver:${engine.mockwebserver}"
   // F10.6 · Il passaggio Store → app delle persone, col provider vero (PeopleBridgeTest). Solo nelle prove: lo Store
   // collega engine-people al provider da sé, e i due moduli non dipendono l'uno dall'altro.
-  testImplementation project(':engine-people')
+  if (hasPeople) testImplementation project(':engine-people')
   // F8.126 (M-20) · Il corredo del contratto della Chat (M-47) gira anche sul gestore vero, col provider vero.
-  testImplementation project(':engine-account-testing')
+  if (hasAccountTesting) testImplementation project(':engine-account-testing')
 }

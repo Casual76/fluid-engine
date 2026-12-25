@@ -13,6 +13,11 @@ plugins {
 
 apply from: "${projectDir}/../versions.gradle"
 
+// E-279 · Moduli che servono solo alle prove. Un'app che non li include deve poter configurare lo stesso la build: le prove di questo
+// modulo allora non esistono (svuotare le cartelle non basta: il plugin di Kotlin le rimette).
+def hasAiBridge = rootProject.findProject(':engine-ai-bridge') != null
+if (!hasAiBridge) androidComponents.beforeVariants(androidComponents.selector().all(), { it.enableUnitTest = false })
+
 android {
   namespace = 'dev.antigravity.fluidengine.imelink'
   compileSdk engine.compileSdk
@@ -58,5 +63,5 @@ dependencies {
   testImplementation 'androidx.compose.ui:ui-test-manifest'
   // Solo nelle prove: la parita' dei tetti del vocabolario con quelli di K-01 (AiAssistDictation). Il modulo non dipende
   // dal ponte, e K13ApiTest lo controlla.
-  testImplementation project(':engine-ai-bridge')
+  if (hasAiBridge) testImplementation project(':engine-ai-bridge')
 }

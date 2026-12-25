@@ -6,7 +6,11 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
 
 <!-- nuove versioni qui sopra -->
 
-## 4.0.0 - in lavorazione
+## Dopo la 4.0.0 - in lavorazione
+
+Sta su `main` e non nel tag `engine-4.0.0`: un'app si aggancia al tag. Difetto noto: E-292, un vetro che cambia a metà di un
+viaggio guidato.
+
 - R40-E1 (`engine-ui`) — **Il vetro limpido e le scritte che cambiano colore da sole funzionano anche quando il vetro viaggia.** Servono a Fluid Glass 4.0. **Nessuna rottura per le app**: chi non le usa ha lo stesso vetro, al bit.
   - `Modifier.fluidPhysicsSurface` accetta `glass: FluidGlass` (di serie, limpido o nessuno) e `ink: FluidPhysicsInk?`. Con `rememberFluidPhysicsInk()` e `FluidPhysicsInkContent(ink) { … }` le scritte passano da scure a chiare insieme al vetro, e la dissolvenza la fa l'engine. La firma di prima resta per le app già compilate.
   - `FluidGlass.clear(dimming, magnification, refraction)`: lo scurimento, l'ingrandimento e la piega del bordo del limpido li sceglie l'app. Senza argomenti è `FluidGlass.Clear`. Con la lente scelta dall'app il vetro è lo stesso in viaggio e da fermo.
@@ -25,6 +29,9 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   - **L'ombra** non cambia più quando cambia l'ordine di tre gocce addosso l'una all'altra (E-281). Prima il suo valore poteva scattare quando il dito portava una goccia in fondo alla lista.
   - Prove: `R40E2ThreeDropsTest`, `R40E2PairKernelTest`, `R40E2PairShaderTest`, `R40E2PairSurfaceTest`, `R40E2RestFusedAvailableTest`. Misura: `tools/qa/ponte-tre-gocce.sh`. Schede `componenti/fluid-physics.md` e `componenti/fluid-physics-motore.md`. **Nessuna rottura per le app.**
 - R40 · E2 (`engine-ui`) — `FluidForm.Group(restFused = true)` tiene unite le gocce vicine anche dopo la posa con `Liquid` a livello `Full`. Di serie restano separate. `FluidForm.Group.fromDp` accetta il raggio del ponte in dp. Restano disponibili le firme precedenti in pixel.
+
+## 4.0.0
+- E-279 (`engine-account-ui`, `engine-people`, `engine-account-sync`, `engine-account-host`, `engine-ime-link`) — **Un'app non deve più includere moduli che servono solo alle prove dell'engine.** Dalla R39.4 chi include `engine-account-ui` senza `engine-account-testing` si fermava in configurazione («Project with path ':engine-account-testing' could not be found»); gli altri quattro moduli avevano già lo stesso difetto. Ora la dipendenza di prova si chiede solo se il modulo c'è, e senza di lui quelle prove non esistono: chi lancia `test` su tutto il progetto non le compila. Chi li aveva aggiunti a `settings.gradle` per far passare la build può toglierli, se non li usa. `check_docs.py` controlla che ogni dipendenza fra moduli sia nella tabella di `engine-install.ps1` o facoltativa. Trovato da Classeviva Expressive. **Nessuna rottura per le app.**
 - R39.4 · Account chiuso (`engine-account`, `engine-account-ui`, `engine-account-host`, `engine-account-testing`) — **Quando Pampa Store tiene chiuso l'Account Pampa, le altre app non invitano più a entrare.** Prima «Accedi con Pampa Store» restava e portava a un avviso «arriva presto».
   - **Contratto (solo un'aggiunta):** la risposta di `state` a chi non è entrato può portare `accountOpen`, un booleano. Solo `false` chiude; se manca, come con lo Store 1.9.1, tutto resta come prima. Chi è dentro riceve la risposta di prima. `AccountState` non cambia.
   - **App, API nuova:** `PampaAccount.accountVisible(context): StateFlow<Boolean>` dice se ha senso mostrare l'account. Per chi è fuori è vero solo dopo una risposta viva dello Store: la copia locale, che può essere di prima della chiusura, non invita nessuno. Quindi, **a ogni avvio dell'app** e non solo al primo, chi è fuori rivede l'invito un attimo dopo, quando lo Store risponde, anche se è aperto o è la 1.9.1; se risponde `unavailable` l'invito aspetta ancora. Chi è dentro si vede dal primo fotogramma, col suo nome, da quando l'app ha scritto una volta il file nuovo `pampa_account_hint`: al primo avvio dopo l'aggiornamento il nome arriva un attimo dopo. Senza Store tutto come prima. Cambia senza riavviare l'app. C'è anche `PampaAccountClient.accountVisible`, per le prove.

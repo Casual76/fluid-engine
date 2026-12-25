@@ -22,6 +22,11 @@ plugins {
 
 apply from: "${projectDir}/../versions.gradle"
 
+// E-279 · Moduli che servono solo alle prove. Un'app che non li include deve poter configurare lo stesso la build: le prove di questo
+// modulo allora non esistono (svuotare le cartelle non basta: il plugin di Kotlin le rimette).
+def hasAccountTesting = rootProject.findProject(':engine-account-testing') != null
+if (!hasAccountTesting) androidComponents.beforeVariants(androidComponents.selector().all(), { it.enableUnitTest = false })
+
 android {
   namespace = 'dev.antigravity.fluidengine.people'
   compileSdk engine.compileSdk
@@ -69,5 +74,5 @@ dependencies {
   testImplementation "com.squareup.okhttp3:okhttp-tls:${engine.mockwebserver}"
   testImplementation "androidx.work:work-testing:${engine.work}"
   // F8.115c · Il banco esaustivo del rito della parola (RiteBench), lo stesso della macchina sola e del finto.
-  testImplementation project(':engine-account-testing')
+  if (hasAccountTesting) testImplementation project(':engine-account-testing')
 }

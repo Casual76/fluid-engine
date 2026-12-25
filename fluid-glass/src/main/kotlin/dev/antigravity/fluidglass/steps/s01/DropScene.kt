@@ -73,7 +73,8 @@ internal class DropScene : StepScene {
 
   /** Il dito dell'invito si posa sulla goccia, e lei trema: si capisce che si puo' toccare. */
   override fun invite(scope: StepScope): InviteGesture = gesture ?: InviteGesture(
-    onTouch = { scope.stage.px(Quiver).let { scope.guide.bump(0, Offset(it, -it)) } },
+    // Prima la molla del dito: aprendo l'app c'e' ancora quella della corsa, lunga, e la goccia invece di tremare si gonfierebbe piano.
+    onTouch = { val s = scope.stage; scope.guide.steer(poseNow(s)); scope.guide.bump(0, Offset(s.px(Quiver), -s.px(Quiver))) },
   ) { scope.guide.pieces.firstOrNull()?.frame?.center ?: Offset.Zero }.also { gesture = it }
 
   @Composable
@@ -149,6 +150,8 @@ internal class DropScene : StepScene {
       if (!scope.isActive) return
       waiting = false
       haptics.play(FluidHapticEvent.Success)
+      // Cede dov'e', con la molla del dito. Con quella della corsa, se il passo dopo non e' ancora pronto, diventerebbe una pillola larga il doppio.
+      guide.steer(at(stage, guide.pieces.first().frame.center / stage.unit), Offset.Zero)
       guide.bump(0, Offset(stage.px(Give), -stage.px(Give)))
       scope.input.ripple(from ?: guide.pieces.first().frame.center, .55f)
       scope.next(from)

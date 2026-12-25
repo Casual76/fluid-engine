@@ -25,6 +25,7 @@ import dev.antigravity.fluidglass.steps.s04.SplitScene
 import dev.antigravity.fluidglass.steps.s05.DrawScene
 import dev.antigravity.fluidglass.steps.s05.Groove
 import kotlin.math.abs
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -375,7 +376,17 @@ class GestiTest {
     near("il dito va sulla goccia", gesture.path(.5f), rest.center, .1f)
     p.ui { gesture.onTouch!!() }; var wide = 0f; var low = Float.MAX_VALUE; repeat(30) { p.frame(); p.guide.pieces.single().frame.let { wide = maxOf(wide, it.width); low = minOf(low, it.height) } }
     assertTrue("larga $wide, alta $low, da ferma ${rest.width}", wide > rest.width + 3f && low < rest.height - 3f)
+    assertTrue("trema, non diventa una pillola: larga $wide, alta $low, da ferma ${rest.width}", wide < rest.width * 1.12f && low > rest.height * .88f)
     p.rest(); assertEquals(rest.width, p.guide.pieces.single().frame.width, .1f); assertEquals(Step.Drop, p.journey.step); assertTrue(p.tatto.played.isEmpty())
+  }
+
+  @Test fun `toccata prima che il passo 2 sia pronto cede e aspetta li', senza diventare una pillola`() {
+    val ready = CompletableDeferred<Unit>(); p.show(Step.Drop, ready = ready); p.shot().recycle(); p.frames(120); val rest = p.guide.pieces.single().frame
+    p.touch { down(rest.center); up() }; var wide = 0f; var low = Float.MAX_VALUE
+    repeat(60) { p.frame(); p.guide.pieces.single().frame.let { wide = maxOf(wide, it.width); low = minOf(low, it.height) } }
+    assertEquals(Step.Drop, p.journey.step); near("aspetta li'", p.center(), rest.center, 1f)
+    assertTrue("cede: larga $wide, alta $low, da ferma ${rest.width}", wide in rest.width * 1.05f..rest.width * 1.35f && low > rest.height * .65f)
+    ready.complete(Unit); p.rest(); assertEquals(Step.Sun, p.journey.step)
   }
 
   @Test fun `la riga sotto il nome non tocca ne' la goccia ne' la frase, e manca solo dove non ci sta`() {

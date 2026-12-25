@@ -52,6 +52,7 @@ import dev.antigravity.fluidglass.world.SandWorld
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertTrue
 
 /** Quello che si sente: ogni colpo, in ordine. */
@@ -70,25 +71,25 @@ internal class Prova(private val compose: AndroidComposeTestRule<ActivityScenari
   /** Il testo di sistema; nullo: quello della prova. */
   var fontScale by mutableStateOf<Float?>(null)
 
-  private class SabbiaFinta : World {
-    override suspend fun prepare(step: Step, size: IntSize) {}
+  private class SabbiaFinta(private val first: Step, private val ready: CompletableDeferred<Unit>?) : World {
+    override suspend fun prepare(step: Step, size: IntSize) { if (step != first) ready?.await() }
     override fun DrawScope.draw(from: Step, to: Step, front: Front?, input: WorldInput) { input.stones; input.hour; input.place; input.ripples; input.trace }
   }
 
-  /** @param real la sabbia vera, per guardare. */
-  fun show(step: Step, settings: EngineSettings = EngineSettings(), real: Boolean = false) {
+  /** @param real la sabbia vera, per guardare. @param ready finche' non e' completato e' pronto solo il primo passo. */
+  fun show(step: Step, settings: EngineSettings = EngineSettings(), real: Boolean = false, ready: CompletableDeferred<Unit>? = null) {
     compose.mainClock.autoAdvance = false
     compose.setContent {
       val base = LocalDensity.current; val text = fontScale; val density = remember(base, text) { if (text == null) base else Density(base.density, text) }
       CompositionLocalProvider(LocalDensity provides density) {
         FluidTheme(settings, systemBars = false, haptics = tatto) {
           val context = LocalContext.current
-          val world = remember { if (real) SandWorld(density.density, Stage.largeText(density.fontScale), context.assets) { null } else SabbiaFinta() }
+          val world = remember { if (real) SandWorld(density.density, Stage.largeText(density.fontScale), context.assets) { null } else SabbiaFinta(step, ready) }
           Box(size?.let { Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(it) } ?: Modifier.fillMaxSize()) { JourneyApp(remember { JourneyPrefs(context) }, world, RegiaStart(step), watch = { journey = it }) }
         }
       }
     }
-    rest()
+    if (ready == null) rest() else { while (!::journey.isInitialized || journey.toPrepare == step) frame(); frames(3) }
   }
 
   val guide get() = journey.guide

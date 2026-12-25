@@ -641,12 +641,16 @@ internal fun physicsPairsReady(): Boolean =
 /**
  * R40 · E-280 · [physicsPairsReady] per chi non disegna: l'ordine di un viaggio. Il programma a coppie serve solo al
  * materiale nuovo ([FluidPhysicsState.drawnLiquid]): col vetro di prima, o a un livello più basso, non lo si fa compilare e
- * il viaggio tiene l'ordine della lista. Senza ancora una superficie non si sa: si guarda solo se un rifiuto c'è già.
+ * il viaggio tiene l'ordine della lista.
+ *
+ * Senza ancora una superficie (una guida accesa nella stessa composizione) non si sa, e si va per posto solo se il programma è
+ * **già** accettato. Nel dubbio la lista: col programma accettato la sagoma è la stessa in ogni ordine, senza è la sola che
+ * alla posa coincide con la forma ferma. Il contrario perdeva un ponte di colpo, se il rifiuto arrivava a viaggio partito.
  */
 internal fun physicsPairsOrder(drawnLiquid: Boolean?): Boolean = when (drawnLiquid) {
   true -> physicsPairsReady()
   false -> false
-  null -> GlassCostLevers.pairs && !GlassFieldHealth.knownRefused(GlassShaderSources.BodyPairs8)
+  null -> GlassCostLevers.pairs && GlassFieldHealth.knownAccepted(GlassShaderSources.BodyPairs8)
 }
 
 /** I raggi di coppia di un gruppo `restFused` con tre pezzi o più ([GlassFieldPlan.paired]), nello spazio di chi disegna. */

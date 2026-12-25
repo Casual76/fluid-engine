@@ -436,7 +436,7 @@ class R40E2PairKernelTest {
 
   /**
    * E-280: il programma a coppie si compila solo per il materiale nuovo. Col vetro di prima un viaggio non lo chiede e tiene
-   * l'ordine della lista; prima che ci sia una superficie nemmeno, ma si comporta come se ci fosse.
+   * l'ordine della lista. Prima che ci sia una superficie nemmeno: va per posto solo se il programma è già accettato.
    */
   @Test
   fun onlyTheNewMaterialAsksForTheProgramWithPairs() = runTest {
@@ -444,11 +444,15 @@ class R40E2PairKernelTest {
     val to = FluidForm.Group(five.map { it.copy(frame = it.frame.translate(0f, 30f)) }, 22f, restFused = true)
     val list = five.map { it.frame.center.x }
     val places = list.sorted()
-    for ((drawn, order) in listOf(false to list, null to places, true to places)) for (morphs in listOf(false, true)) {
+    for ((drawn, known, order) in listOf(
+      Triple(false, false, list), Triple(null, false, list), Triple(null, true, places), Triple(true, false, places),
+    )) for (morphs in listOf(false, true)) {
       val asked = ArrayList<GlassShaderSource>()
       GlassFieldHealth.installForTesting(agsl = true, compile = { asked += it }, onRefused = { _, _ -> })
+      if (known) assertTrue(GlassFieldHealth.usable(GlassShaderSources.BodyPairs8))
+      asked.clear()
       val state = FluidPhysicsState(from).apply { drawnLiquid = drawn }
-      val what = "superficie Liquid $drawn, ${if (morphs) "morphTo" else "guida esterna"}"
+      val what = "superficie Liquid $drawn, programma già accettato $known, ${if (morphs) "morphTo" else "guida esterna"}"
       val journey = if (morphs) launch(EightMillis(testScheduler)) { state.morphTo(to, tween(400, easing = LinearEasing)) } else null
       if (journey == null) state.driveExternally(from, to) { 0.5f }
       advanceTimeBy(100)
@@ -458,6 +462,39 @@ class R40E2PairKernelTest {
       assertEquals(what, order, List(plan.pieceCount) { plan.pieceRects[it * 4] })
       journey?.cancelAndJoin()
     }
+  }
+
+  /**
+   * Critico indipendente del 25/12: la guida parte prima che la superficie esista, e il programma a coppie viene rifiutato
+   * alla prima composizione. Con le coppie già scelte per posto, a un soffio dalla posa il ponte c'era e un attimo dopo no.
+   */
+  @Test
+  fun aJourneyStartedBeforeTheRefusalLandsOnTheShapeAtRest() {
+    GlassFieldHealth.installForTesting(
+      agsl = true,
+      compile = { if (it === GlassShaderSources.BodyPairs8) error("rifiutata") },
+      onRefused = { _, _ -> },
+    )
+    val drops = circles(60.5f, 140.5f, 28f, 160.5f, 140.5f, 28f, 136.5f, 140.5f, 28f)
+    val from = FluidForm.Group(drops, 22f, restFused = true)
+    val to = FluidForm.Group(drops.map { it.copy(frame = it.frame.translate(0f, 20f)) }, 22f, restFused = true)
+    var progress = 0f
+    val state = FluidPhysicsState(from)
+    state.driveExternally(from, to) { progress }
+    // Ora la superficie si compone: sa che è Liquid, e scopre il rifiuto. La guida si ripete con gli stessi capi.
+    state.drawnLiquid = true
+    assertTrue(GlassFieldHealth.refused(GlassShaderSources.BodyPairs8))
+    state.driveExternally(from, to) { progress }
+    progress = Math.nextDown(1f)
+    val before = physicsFieldPlan(state.ensurePlan(), 1f, GlassFieldPlan())
+    val still = physicsFieldPlan(FluidPhysicsState(to).ensurePlan(), 1f, GlassFieldPlan())
+    assertFalse(before.paired)
+    var jump = 0f
+    for (x in 0..200) for (y in 120..200) {
+      val a = GlassFieldGeometry.distance(still, x.toFloat(), y.toFloat())
+      if (abs(a) < 6f) jump = max(jump, abs(a - GlassFieldGeometry.distance(before, x.toFloat(), y.toFloat())))
+    }
+    assertTrue("alla posa il contorno scatta di $jump px", jump < 0.05f)
   }
 
   private class EightMillis(val scheduler: TestCoroutineScheduler) : MonotonicFrameClock {

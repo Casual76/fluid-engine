@@ -167,7 +167,8 @@ Col materiale nuovo il motore non ha shader suoi: dà il piano al corpo del mate
     quello di prima e la sagoma torna a dipendere dalla lista. `physicsPairsReady` è l'unica risposta, per il campo e per
     l'ordine dei viaggi: senza il programma un viaggio tiene l'ordine della lista, come la forma ferma, e non scatta. Il
     programma si compila solo se la superficie si disegna col materiale nuovo (E-280): col vetro di prima, o a un livello più
-    basso, un viaggio non lo chiede (`physicsPairsOrder`).
+    basso, un viaggio non lo chiede (`physicsPairsOrder`). Un viaggio che parte prima che la superficie esista va per posto solo
+    se il programma è già accettato; nel dubbio tiene la lista, che alla posa è giusta in tutti e due i casi.
   - **Costo.** Le coppie sono fino a 28, ma in un punto ne contano poche. La prima versione le provava tutte in ogni pixel, e
     sul Tab S9 con otto gocce andava a un terzo della velocità di prima. Ora `GlassPairDraw`, sulla CPU, prepara ciò che
     serve a saltarle senza spostare niente:

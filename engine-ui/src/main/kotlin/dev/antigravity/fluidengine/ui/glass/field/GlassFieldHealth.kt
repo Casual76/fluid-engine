@@ -294,8 +294,8 @@ internal object GlassFieldHealth {
    */
   fun refused(source: GlassShaderSource): Boolean = agslSupported() && !usable(source)
 
-  /** Come [refused], ma senza compilare: vero solo se il rifiuto è già arrivato. */
-  fun knownRefused(source: GlassShaderSource): Boolean = agslSupported() && source.usable == false
+  /** Il contrario di [refused], ma senza compilare: vero solo se il sì è già arrivato, o se qui AGSL non c'è. */
+  fun knownAccepted(source: GlassShaderSource): Boolean = !agslSupported() || source.usable == true
 
   /** I verdetti dati finora in questo processo: nome della sorgente → `null` o l'errore. */
   fun verdicts(): Map<String, Throwable?> = probe.verdicts()

@@ -99,6 +99,19 @@ class R395E315KeystoreTest {
     assertArrayEquals("seconda".toByteArray(), key().open(second))
   }
 
+  /** La chiave c'è ancora col suo nome, ma non vale più: quello che chiudeva è perso, e senza una nuova non si salva più niente. */
+  @Test fun `una chiave persa di sicuro ma ancora lì si rifà quando si chiude qualcosa`() {
+    val before = key().seal("prima".toByteArray())
+    StumblingKeyStore.onGetKey = { if (StumblingKeyStore.created == 1) throw UnrecoverableKeyException("Key permanently invalidated") }
+    assertTrue("aprire non rifà niente", failure { key().open(before) } is VaultException.Invalidated)
+    assertEquals(1, StumblingKeyStore.created)
+    val after = key().seal("dopo".toByteArray())
+    assertEquals(2, StumblingKeyStore.created)
+    assertArrayEquals("dopo".toByteArray(), key().open(after))
+    key().seal("ancora".toByteArray())
+    assertEquals("una volta sola", 2, StumblingKeyStore.created)
+  }
+
   @Test @Config(sdk = [30]) fun `fino ad Android 11 un solo non c'è non basta`() {
     val sealed = key().seal("segreto".toByteArray())
     // Il servizio cade fra le due domande: «no» anche da getKey, una volta.

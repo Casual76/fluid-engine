@@ -83,6 +83,15 @@ class R395IA2KeysTest {
     }
   }
 
+  @Test fun `dopo una chiave del Keystore persa ma ancora lì, la chiave API si può reinserire`() = runBlocking {
+    val keys = AiKeyStore(prefs("ia2-reinserita"), KeystoreCipher())
+    keys.set(ProviderId.OPENROUTER, "chiave-finta-della-prova")
+    FakeAndroidKeyStore.entries.values.forEach { it.invalid = true }
+    assertNull("la persona vede «reinserisci la chiave»", keys.key(ProviderId.OPENROUTER))
+    keys.set(ProviderId.OPENROUTER, "chiave-finta-reinserita")
+    assertEquals("chiave-finta-reinserita", keys.key(ProviderId.OPENROUTER))
+  }
+
   @Test fun `una chiave del Keystore persa davvero si dice come prima`() = runBlocking {
     val keys = AiKeyStore(prefs("ia2-perse"), KeystoreCipher())
     keys.set(ProviderId.OPENROUTER, "chiave-finta-della-prova")

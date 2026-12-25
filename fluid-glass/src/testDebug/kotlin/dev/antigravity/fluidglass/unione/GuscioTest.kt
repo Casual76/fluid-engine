@@ -225,6 +225,23 @@ class GuscioTest {
     }
   }
 
+  // --- quello che si vede solo coi passi uno accanto all'altro
+
+  @Test fun `nessuna scritta compare prima che il colore del suo passo sia passato, nemmeno tornando da un luogo aperto`() {
+    show(Step.Collect); val wrong = ArrayList<String>()
+    for (to in listOf(Step.Place, Step.Throw, Step.Draw)) {
+      ui { compose.activity.onBackPressedDispatcher.onBackPressed() }; frame(); assertEquals(to, journey.step)
+      while (true) {
+        val p = journey.passage ?: break; val seen = journey.slots.first { it.step == to }.presence
+        // A un quarto del tempo il colore non e' ancora arrivato alla frase.
+        if (p.front!!.progress < .25f && seen > .02f) wrong += "$to a ${p.time} s: colore ${p.front!!.progress}, scritte $seen"
+        frame()
+      }
+      assertEquals(1f, journey.current.presence, 0f); rest()
+    }
+    assertEquals("", wrong.joinToString("\n"))
+  }
+
   // --- 13
 
   @Test fun `invertendo un passaggio, chi se ne va tiene la misura delle sue scritte`() {

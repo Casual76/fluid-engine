@@ -249,7 +249,7 @@ private fun SystemBars(journey: Journey) {
   val view = LocalView.current; val activity = LocalActivity.current ?: return
   val ink by remember(journey) {
     derivedStateOf {
-      val p = journey.passage; val slot = if (p != null && p.time < BarsTurnAt) journey.slots.first { it.step == p.from } else journey.slots.firstOrNull { it.step == p?.to } ?: journey.current
+      val p = journey.passage; val slot = if (p != null && p.time < p.delay + BarsTurnAt) journey.slots.first { it.step == p.from } else journey.slots.firstOrNull { it.step == p?.to } ?: journey.current
       slot.ink(journey.input.hour).let { it.statusBar to it.navigationBar }
     }
   }

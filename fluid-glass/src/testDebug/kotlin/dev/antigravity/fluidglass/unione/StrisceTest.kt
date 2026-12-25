@@ -72,12 +72,20 @@ class StrisceTest : BancoVero() {
     settings = EngineSettings(); show(Step.Drop); shot().recycle(); frames(110); settle()
     for (to in Step.entries.drop(1)) {
       val n = to.ordinal
-      if (to == Step.Collect) passage("$folder/$n-${n + 1}-avanti.png", height, 150, if (every > 6) 25 else 14) { click("Cratere") }
-      else passage("$folder/$n-${n + 1}-avanti.png", height, every = every) { ui { journey.next() } }
-      while (journey.step != to) frame(); settle()
+      if (to == Step.Collect) enter(folder, height, every) else passage("$folder/$n-${n + 1}-avanti.png", height, every = every) { ui { journey.next() } }
+      check(journey.step == to); settle()
       if (to != Step.Place && to != Step.Engine) { gesture(to); settle() }
     }
   }
+
+  /** Si entra nel luogo, la luce lo attraversa, e il passo 8 comincia da solo: tre momenti, tre strisce. */
+  private fun enter(folder: String, height: Int, every: Int) {
+    val taken = ArrayList<Bitmap>(); click("Cratere"); film(66, every, taken); sheet(taken, "$folder/7-8-a-entrata.png", height)
+    film(72, every * 2, taken.also { it.clear() }); sheet(taken, "$folder/7-8-b-luce.png", height)
+    while (journey.step != Step.Collect) frame()
+    film(66, every, taken.also { it.clear() }); sheet(taken, "$folder/7-8-avanti.png", height); settle()
+  }
+  @Test @Config(qualifiers = TelefonoLeggero) fun entrataTelefono() { settings = EngineSettings(); show(Step.Place); look().recycle(); enter("passaggi/telefono", 780, 6) }
 
   /** Dalla fine all'inizio, col tasto Indietro. */
   private fun backward(folder: String, height: Int, every: Int) {

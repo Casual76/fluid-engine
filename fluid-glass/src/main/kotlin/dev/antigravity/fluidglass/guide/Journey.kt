@@ -34,8 +34,11 @@ internal class Passage(val from: Step, val to: Step, val origin: Offset, val sea
   val front: Front? get() = if (seamless) null else Front(origin, ((time - delay) / length).coerceIn(0f, 1f))
   val end: Float get() = delay + length + .01f
 
-  /** Quanto si vedono le scritte dei due passi: chi va via se ne va subito, chi arriva aspetta che il colore sia passato (numeri della pagina). */
-  fun presence(step: Step): Float = if (step == to) smooth(.34f, .74f, time) else 1f - smooth(0f, .18f, time)
+  /**
+   * Quanto si vedono le scritte dei due passi: chi va via se ne va subito, chi arriva aspetta che il colore sia passato (numeri della pagina). Se il colore
+   * parte dopo ([delay], da un luogo aperto) aspettano anche loro: se no «Scegli un luogo» starebbe bianca sulla sabbia arancio.
+   */
+  fun presence(step: Step): Float = if (step == to) smooth(delay + .34f, delay + .74f, time) else 1f - smooth(0f, .18f, time)
 }
 
 /**

@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import dev.antigravity.fluidglass.contract.InviteGesture
@@ -69,9 +70,10 @@ class InvitoTest {
 
   @Test fun `con un dito fermo sullo schermo non compare, e aspetta da quando si alza`() {
     show()
-    until(1f); compose.runOnUiThread { touches++; held = true }
+    // A fotogrammi fermi nessuno racconta a Compose che lo stato e' cambiato: lo si fa qui.
+    until(1f); compose.runOnUiThread { touches++; held = true; Snapshot.sendApplyNotifications() }
     until(1f + 3 * InviteTiming.Period); assertEquals("a dito giu'", 0, calls)
-    val up = 1f + 3 * InviteTiming.Period; compose.runOnUiThread { held = false }
+    val up = 1f + 3 * InviteTiming.Period; compose.runOnUiThread { held = false; Snapshot.sendApplyNotifications() }
     until(up + first + touch - .1f); assertEquals(0, calls)
     until(up + first + touch + .25f); assertEquals(1, calls)
   }

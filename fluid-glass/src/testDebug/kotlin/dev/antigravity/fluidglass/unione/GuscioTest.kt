@@ -89,7 +89,8 @@ class GuscioTest {
       SideEffect { ink = now; theme = text }
       Box(Modifier.onPiece(0, 1.dp).onSizeChanged { size = it })
     }
-    override fun invite(scope: StepScope) = InviteGesture { looks(); Offset(180f, 300f) }
+    // Il momento in cui il dito dell'invito si posa: il disegno in Robolectric non parte da solo, questo si'.
+    override fun invite(scope: StepScope) = InviteGesture(onTouch = looks) { Offset(180f, 300f) }
   }
 
   @Before fun start() { FluidGlassDiagnostics.resetForTesting(); FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = false) }
@@ -149,8 +150,8 @@ class GuscioTest {
     compose.onRoot().performTouchInput { down(Offset(40f, 500f)) }
     frames(420); assertEquals("sette secondi a dito giu'", 0, looks)
     compose.onRoot().performTouchInput { up() }
-    frames(100); assertEquals("alzato, si aspetta da capo", 0, looks)
-    frames(60); assertTrue("poi compare", looks > 0)
+    frames(145); assertEquals("alzato, si aspetta da capo", 0, looks)
+    frames(30); assertEquals("poi compare", 1, looks)
   }
 
   // --- 2
@@ -209,7 +210,8 @@ class GuscioTest {
     fun seen(a: FloatArray, at: List<Int>) = at.sumOf { a[it].toDouble() } / at.size
     ui { compose.activity.onBackPressedDispatcher.onBackPressed() }; rest(); frames(30)
     for (at in listOf(4, 9, 20)) {
-      tap(); frames(at); ui { compose.activity.onBackPressedDispatcher.onBackPressed() }
+      // Il fotogramma dopo il tasto e' quello in cui la frase lo viene a sapere: si conta da li'.
+      tap(); frames(at); ui { compose.activity.onBackPressedDispatcher.onBackPressed() }; frame()
       var before = look(); var most = seen(before, only)
       repeat(45) { n ->
         frame(); val now = look()

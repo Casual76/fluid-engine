@@ -143,6 +143,31 @@ class R395E321AccountTest {
     assertEquals(1, runs)
   }
 
+  /**
+   * Trovato da FluidWeather: con lo Store che c'è ma non risponde la risposta era `Inconclusive` anche con un'uscita già vista e
+   * non finita, e un'app che su `Inconclusive` dopo un po' si apre mostrava dati da togliere.
+   */
+  @Test fun `con lo Store che non risponde un'uscita vista e non finita si finisce lo stesso`() = runBlocking {
+    val cache = FlakyCache()
+    var broken = true
+    var runs = 0
+    val clean: suspend () -> Unit = { if (broken) throw IOException("la pulizia è caduta a metà") else runs++ }
+    assertEquals(
+      RemoteWipeSyncResult.PendingWipe,
+      client(cache) { exitedAt(1_764_000_000_000) }.apply { onWiped(clean) }.syncRemoteWipe(),
+    )
+
+    // Un altro avvio, e lo Store non risponde.
+    assertEquals("nessuno che pulisca: si aspetta", RemoteWipeSyncResult.PendingWipe, client(cache) { null }.syncRemoteWipe())
+    val later = client(cache) { null }.apply { onWiped(clean) }
+    assertEquals("la pulizia non riesce ancora", RemoteWipeSyncResult.PendingWipe, later.syncRemoteWipe())
+    broken = false
+    assertEquals("finita: chi c'è adesso non si sa", RemoteWipeSyncResult.Inconclusive, later.syncRemoteWipe())
+    assertEquals(1, runs)
+    later.syncRemoteWipe()
+    assertEquals("una volta sola", 1, runs)
+  }
+
   /** Il telefono: i file dell'app, che a ogni avvio passano in una cartella nuova (DataStore ne vuole uno per percorso). */
   private inner class Phone {
     private var files: File = tmp.newFolder()

@@ -249,6 +249,19 @@ class FineTest {
     assertEquals(FineGeometry(fine.stage).card.top, card.top, 1.5f)
   }
 
+  /** Avanti, Indietro a meta' e subito Avanti: e' lo stesso passaggio girato due volte, e la fine non «arriva» di nuovo. */
+  @Test fun `ripensandoci due volte la luce della scheda segue ancora l'ora`() {
+    fine.show(Step.Collect, hour = 17.4f)
+    fine.ui { fine.journey.next() }; fine.settle(Step.Collect)
+    fine.ui { fine.journey.next() }; fine.frames(12); assertEquals(Step.Engine, fine.journey.step)
+    fine.ui { fine.journey.commitBack() }; fine.frames(6); assertEquals(Step.Collect, fine.journey.step)
+    fine.ui { fine.journey.next() }; fine.settle(Step.Engine)
+    for (hour in listOf(17.4f, 6f, 12f)) {
+      fine.ui { fine.journey.story.hour = hour }; fine.frames(2)
+      assertEquals("alle $hour", hour, checkNotNull(fine.journey.input.place).views.last().hour, .01f)
+    }
+  }
+
   @Test fun `da fermo non si chiede nessun fotogramma, anche dopo foto e scorrimento`() {
     fine.show()
     fine.click("Scatta la foto")

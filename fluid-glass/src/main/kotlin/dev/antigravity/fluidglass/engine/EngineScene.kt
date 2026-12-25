@@ -128,6 +128,10 @@ internal class EngineScene(private val frames: (() -> FrameSource)? = null) : St
     val run = rememberCoroutineScope()
     val still = LocalFluidMotionPolicy.current.reducedMotion
 
+    // Chi ci ripensa due volte nello stesso passaggio (avanti, indietro, avanti) torna qui senza un arrivo nuovo: il luogo se lo riprende la fine, se no
+    // resta quello del passo 8 e la luce non segue piu' l'ora.
+    LaunchedEffect(isActive) { if (isActive) input.showPlaces { place() } }
+
     fun shoot() {
       val hour = story.hour; val place = story.place
       run.launch {

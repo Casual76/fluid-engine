@@ -4,11 +4,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.DpSize
+import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.op2.Prova
 import dev.antigravity.fluidglass.op2.acceptPairs
+import dev.antigravity.fluidglass.steps.s03.ShadeScene
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -48,20 +50,36 @@ class InvitoMostratoTest {
     return p.journey.current.isDone
   }
 
-  private fun everywhere(look: (DpSize, String) -> Unit) {
-    p.show(Step.Shade)
+  private fun everywhere(settings: EngineSettings = EngineSettings(), look: (DpSize, String) -> Unit) {
+    p.show(Step.Shade, settings)
     for (window in Prova.Windows) for (text in listOf(1f, 2f)) { p.window(window, text); look(window, "${window.width.value.toInt()}x${window.height.value.toInt()}, testo $text") }
   }
 
   @Test fun `chi copia il dito mostrato riesce, per intero ovunque e per tre quarti a schermo intero`() {
     val wrong = ArrayList<String>()
     everywhere { window, where ->
-      for (step in gestures) {
+      for (step in gestures - Step.Shade) {
         fresh(step); val at = shown(); val long = (0..39).sumOf { (at((it + 1) / 40f) - at(it / 40f)).getDistance().toDouble() } / p.stage.unit
         val all = copy(1f); fresh(step); val most = copy(.75f)
         println("COPIATO $where, $step: si vedono ${long.toInt()} dp, intero ${if (all) "riesce" else "NO"}, tre quarti ${if (most) "riesce" else "NO"}")
         if (!all) wrong += "$where, $step: copiato per intero non riesce (${long.toInt()} dp)"
         if (!most && window in whole) wrong += "$where, $step: per tre quarti non riesce (${long.toInt()} dp)"
+      }
+    }
+    assertEquals("", wrong.joinToString("\n"))
+  }
+
+  /**
+   * Il passo 3 da solo: qui la sabbia e' finta, e l'engine non puo' leggere il viola. Col contrasto alto il lato della targa lo decide la duna, la stessa
+   * curva della sabbia. Non basta passare il confine: la targa ci finisce tutta sotto, cosi' anche l'engine, che legge i colori, la da' all'ombra.
+   */
+  @Test fun `chi copia il dito mostrato nel passo 3 porta la targa tutta nell'ombra`() {
+    val wrong = ArrayList<String>()
+    everywhere(EngineSettings(highContrast = true)) { window, where ->
+      for (share in listOf(1f, .75f)) {
+        fresh(Step.Shade); val done = copy(share); val f = p.guide.pieces.single().frame; val u = p.stage.unit
+        val deep = f.top / u - ShadeScene.boundary(p.stage, f.center.x / u); val line = "$where, copiato per $share: ${if (done) "riesce" else "NO"}, bordo alto della targa ${deep.toInt()} dp sotto il confine"
+        println("OMBRA $line"); if ((share == 1f || window in whole) && (!done || deep < 0f)) wrong += line
       }
     }
     assertEquals("", wrong.joinToString("\n"))

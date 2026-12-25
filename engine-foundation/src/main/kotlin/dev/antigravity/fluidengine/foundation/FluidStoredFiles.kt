@@ -27,16 +27,22 @@ fun readOrAbsent(file: File): ByteArray? = try {
 }
 
 /**
- * R39.5 · E-321 · Mette da parte [file], che c'è ma non si legge più: gli dà un nome accanto, `<nome>.rovinato-<ora>`, e chi
- * chiama può ripartire. Risponde dove l'ha messo, o `null` se non ci è riuscito (il file resta com'è). Dei file messi da
- * parte tiene gli ultimi [keep]: un disco che rovina lo stesso file ogni giorno non deve riempire il telefono.
+ * R39.5 · E-321 · Mette da parte una copia di [file], che c'è ma non si legge più: `<nome>.rovinato-<ora>`, accanto.
+ * **[file] resta dov'è**, e chi chiama ci riparte sopra. Risponde dov'è la copia, o `null` se non ci è riuscito. Ne tiene
+ * le ultime [keep]: un disco che rovina lo stesso file ogni giorno non deve riempire il telefono. Se l'ultima è già uguale
+ * non ne fa un'altra (chi non riesce a ripartire ci riprova).
+ *
+ * È fatta per il gestore della corruzione di un DataStore, che dopo averlo chiamato **rilegge il file**: se non lo trova
+ * riparte da vuoto, e butta il valore che il gestore gli ha dato. Per questo non lo sposta.
  *
  * È per un file **rovinato**, mai per uno che il disco adesso non legge: quello si rilegge dopo.
  */
 fun setAsideDamaged(file: File, keep: Int = 2, now: Long = System.currentTimeMillis()): File? {
   val aside = File(file.parentFile, "${file.name}$DamagedMark$now")
   return try {
-    Files.move(file.toPath(), aside.toPath())
+    val last = damagedCopiesOf(file).lastOrNull()
+    if (last != null && last.length() == file.length() && last.readBytes().contentEquals(file.readBytes())) return last
+    Files.copy(file.toPath(), aside.toPath())
     damagedCopiesOf(file).dropLast(keep).forEach { eraseFile(it) }
     aside
   } catch (_: IOException) {
@@ -44,7 +50,7 @@ fun setAsideDamaged(file: File, keep: Int = 2, now: Long = System.currentTimeMil
   }
 }
 
-/** R39.5 · E-321 · I file messi da parte da [setAsideDamaged] per [file], dal più vecchio. */
+/** R39.5 · E-321 · Le copie messe da parte da [setAsideDamaged] per [file], dalla più vecchia. */
 fun damagedCopiesOf(file: File): List<File> =
   file.parentFile?.listFiles { f -> f.name.startsWith(file.name + DamagedMark) }.orEmpty()
     .sortedBy { it.name.substringAfterLast(DamagedMark).toLongOrNull() ?: 0L }

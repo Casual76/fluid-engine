@@ -232,8 +232,8 @@ rilegge da sé agli avvisi `places`, `state` e `wiped`: un permesso tolto si ved
 **La copia che non si legge** (R39.5, E-321) non ferma l'avvio e non diventa «uscito»: resta lo stato che si sapeva e si aspetta
 lo Store. Un file rovinato va accanto (`pampa_account.preferences_pb.rovinato-<ora>`, tolto con la prossima uscita da remoto) e la
 copia riparte. I due segni dell'uscita da remoto (`wipedHandledAt`, `exitPendingAt`) stanno anche nelle preferenze
-`pampa_account_exits`, e la copia nuova riparte da li': un'uscita gia' finita non si rifa' sui dati nuovi, una rimasta a meta' si
-finisce. Senza quel secondo file (la copia rovinata prima del primo avvio con la R39.5) le uscite fino a quel momento valgono come
+`pampa_account_exits`, dove vanno solo avanti, e si legge sempre il piu' avanti dei due file: un'uscita gia' finita non si rifa' sui
+dati nuovi, una rimasta a meta' si finisce, anche se la copia e' ripartita da vuota senza sembrare rovinata (zero byte, sparita). Senza quel secondo file (la copia rovinata prima del primo avvio con la R39.5) le uscite fino a quel momento valgono come
 finite: non si cancella niente senza una richiesta nuova. Se il segno per un istante non si legge, `syncRemoteWipe()` e'
 `Inconclusive` e non si pulisce niente. La posta delle persone gia' consegnata puo' tornare una volta (`peopleDelivered`).
 Le scadenze dei token si contano con l'orologio monotono (`expiresAtElapsed`).

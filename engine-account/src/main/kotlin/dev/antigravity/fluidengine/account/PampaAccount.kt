@@ -383,8 +383,11 @@ internal val AccountFailures = CoroutineExceptionHandler { _, error ->
  * R39.5 · E-321 · **Un file rovinato** va accanto (`….rovinato-<ora>`) e la copia riparte: lo stato e l'aspetto li ridice lo
  * Store. Non li ridice nessuno, invece, i due segni dell'uscita da remoto ([AccountExits]): quale è già finita e quale è
  * rimasta a metà. Senza il primo lo Store, che ripete la sua ultima uscita finché qualcuno non rientra, farebbe rifare la
- * pulizia sui dati nuovi; senza il secondo un'uscita chiesta non si finirebbe mai. Per questo stanno anche in un secondo file,
- * e la copia nuova riparte da lì.
+ * pulizia sui dati nuovi; senza il secondo un'uscita chiesta non si finirebbe mai. Per questo stanno anche in un secondo file.
+ *
+ * **Una copia vuota non dice «nessuna uscita».** Può esserlo senza che il gestore della corruzione lo sappia: zero byte per
+ * DataStore sono un file buono, e un file che manca è uno mai nato. Quindi si legge sempre il segno più avanti fra i due
+ * file, e leggere non ne toglie mai uno.
  */
 internal class DataStoreAccountCache private constructor(
   private val store: DataStore<Preferences>,
@@ -393,13 +396,22 @@ internal class DataStoreAccountCache private constructor(
 ) : AccountCache {
   override suspend fun read(key: String): String? {
     val all = store.data.first()
-    exits.remember(all[Wiped], all[Pending])
-    return all[stringPreferencesKey(key)]
+    exits.learn(wiped = all[Wiped].asTime(), pending = all[Pending].asTime())
+    return when (key) {
+      Wiped.name -> maxOf(exits.wiped, all[Wiped].asTime()).takeIf { it > 0L }?.toString()
+      Pending.name -> maxOf(exits.pending, all[Pending].asTime()).takeIf { it > 0L }?.toString()
+      else -> all[stringPreferencesKey(key)]
+    }
   }
 
   override suspend fun write(key: String, value: String?) {
-    val all = store.edit { if (value == null) it.remove(stringPreferencesKey(key)) else it[stringPreferencesKey(key)] = value }
-    exits.remember(all[Wiped], all[Pending])
+    // Prima nel secondo file: se poi il disco non prende questo, un'uscita finita resta finita.
+    when (key) {
+      Wiped.name -> exits.learn(wiped = value.asTime())
+      Pending.name -> exits.learn(pending = value.asTime())
+    }
+    store.edit { if (value == null) it.remove(stringPreferencesKey(key)) else it[stringPreferencesKey(key)] = value }
+    if (key == Pending.name && value == null) exits.forgetPending()
     // Un'uscita da remoto finita toglie anche le copie rovinate: dentro c'era il nome di chi era entrato.
     if (key == Wiped.name && value != null) damagedCopiesOf(file).forEach { eraseFile(it) }
   }
@@ -415,42 +427,68 @@ internal class DataStoreAccountCache private constructor(
     }
 
     private fun create(file: File, exits: AccountExits): DataStoreAccountCache {
-      val restart = ReplaceFileCorruptionHandler<Preferences> {
+      val handler = ReplaceFileCorruptionHandler<Preferences> {
         setAsideDamaged(file)
-        exits.restart(System.currentTimeMillis())
+        exits.restart()
+        mutablePreferencesOf().apply {
+          if (exits.wiped > 0L) this[Wiped] = exits.wiped.toString()
+          if (exits.pending > 0L) this[Pending] = exits.pending.toString()
+        }
       }
-      return DataStoreAccountCache(PreferenceDataStoreFactory.create(corruptionHandler = restart) { file }, exits, file)
+      val store = PreferenceDataStoreFactory.create(corruptionHandler = handler) {
+        // Una copia che c'è ha sempre qualcosa dentro: zero byte sono una scrittura interrotta, e il gestore non lo sa.
+        if (file.exists() && file.length() == 0L) exits.restart()
+        file
+      }
+      return DataStoreAccountCache(store, exits, file)
     }
 
-    /** I segni con cui riparte una copia rovinata, letti dal secondo file. */
-    private fun AccountExits.restart(now: Long): Preferences = mutablePreferencesOf().apply {
-      if (known) {
-        wiped?.let { this[Wiped] = it }
-        pending?.let { this[Pending] = it }
-      } else {
-        // La copia era di prima della R39.5, e di che cosa era finito non resta traccia. Conta la regola: non si cancella
-        // niente senza una richiesta nuova. Le uscite fino a adesso valgono come finite, una dopo si fa.
-        this[Wiped] = now.toString()
-      }
+    private fun String?.asTime(): Long = this?.toLongOrNull() ?: 0L
+
+    /**
+     * La copia riparte. Se è di prima della R39.5 il secondo file non c'è, e di che cosa era finito non resta traccia. Conta la
+     * regola: non si cancella niente senza una richiesta nuova. Le uscite fino a adesso valgono come finite, una dopo si fa.
+     */
+    private fun AccountExits.restart() {
+      if (!known) learn(wiped = System.currentTimeMillis())
     }
   }
 }
 
 /**
- * R39.5 · E-321 · I due segni dell'uscita da remoto, ricopiati in un file di preferenze minuscolo: servono solo il giorno in
- * cui la copia locale si rovina ([DataStoreAccountCache]). Dentro ci sono due orari, niente di chi era entrato.
+ * R39.5 · E-321 · I due segni dell'uscita da remoto, in un file di preferenze minuscolo che resta quando la copia locale si
+ * rovina o riparte da vuota ([DataStoreAccountCache]). Dentro ci sono due orari, niente di chi era entrato; 0 vuol dire mai.
+ *
+ * **Vanno solo avanti** ([learn]): un segno in meno farebbe cancellare dati nuovi, o dimenticare un'uscita chiesta. L'unico
+ * che si toglie è quello dell'uscita rimasta a metà, e solo quando è finita ([forgetPending]).
  */
 internal class AccountExits(context: Context) {
   private val prefs by lazy { context.getSharedPreferences("pampa_account_exits", Context.MODE_PRIVATE) }
 
   /** Falso finché la copia locale non si è letta almeno una volta con questa versione. */
   val known: Boolean get() = runCatching { prefs.getBoolean("known", false) }.getOrDefault(false)
-  val wiped: String? get() = runCatching { prefs.getString("wiped", null) }.getOrNull()
-  val pending: String? get() = runCatching { prefs.getString("pending", null) }.getOrNull()
 
-  fun remember(wiped: String?, pending: String?) {
-    if (known && this.wiped == wiped && this.pending == pending) return
-    // `commit`: cambia due volte in tutto per ogni uscita, e deve esserci anche se il processo muore subito dopo.
-    runCatching { prefs.edit().putBoolean("known", true).putString("wiped", wiped).putString("pending", pending).commit() }
+  /** L'ultima uscita finita. */
+  val wiped: Long get() = runCatching { prefs.getLong("wiped", 0L) }.getOrDefault(0L)
+
+  /** L'ultima uscita vista. Conta solo se è dopo [wiped]. */
+  val pending: Long get() = runCatching { prefs.getLong("pending", 0L) }.getOrDefault(0L)
+
+  @Synchronized
+  fun learn(wiped: Long = 0L, pending: Long = 0L) {
+    if (known && wiped <= this.wiped && pending <= this.pending) return
+    // `commit`: cambia poche volte in tutto per ogni uscita, e deve esserci anche se il processo muore subito dopo.
+    runCatching {
+      prefs.edit().putBoolean("known", true)
+        .putLong("wiped", maxOf(wiped, this.wiped))
+        .putLong("pending", maxOf(pending, this.pending))
+        .commit()
+    }
+  }
+
+  /** L'uscita rimasta a metà è finita. */
+  @Synchronized
+  fun forgetPending() {
+    runCatching { prefs.edit().remove("pending").commit() }
   }
 }

@@ -17,9 +17,11 @@ import kotlin.math.sqrt
  *  - [far]: la distanza dal vetro oltre cui la forma del ponte non si vede più;
  *  - [bridge] e [lens]: per ogni pezzo il suo raggio più grande. Chi è più lontano di così dal pezzo più vicino, in quel
  *    punto non fa coppia con nessuno;
- *  - l'elenco dei **colli vivi** per l'ombra: dove stanno e quanto pesano non dipende dal punto, quindi si calcola qui.
+ *  - per l'ombra, l'elenco dei **colli vivi** e le quote delle parti comuni ([share]): dove stanno e quanto pesano non
+ *    dipende dal punto, quindi si calcola qui.
  *
- * Nessuna di queste cose cambia l'immagine: tolgono conti che davano zero. La prova è `R40E2PairShaderTest`.
+ * Riquadro, portata e raggi non cambiano l'immagine: tolgono conti che davano zero. L'ombra si ferma a tre sigma, dove ne
+ * resta un millesimo. La prova è `R40E2PairShaderTest`.
  */
 internal class GlassPairDraw {
   /** `pieceBridge`: per pezzo il più grande dei suoi raggi di coppia. Zero: un pezzo staccato da tutti. */
@@ -34,6 +36,17 @@ internal class GlassPairDraw {
   /** `pairFar`. */
   var far: Float = 0f
     private set
+
+  /**
+   * `pairShare`: quanto togliere della parte comune di ogni coppia, nell'ombra (E-281). Zero: i due riquadri non si coprono.
+   *
+   * L'ombra di più pezzi è la somma delle loro meno ciò che si conta due volte. Toglierlo per tutte le coppie è troppo
+   * quando si coprono in cerchio; toglierlo lungo un albero che le collega non lo è mai (limite di Hunter e Worsley), ma
+   * scegliere un albero fa scattare l'ombra quando la scelta cambia. Qui c'è la media di tutti gli alberi, ognuno col peso
+   * delle sue sovrapposizioni: la quota di una coppia è `peso · resistenza` nella rete dei pezzi (teorema di Kirchhoff). È
+   * continua, non dipende dalla lista, e vale uno per ogni coppia che non sta in un cerchio.
+   */
+  val share: FloatArray = FloatArray(GlassFieldMaxPairs)
 
   /** `neckCount`: quanti colli hanno un'ombra. */
   var necks: Int = 0
@@ -57,6 +70,7 @@ internal class GlassPairDraw {
     bridge.fill(0f)
     lens.fill(0f)
     necks = 0
+    shares(plan)
     // Uno uniform ad array si manda intero: niente residui oltre il conteggio, o la catena non si riusa da ferma.
     neckAt.fill(0f)
     neckSize.fill(0f)
@@ -93,6 +107,78 @@ internal class GlassPairDraw {
     box[2] = right + margin
     box[3] = bottom + margin
     return this
+  }
+
+  private val network = DoubleArray(GlassFieldMaxPieces * GlassFieldMaxPieces)
+  private val inverse = DoubleArray(GlassFieldMaxPieces * GlassFieldMaxPieces)
+
+  /** Quanto ogni pezzo vale da solo: uno, o meno se altri gli coincidono sopra. Due copie valgono mezzo ciascuna. */
+  private val single = FloatArray(GlassFieldMaxPieces)
+
+  /** Riempie [share] e [single] dai riquadri di [plan]. */
+  private fun shares(plan: GlassFieldPlan) {
+    share.fill(0f)
+    single.fill(1f)
+    network.fill(0.0)
+    val n = plan.count
+    val rects = plan.rects
+    var overlaps = false
+    for (i in 1 until n) for (j in 0 until i) {
+      val a = i * GlassFieldGeometry.FloatsPerPiece
+      val b = j * GlassFieldGeometry.FloatsPerPiece
+      val wide = min(rects[a] + rects[a + 2], rects[b] + rects[b + 2]) - max(rects[a] - rects[a + 2], rects[b] - rects[b + 2])
+      val high = min(rects[a + 1] + rects[a + 3], rects[b + 1] + rects[b + 3]) - max(rects[a + 1] - rects[a + 3], rects[b + 1] - rects[b + 3])
+      if (wide <= 0f || high <= 0f) continue
+      val areaI = 4f * rects[a + 2] * rects[a + 3]
+      val areaJ = 4f * rects[b + 2] * rects[b + 3]
+      val common = (wide * high / min(areaI, areaJ)).coerceIn(0f, 1f)
+      if (common <= 0f) continue
+      overlaps = true
+      share[glassPairIndex(i, j)] = common
+      network[i * n + j] -= common.toDouble()
+      network[j * n + i] -= common.toDouble()
+      network[i * n + i] += common.toDouble()
+      network[j * n + j] += common.toDouble()
+      // Solo le copie vere: due gocce che si coprono per metà restano due.
+      val twin = (wide * high / max(areaI, areaJ)).coerceIn(0f, 1f).let { it * it * it * it }.let { it * it }
+      single[i] += twin
+      single[j] += twin
+    }
+    if (!overlaps) return
+    for (i in 0 until n) single[i] = 1f / single[i]
+    invert(n)
+    for (i in 1 until n) for (j in 0 until i) {
+      val pair = glassPairIndex(i, j)
+      if (share[pair] <= 0f) continue
+      val resistance = inverse[i * n + i] + inverse[j * n + j] - 2.0 * inverse[i * n + j]
+      share[pair] = (share[pair] * resistance).coerceIn(0.0, 1.0).toFloat()
+    }
+  }
+
+  /** L'inversa di [network] in [inverse]. La diagonale cresce di un nulla: una rete staccata, da sola, non si inverte. */
+  private fun invert(n: Int) {
+    inverse.fill(0.0)
+    for (i in 0 until n) {
+      network[i * n + i] += 1e-9
+      inverse[i * n + i] = 1.0
+    }
+    // Simmetrica e definita positiva: Gauss-Jordan senza scambi di righe.
+    for (k in 0 until n) {
+      val pivot = 1.0 / network[k * n + k]
+      for (c in 0 until n) {
+        network[k * n + c] *= pivot
+        inverse[k * n + c] *= pivot
+      }
+      for (r in 0 until n) {
+        if (r == k) continue
+        val factor = network[r * n + k]
+        if (factor == 0.0) continue
+        for (c in 0 until n) {
+          network[r * n + c] -= factor * network[k * n + c]
+          inverse[r * n + c] -= factor * inverse[k * n + c]
+        }
+      }
+    }
   }
 
   // Un punto e due somme per volta, senza oggetti: gira a ogni fotogramma di un trascinamento.
@@ -234,8 +320,10 @@ internal class GlassPairDraw {
     neckAt[at + 3] = if (alongX) 1f else 0f
     neckSize[at] = halfU
     neckSize[at + 1] = halfV
-    neckSize[at + 2] = density
-    neckSize[at + 3] = filled
+    // Due copie coincidenti di una goccia fanno due volte lo stesso collo: insieme ne valgono uno.
+    val once = 1f + (single[i] * single[j] - 1f) * (1f - plan.pairFold)
+    neckSize[at + 2] = density * once
+    neckSize[at + 3] = filled * once
     neckStrip[at] = 0.5f * max(gap, 0f)
     neckStrip[at + 1] = 0.5f * straight
     neckStrip[at + 2] = max(halfU, if (filled > 0f) 0.5f * gap else 0f)
@@ -263,8 +351,9 @@ internal fun RuntimeShader.setGlassPairField(plan: GlassFieldPlan, draw: GlassPa
   setFloatUniform("pairEdge", edge)
 }
 
-/** I colli vivi per la maschera dell'ombra ([GlassShadowMaskPairs]). */
-internal fun RuntimeShader.setGlassPairNecks(draw: GlassPairDraw) {
+/** Le parti comuni e i colli vivi, per la maschera dell'ombra ([GlassShadowMaskPairs]). */
+internal fun RuntimeShader.setGlassPairShadow(draw: GlassPairDraw) {
+  setFloatUniform("pairShare", draw.share)
   setFloatUniform("neckCount", draw.necks.toFloat())
   setFloatUniform("neckAt", draw.neckAt)
   setFloatUniform("neckSize", draw.neckSize)

@@ -1170,7 +1170,7 @@ private fun RuntimeShader.setGlassPairs(inputs: GlassDrawInputs) {
     edge = inputs.aa,
   )
   setGlassPairField(inputs.body, draw, inputs.aa)
-  setGlassPairNecks(draw)
+  setGlassPairShadow(draw)
   setFloatUniform("pairBox", draw.box)
 }
 

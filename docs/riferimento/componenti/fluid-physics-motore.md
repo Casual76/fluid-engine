@@ -177,16 +177,18 @@ Col materiale nuovo il motore non ha shader suoi: dà il piano al corpo del mate
     - `pairFar`, oltre cui la forma del ponte non si vede più, nemmeno nell'ombra;
     - `pieceBridge` e `pieceLens`, il raggio più grande di ogni pezzo: chi è più lontano di così dal più vicino, in quel
       punto non fa coppia. Una goccia trascinata via non costa;
-    - l'elenco dei colli vivi per l'ombra (`neckAt`, `neckSize`, `neckStrip`), che prima ogni pixel rifaceva da capo;
+    - per l'ombra, le quote delle sovrapposizioni e l'elenco dei colli vivi (`neckAt`, `neckSize`, `neckStrip`), che prima
+      ogni pixel rifaceva da capo;
     - normale e centro si calcolano solo dentro il vetro.
     Chi aggiunge un conto che dipende solo dai pezzi lo mette lì, non nello shader. Lo misura `tools/qa/ponte-tre-gocce.sh`;
     `log.tag.FluidR40NoPairs` a `VERBOSE` spegne il programma. `R40E2PairKernelTest` conta le coppie che arrivano allo shader.
   - **Un gruppo premuto** cresce con `GlassFieldPlan.grow`, che scala ogni lunghezza del piano, raggi di coppia compresi. Un
     valore nuovo del piano va anche lì, se è una misura: `R40E2PairKernelTest` scorre i campi della classe.
   - **L'ombra dove i pezzi si coprono** (E-281). `GlassShadowMask8` toglie a ogni pezzo la sovrapposizione più grande con
-    quelli prima di lui, e con tre pezzi addosso il valore cambia con la lista. `GlassShadowMaskPairs` somma le
-    sovrapposizioni di ogni pezzo con tutti gli altri e toglie quelle del pezzo che ne ha di più: stesso numero in ogni
-    ordine. A `pairFold` uno resta il conto di prima.
+    quelli prima di lui, e con tre pezzi addosso il valore cambia con la lista. `GlassShadowMaskPairs` toglie ogni
+    sovrapposizione con una quota (`pairShare`) che la CPU prepara: intera dove i pezzi si coprono a due a due, meno dove si
+    coprono in cerchio. Stesso numero in ogni ordine, e due gocce coincidenti (quattro che diventano due) fanno l'ombra di
+    una. A `pairFold` uno resta il conto di prima.
   - **Lo shader e il gemello Kotlin** si confrontano eseguendo l'AGSL in `R40E2PairShaderTest`, che per l'ombra guarda
     anche il valore: uguale in ogni ordine, e uguale a `GlassShadowMask8` dove deve esserlo.
   - **Cambio di viaggio.** Un viaggio normale col ponte vivo interrotto da uno verso un gruppo `restFused` parte dalla

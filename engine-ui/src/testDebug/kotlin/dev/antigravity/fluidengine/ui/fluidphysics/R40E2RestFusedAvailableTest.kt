@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.ui.fluidphysics
 
 import androidx.compose.ui.geometry.Offset
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
+import dev.antigravity.fluidengine.ui.glass.field.GlassFieldGeometry
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -23,11 +24,12 @@ class R40E2RestFusedAvailableTest {
   @After
   fun reset() = FluidGlassDiagnostics.resetForTesting()
 
-  /** Se il motore dà un raggio a ogni coppia di tre gocce ferme. */
+  /** Se il motore unisce davvero tre gocce ferme: il programma a coppie, e vetro a metà del varco. */
   private fun bridged(): Boolean {
     val drops = List(3) { FluidForm.circle(Offset(60f + it * 70f, 80f), 30f) }
     val plan = PhysicsRenderPlan().also { buildRestPlan(it, FluidForm.Group(drops, 22f, restFused = true)) }
-    return physicsFieldPlan(plan, 1f, GlassFieldPlan()).paired
+    val field = physicsFieldPlan(plan, 1f, GlassFieldPlan())
+    return field.paired && GlassFieldGeometry.distance(field, 95f, 80f) < -1f
   }
 
   @Test

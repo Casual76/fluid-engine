@@ -141,7 +141,7 @@ class R40E2PairKernelTest {
     val declared = Regex("""uniform\s+(?:shader|half4|float[234]?)\s+(\w+)""")
     val pairOnly = setOf(
       "pairBlend", "pairWide", "pairReach", "pairFold", "pieceBridge", "pieceLens", "pairFar", "pairEdge", "pairBox",
-      "neckCount", "neckAt", "neckSize", "neckStrip",
+      "pairShare", "neckCount", "neckAt", "neckSize", "neckStrip",
     )
     for ((form, kernel) in listOf(
       five[0] to GlassBodyKernel.Eight,
@@ -262,6 +262,33 @@ class R40E2PairKernelTest {
     assertEquals(7 to (0..7).toList(), live(row(70f)))
     // Tutte addosso: qui le coppie sono tante davvero.
     assertTrue(live(row(12f)).first > 7)
+  }
+
+  /** Lo stesso oggetto serve ogni fotogramma: da molte coppie a nessuna, non resta niente di quelle di prima. */
+  @Test
+  fun nothingOfTheLastFrameIsLeft() {
+    fun row(step: Float) = fieldOf(rest(FluidForm.Group(List(8) { FluidForm.circle(Offset(it * step, 0f), 28f) }, 22f, restFused = true)))
+    val draw = GlassPairDraw().prepare(row(12f), visible = 40f, slide = 8f, edge = 1.25f)
+    assertTrue(draw.necks > 7 && draw.share.any { it > 0f })
+    draw.prepare(row(200f), visible = 40f, slide = 8f, edge = 1.25f)
+    assertEquals(0, draw.necks)
+    for (values in listOf(draw.share, draw.bridge, draw.lens, draw.neckAt, draw.neckSize, draw.neckStrip)) assertTrue(values.all { it == 0f })
+  }
+
+  /** E-281: quanto si toglie di ogni parte comune. Tutto dove i pezzi si coprono in fila, due terzi in un cerchio di tre. */
+  @Test
+  fun theSharesOfTheShadowFollowTheOverlaps() {
+    fun shares(drops: List<FluidForm>) = GlassPairDraw()
+      .prepare(fieldOf(rest(FluidForm.Group(drops, 22f, restFused = true))), visible = 40f, slide = 8f, edge = 1.25f).share
+    val row = shares(circles(0f, 0f, 30f, 50f, 0f, 30f, 100f, 0f, 30f))
+    assertArrayEquals(floatArrayOf(1f, 0f, 1f), row.copyOf(3), 0.0001f)
+    // Tre quadrati uguali con le stesse parti comuni: si coprono tutti, e di tre se ne tolgono due.
+    val ring = shares(circles(0f, 0f, 30f, 20f, 20f, 30f, 40f, 0f, 30f, 400f, 0f, 30f))
+    assertEquals(2f, ring[0] + ring[1] + ring[2], 0.0001f)
+    assertTrue(ring.take(3).all { it in 0.4f..0.9f })
+    // Due copie: la loro parte comune si toglie per intero, l'altra goccia non c'entra.
+    val twins = shares(circles(0f, 0f, 30f, 0f, 0f, 30f, 200f, 0f, 30f))
+    assertArrayEquals(floatArrayOf(1f, 0f, 0f), twins.copyOf(3), 0.0001f)
   }
 
   /** Il riquadro oltre cui il pixel esce subito: fuori non c'è vetro, e nemmeno la portata dell'ombra. */

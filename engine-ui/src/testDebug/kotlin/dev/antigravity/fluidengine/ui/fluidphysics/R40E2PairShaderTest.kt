@@ -23,7 +23,7 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassShadowMask8
 import dev.antigravity.fluidengine.ui.glass.field.GlassShadowMaskPairs
 import dev.antigravity.fluidengine.ui.glass.field.GlassTravelShadowBlock
 import dev.antigravity.fluidengine.ui.glass.field.setGlassPairField
-import dev.antigravity.fluidengine.ui.glass.field.setGlassPairNecks
+import dev.antigravity.fluidengine.ui.glass.field.setGlassPairShadow
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.random.Random
@@ -208,7 +208,7 @@ half4 main(float2 coord) {
   /** Quanta ombra: E-281. */
   private fun RuntimeShader.shade(field: GlassFieldPlan, sigma: Float, paired: Boolean = true): FloatArray {
     take(field, paired)
-    if (paired) setGlassPairNecks(draw)
+    if (paired) setGlassPairShadow(draw)
     setFloatUniform("wide", sigma)
     return read(0, 0f, 1f)
   }
@@ -268,6 +268,66 @@ half4 main(float2 coord) {
     println("ombra: con l'ordine della lista GlassShadowMask8 cambia fino a %.3f".format(listed))
     // Se la regola vecchia non cambiasse, queste scene non proverebbero niente.
     assertTrue("scene troppo facili: $listed", listed > 0.05f)
+  }
+
+  /**
+   * Critico indipendente del 25/12: quattro gocce che si posano due a due sullo stesso posto facevano l'ombra di tre. Copie
+   * coincidenti valgono una goccia sola, anche nel collo, e l'ombra è quella delle due gocce ferme.
+   */
+  @Test
+  fun coincidentCopiesCastTheShadowOfOne() {
+    val mask = RuntimeShader(shadow)
+    val before = RuntimeShader(shadowOfBefore)
+    for ((name, two) in listOf(
+      "staccate" to listOf(FluidForm.circle(Offset(58f, 120f), 36f), FluidForm.circle(Offset(182f, 120f), 36f)),
+      "col ponte" to listOf(FluidForm.circle(Offset(76f, 120f), 36f), FluidForm.circle(Offset(160f, 120f), 36f)),
+    )) for (sigma in listOf(6f, 20f)) {
+      val still = before.shade(rest(two), sigma, paired = false)
+      for (copies in listOf(listOf(0, 0, 1, 1), listOf(0, 1, 0), listOf(1, 0, 1, 0, 1))) {
+        val field = rest(copies.map { two[it] })
+        assertTrue(field.paired)
+        val gap = worst(mask.shade(field, sigma), still)
+        assertTrue("$name, sigma $sigma, copie $copies: l'ombra cambia di $gap", gap < Cut)
+      }
+    }
+  }
+
+  /**
+   * L'uscita dal riquadro confronta il punto **nel sistema dei pezzi**: con un vetro spostato, girato e schiacciato. Il corpo
+   * intero qui non si compila, quindi si esegue il suo `main` vero sopra un corpo finto, tutto pieno.
+   */
+  @Test
+  fun theWayOutLooksAtThePointInTheSpaceOfThePieces() {
+    val main = GlassBodyPairs8ShaderString.substringAfterLast("uniform float4 pairBox;", "")
+    assertTrue("glassBody(coord)" in main)
+    val shader = RuntimeShader(GlassFieldKernelPairs + "\nuniform float4 pairBox;\nhalf4 glassBody(float2 coord) { return half4(1.0); }" + main)
+    val box = floatArrayOf(14f, 22f, 47f, 41f)
+    for ((offset, flex) in listOf(
+      Offset.Zero to floatArrayOf(1f, 0f, 0f, 1f),
+      Offset(9f, -6f) to floatArrayOf(1f, 0f, 0f, 1f),
+      Offset(-5f, 4f) to floatArrayOf(1.2f, 0.25f, 0.25f, 0.85f),
+    )) {
+      shader.take(rest(crowds().first().second))
+      shader.setFloatUniform("offset", offset.x, offset.y)
+      shader.setFloatUniform("flex", flex[0], flex[1], flex[2], flex[3])
+      shader.setFloatUniform("flexCenter", 30f, 28f)
+      shader.setFloatUniform("pairBox", box)
+      var pixels = draw(shader)
+      for (attempt in 1..20) if (pixels.all { it == 0 }) pixels = draw(shader)
+      var wrong = 0
+      var inside = 0
+      for (i in pixels.indices) {
+        val relX = i % Side + 0.5f + offset.x - 30f
+        val relY = i / Side + 0.5f + offset.y - 28f
+        val x = 30f + flex[0] * relX + flex[1] * relY
+        val y = 28f + flex[2] * relX + flex[3] * relY
+        val room = minOf(minOf(x - box[0], box[2] - x), minOf(y - box[1], box[3] - y))
+        if (abs(room) < 0.01f) continue
+        if (room > 0f) inside++
+        if ((pixels[i] ushr 24 == 255) != (room > 0f)) wrong++
+      }
+      assertTrue("offset $offset: $wrong pixel sbagliati su ${pixels.size}, $inside dentro", wrong == 0 && inside in 200..3000)
+    }
   }
 
   private companion object {

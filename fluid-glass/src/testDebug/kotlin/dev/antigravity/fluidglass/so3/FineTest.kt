@@ -55,7 +55,7 @@ class FineTest {
     assertEquals("larghezza", pose.width, now.width, 1.5f); assertEquals("altezza", pose.height, now.height, 1.5f)
     assertEquals("il vetro sta sulla scheda", now.top, fine.card.top, 1.5f); assertEquals(now.left, fine.card.left, 1.5f)
     // Il comando e il tasto stanno dentro il luogo, lontani dal bordo.
-    for (name in listOf("Ora del luogo", "Scatta la foto", "Take the photo", "Time in the place")) {
+    for (name in listOf("Ora del luogo", "Scatta la foto", "Take the photo", "Time of day there")) {
       val node = fine.find(name) ?: continue
       val b = node.boundsInRoot
       assertTrue("$name dentro la scheda: $b in ${fine.card}", b.left >= fine.card.left + 8 && b.right <= fine.card.right - 8 && b.bottom <= fine.card.bottom - 8 && b.top >= fine.card.top)

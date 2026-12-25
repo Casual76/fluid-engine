@@ -12,7 +12,7 @@
   <string name="step_draw">Draw\nwith your finger.</string>
   <string name="step_throw">Throw\nthe drop.</string>
   <string name="step_place">Choose\na place.</string>
-  <string name="step_collect">Drag down\nto pick it up.</string>
+  <string name="step_collect">Drag down\nto gather it.</string>
   <string name="step_collected">Here is\nyour control.</string>
 
   <!-- Le altre scritte dei passi. -->
@@ -45,11 +45,11 @@
   <string name="a11y_done">Done. %1$s.</string>
   <string name="action_drop">Tap the drop</string>
   <string name="action_sun">Time of day</string>
-  <string name="action_shade">Move the plate into the shade</string>
+  <string name="action_shade">Move the label into the shade</string>
   <string name="action_split">Pull a drop away</string>
   <string name="action_draw">Draw a line</string>
   <string name="action_throw">Throw the drop</string>
   <string name="action_place">Open %1$s</string>
-  <string name="action_collect">Pick up the place</string>
-  <string name="action_hour">Time in the place</string>
+  <string name="action_collect">Gather the place</string>
+  <string name="action_hour">Time of day there</string>
 </resources>

@@ -2,7 +2,6 @@ package dev.antigravity.fluidglass.so1
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import dev.antigravity.fluidglass.contract.Stage
 import dev.antigravity.fluidglass.contract.Step

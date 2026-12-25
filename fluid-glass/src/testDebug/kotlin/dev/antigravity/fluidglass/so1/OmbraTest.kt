@@ -19,7 +19,6 @@ import dev.antigravity.fluidglass.contract.Step
 import dev.antigravity.fluidglass.op1.DispositivoDiProva
 import dev.antigravity.fluidglass.op1.MemoriaDiProva
 import dev.antigravity.fluidglass.op1.VetroSulPc
-import dev.antigravity.fluidglass.steps.s03.ShadeScene
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

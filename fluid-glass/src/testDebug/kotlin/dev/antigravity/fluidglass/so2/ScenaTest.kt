@@ -48,7 +48,6 @@ import dev.antigravity.fluidglass.contract.WorldInput
 import dev.antigravity.fluidglass.guide.Journey
 import dev.antigravity.fluidglass.op1.Banco
 import dev.antigravity.fluidglass.prefs.JourneyPrefs
-import kotlin.math.hypot
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -183,6 +183,8 @@ Ogni entrata (`adopt`) e ogni uscita cambiano una **generazione** (R2): un rinno
 cambio non entrano in cache e non puliscono la sessione nuova; chi li aspettava riprova una volta con quella nuova. Un
 `unauthorized` sul token di un'app toglie dalla cache il token dello Store e rinnova una volta. La chiave del
 dispositivo nasce una volta sola (cerca-o-genera sotto un lucchetto) e la pubblica si rilegge sempre dal Keystore.
+Si rifà solo se quella di prima di sicuro non c'è o è persa (R39.5, IA-2): un Keystore che non risponde dà `IOException`,
+come senza rete, e si riprova. Prima ne nasceva una nuova, e il server rifiutava ogni rinnovo dopo.
 Lo stato che vedono lo Store e le app (`state`) si pubblica sotto lo stesso lucchetto che scrive la sessione (R3):
 `adopt`, `promote` e `restore` nello stesso giro, l'uscita dopo le chiavi. Un'uscita lenta usa il token della sessione
 che l'ha avviata e cancella sessione e chiavi solo se la generazione è ancora quella (R4). Il controllo e la pulizia

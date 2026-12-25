@@ -13,7 +13,10 @@ import java.util.Base64
 interface SecretCipher {
   fun encrypt(plain: String): String
 
-  /** Null quando il blob non si puo' leggere: chiave del Keystore cambiata, dato corrotto. */
+  /**
+   * Null quando il blob non si puo' leggere **mai piu'**: chiave del Keystore cambiata, dato corrotto. Chi chiama lo butta.
+   * Se adesso non si sa (il Keystore non risponde) lancia, e chi chiama lo tiene (R39.5 · E-315).
+   */
   fun decrypt(blob: String): String?
 }
 

@@ -88,11 +88,15 @@ Cosa succede, e cosa vede la persona:
 - **Il blocco schermo tolto.** Android butta tutte le chiavi con autenticazione: con `DeviceCredential` la sezione è
   persa (`VaultUnlock.Lost(ScreenLockRemoved)`, `VaultLabels.screenLockRemoved`), con `AppSecret` si apre col PIN.
 - **Il Keystore azzerato, o i file di un altro telefono.** `VaultException.Invalidated(KeyLost)`.
+- **Il Keystore che inciampa** (R39.5, E-315). `VaultException.Unavailable(KeystoreError)`: la chiave e i dati possono essere
+  buoni. Si riprova, e non si butta e non si rifà niente (vedi [Persa o solo occupata](#persa-o-solo-occupata-r395-e-315)).
 - **Persa.** L'app mostra la frase e chiama `reset()`: si riparte da una sezione vuota. Dal giro R4 il ripristino chiude
   i DataStore della sezione e aspetta la fine delle loro operazioni prima di cancellare chiavi e file. I riferimenti
   precedenti smettono di leggere e scrivere. Attendere la fine di `reset()`, poi chiedere di nuovo lo store con
   lo stesso nome. Dalla R39.5 se ne vanno prima i dati, poi la scheda, poi le chiavi: interrotto a metà lascia una sezione
   che si apre ancora. Se il disco non toglie qualcosa lancia `VaultException.Unavailable`, e le chiavi restano.
+  Se l'ultima volta la sezione non si apriva, `reset()` prima riprova la chiave: se risponde non toglie niente e lancia
+  `VaultException.Unavailable`. I dati sono buoni: l'app li rilegge. Un altro `reset()` da lì li butta come sempre.
 
 Il motivo si legge dal blocco schermo (`KeyguardManager.isDeviceSecure`): Android non dice perché una chiave è stata
 invalidata.
@@ -147,6 +151,26 @@ le chiavi dei provider già salvate si riaprono, e una versione di prima rilegge
 Con R4, un errore generico di inizializzazione del cifrario restituisce `VaultException.Unavailable`.
 L'invalidazione richiede un errore esplicito di chiave persa o invalidata. La chiave resta disponibile per
 il prossimo tentativo quando il Keystore torna a rispondere.
+
+## Persa o solo occupata (R39.5, E-315)
+
+Il servizio delle chiavi di Android a volte non risponde per un istante. Le sue risposte in quel momento somigliano a una
+chiave che non c'è più, e chi ci crede butta dati buoni. Le regole, lette nei sorgenti di Android 8–16 il 25/12/2026:
+
+| che cosa succede | che cosa dice la cassaforte | che cosa fa l'app |
+| --- | --- | --- |
+| la chiave manca, è rovinata o invalidata per sempre | `Invalidated` | la frase, poi `reset()` se la persona lo chiede |
+| la firma del dato non torna, o ne manca un pezzo | `Corrupt` | come sopra |
+| ogni altro errore, anche a metà di una decifratura | `Unavailable(KeystoreError)` | riprova; tiene tutto |
+
+- **«Non c'è» si chiede due volte.** `KeyStore.containsAlias` risponde «no» per qualunque errore, quindi un «no» si controlla
+  con `getKey`. Fino ad Android 11 anche `getKey` può sbagliare: si richiede dopo 50 ms con un Keystore appena aperto.
+- **Nessuna chiave nuova nel dubbio**: `seal` dà `Unavailable` invece di farne una sopra quella buona.
+- **`FluidKeystoreKey.delete` controlla dopo**, con la stessa domanda. Se la chiave è ancora lì lancia `Unavailable`.
+- **Un DataStore della cassaforte** dà una `IOException` con `Unavailable` come causa: il `corruptionHandler` non scatta.
+- **Una chiave tua nel Keystore**, fuori dalla cassaforte: prima di rifarla chiedi `AndroidVaultKeystore.isKeyLost(errore)`, e
+  `AndroidVaultKeystore().contains(alias)` se sembra mancare.
+- Un errore che dura (raro, un telefono guasto) resta `Unavailable`: la via d'uscita è `reset()`, che è una scelta della persona.
 
 ## Leggere a pezzi: canale, flusso, descrittore (F8.32)
 

@@ -3,11 +3,14 @@ package dev.antigravity.fluidengine.vault
 import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.UserNotAuthenticatedException
+import java.security.GeneralSecurityException
 import java.security.InvalidKeyException
+import java.security.Key
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -15,7 +18,6 @@ import java.security.KeyStoreException
 import java.security.PrivateKey
 import java.security.ProviderException
 import java.security.PublicKey
-import java.security.UnrecoverableKeyException
 import java.security.spec.X509EncodedKeySpec
 import javax.crypto.AEADBadTagException
 import javax.crypto.BadPaddingException
@@ -37,6 +39,10 @@ import javax.crypto.spec.GCMParameterSpec
  *   [VaultInvalidation.BiometricsChanged].
  * - **Le autenticazioni.** `UserNotAuthenticatedException`, o un `KeyStoreException` «utente non autenticato» dentro
  *   `doFinal`, diventano [VaultException.NeedsAuthentication].
+ * - **Gli inciampi** (R39.5 · E-315). Un servizio delle chiavi che non risponde per un istante è
+ *   [VaultException.Unavailable]: si riprova, e niente si butta. «Persa» ([VaultInvalidation.KeyLost]) si dice solo quando
+ *   è certo ([isKeyLost]), e «non c'è» solo dopo averlo chiesto a `getKey`: `containsAlias` di Android risponde «no» anche
+ *   per un errore.
  *
  * [context] serve solo a leggere il blocco schermo (per il motivo di un'invalidazione e per [isDeviceSecure]) e, dalla
  * R38 (K-08), se il telefono è già stato sbloccato dopo l'accensione ([FluidKeystoreKey] non crea chiavi prima); senza,
@@ -51,15 +57,61 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
   /** R38 · K-08 E1 · Vero se il telefono è già stato sbloccato dall'accensione; vero anche senza [context]. */
   internal val isUserUnlocked: Boolean get() = userUnlocked?.invoke() ?: true
 
-  private val store: KeyStore by lazy { KeyStore.getInstance(Provider).apply { load(null) } }
+  @Volatile private var loaded: KeyStore? = null
+  private val store: KeyStore get() = loaded ?: openStore()
+
+  private fun openStore(): KeyStore = KeyStore.getInstance(Provider).apply { load(null) }.also { loaded = it }
 
   override val isDeviceSecure: Boolean
     get() = keyguard?.isDeviceSecure ?: true
 
-  override fun contains(alias: String): Boolean = keystore { store.containsAlias(alias) }
+  /**
+   * Vero se c'è una chiave con questo nome, anche una che non vale più.
+   *
+   * R39.5 · E-315 · Falso solo se è certo: un «no» di `containsAlias` si richiede a `getKey`.
+   *
+   * @throws VaultException.Unavailable se il Keystore adesso non lo sa dire.
+   */
+  override fun contains(alias: String): Boolean {
+    if (keystore { store.containsAlias(alias) }) return true
+    return try {
+      find(alias) != null
+    } catch (_: VaultException.Invalidated) {
+      true
+    }
+  }
 
+  /**
+   * Toglie la chiave. Nessun errore se non c'era.
+   *
+   * R39.5 · E-315 · Dopo controlla che non ci sia più. Prima un «no» falso la dava per tolta, ed era ancora lì.
+   *
+   * @throws VaultException.Unavailable se la chiave c'è ancora, o se il Keystore non lo sa dire.
+   */
   override fun delete(alias: String) {
-    keystore { if (store.containsAlias(alias)) store.deleteEntry(alias) }
+    val failure = try {
+      keystore { store.deleteEntry(alias) }
+      null
+    } catch (e: VaultException) {
+      e
+    }
+    if (contains(alias)) {
+      throw failure ?: VaultException.Unavailable(VaultUnavailability.KeystoreError, KeyStoreException("la chiave «$alias» è ancora lì"))
+    }
+  }
+
+  /**
+   * La chiave [alias], o `null` se **di sicuro** non c'è.
+   *
+   * Da Android 12 `getKey` risponde `null` solo quando la chiave manca. Fino ad Android 11 lo fa anche se il servizio cade
+   * proprio lì, e un `KeyStore` aperto prima della caduta non si riprende: si aspetta un momento e si chiede di nuovo con
+   * uno appena aperto. Vale il secondo «no».
+   */
+  private fun find(alias: String): Key? {
+    keystore { store.getKey(alias, null) }?.let { return it }
+    if (Build.VERSION.SDK_INT > 30) return null
+    SystemClock.sleep(SecondAskMillis)
+    return keystore { openStore().getKey(alias, null) }
   }
 
   override fun createSecretKey(alias: String, spec: VaultKeySpec): VaultKeyInfo = create(alias, spec) { strongBox ->
@@ -89,10 +141,16 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
     generator.generateKeyPair()
   }
 
-  override fun publicKey(alias: String): PublicKey? = keystore {
-    val certificate = store.getCertificate(alias) ?: return@keystore null
+  override fun publicKey(alias: String): PublicKey? {
+    val certificate = keystore { store.getCertificate(alias) } ?: run {
+      // R39.5 · E-315 · Anche `getCertificate` risponde «niente» per un errore.
+      if (!contains(alias)) return null
+      throw VaultException.Unavailable(VaultUnavailability.KeystoreError, KeyStoreException("la pubblica di «$alias» non si legge"))
+    }
     // Una copia in software: la pubblica del Keystore lavora solo col suo fornitore, e cifrare con lei non serve.
-    KeyFactory.getInstance(certificate.publicKey.algorithm).generatePublic(X509EncodedKeySpec(certificate.publicKey.encoded))
+    return keystore {
+      KeyFactory.getInstance(certificate.publicKey.algorithm).generatePublic(X509EncodedKeySpec(certificate.publicKey.encoded))
+    }
   }
 
   override fun aesEncrypt(alias: String): VaultCipherOp {
@@ -110,7 +168,7 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
   }
 
   override fun rsaDecrypt(alias: String): VaultCipherOp {
-    val key = keystore { store.getKey(alias, null) as? PrivateKey } ?: throw VaultException.Invalidated(VaultInvalidation.KeyLost)
+    val key = find(alias) as? PrivateKey ?: throw VaultException.Invalidated(VaultInvalidation.KeyLost)
     val cipher = Cipher.getInstance(VaultCrypto.RsaOaep)
     initGuarded { cipher.init(Cipher.DECRYPT_MODE, key, VaultCrypto.OaepParams) }
     return AndroidOp(cipher, ByteArray(0))
@@ -119,7 +177,7 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
   // --- dentro -----------------------------------------------------------------------------------------------------
 
   private fun secretKey(alias: String): SecretKey =
-    keystore { store.getKey(alias, null) as? SecretKey } ?: throw VaultException.Invalidated(VaultInvalidation.KeyLost)
+    find(alias) as? SecretKey ?: throw VaultException.Invalidated(VaultInvalidation.KeyLost)
 
   private fun create(alias: String, spec: VaultKeySpec, generate: (strongBox: Boolean) -> Unit): VaultKeyInfo {
     val wantStrongBox = spec.strongBox && Build.VERSION.SDK_INT >= 28
@@ -129,7 +187,8 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
         return VaultKeyInfo(alias, spec.auth, strongBox = true)
       } catch (e: Exception) {
         if (!isStrongBoxRefusal(e)) throw translateCreation(e, spec)
-        delete(alias)
+        // Senza il controllo di [delete]: subito dopo la chiave nasce di nuovo con lo stesso nome.
+        keystore { store.deleteEntry(alias) }
       }
     }
     try {
@@ -196,13 +255,20 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
       throw VaultException.Invalidated(invalidationReason(), e)
     } catch (e: UserNotAuthenticatedException) {
       throw VaultException.NeedsAuthentication(e)
-    } catch (e: UnrecoverableKeyException) {
-      throw VaultException.Invalidated(VaultInvalidation.KeyLost, e)
     } catch (e: InvalidKeyException) {
       if (needsAuthentication(e)) throw VaultException.NeedsAuthentication(e)
-      throw VaultException.Unavailable(VaultUnavailability.KeystoreError, e)
+      throw failed(e)
     }
   }
+
+  /**
+   * R39.5 · E-315 · Un errore del Keystore: [VaultException.Invalidated] solo se la chiave è persa per sempre
+   * ([isKeyLost]), se no [VaultException.Unavailable]. Prima ogni `UnrecoverableKeyException` era una chiave persa, e con
+   * quella parola chi usa la cassaforte butta i dati.
+   */
+  private fun failed(e: Exception): VaultException =
+    if (isKeyLost(e)) VaultException.Invalidated(VaultInvalidation.KeyLost, e)
+    else VaultException.Unavailable(VaultUnavailability.KeystoreError, e)
 
   private fun invalidationReason(): VaultInvalidation =
     if (!isDeviceSecure) VaultInvalidation.ScreenLockRemoved else VaultInvalidation.BiometricsChanged
@@ -219,27 +285,61 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
     } catch (e: KeyPermanentlyInvalidatedException) {
       throw VaultException.Invalidated(invalidationReason(), e)
     } catch (e: IllegalBlockSizeException) {
-      if (needsAuthentication(e)) throw VaultException.NeedsAuthentication(e)
-      throw VaultException.Corrupt(cause = e)
+      throw interrupted(e)
     } catch (e: BadPaddingException) {
-      throw VaultException.Corrupt(cause = e)
+      throw interrupted(e)
     } catch (e: IllegalStateException) {
       // Un Cipher dato a BiometricPrompt e poi annullato: non si può più usare.
       throw VaultException.NeedsAuthentication(e)
+    }
+
+    /**
+     * R39.5 · E-315 · Android dà `IllegalBlockSizeException` (o `BadPaddingException`) per quasi ogni errore del servizio a
+     * metà di un'operazione, con l'errore vero nella causa. Il dato è rovinato di sicuro solo con `AEADBadTagException`, o
+     * se una causa non c'è.
+     */
+    private fun interrupted(e: GeneralSecurityException): VaultException = when {
+      needsAuthentication(e) -> VaultException.NeedsAuthentication(e)
+      e.cause == null -> VaultException.Corrupt(cause = e)
+      e.causes().any { it is KeyPermanentlyInvalidatedException } -> VaultException.Invalidated(invalidationReason(), e)
+      else -> failed(e)
     }
   }
 
   private inline fun <T> keystore(block: () -> T): T = try {
     block()
-  } catch (e: KeyStoreException) {
-    throw VaultException.Unavailable(VaultUnavailability.KeystoreError, e)
-  } catch (e: UnrecoverableKeyException) {
-    throw VaultException.Invalidated(VaultInvalidation.KeyLost, e)
+  } catch (e: GeneralSecurityException) {
+    throw failed(e)
+  } catch (e: ProviderException) {
+    throw failed(e)
   }
 
   companion object {
     private const val Provider = "AndroidKeyStore"
     private const val Gcm = "AES/GCM/NoPadding"
+
+    /** Fra il primo e il secondo «non c'è», fino ad Android 11: il servizio che cade riparte in qualche decina di ms. */
+    private const val SecondAskMillis = 50L
+
+    /**
+     * Le frasi con cui Android dice «per sempre» quando non dà altro. `getKey` rifà l'eccezione col solo testo e senza la
+     * causa (`AndroidKeyStoreSpi.engineGetKey`, Android 9–16); fino ad Android 12 il codice d'errore non si può leggere.
+     */
+    private val LostMessages = setOf("User changed or deleted their auth credentials", "Key permanently invalidated")
+
+    /**
+     * R39.5 · E-315 · Vero se [error], uscito dal Keystore di Android, dice che la chiave è **persa per sempre**: invalidata,
+     * rovinata, o sparita. Falso per tutto il resto, che può passare: si riprova, e niente si butta.
+     *
+     * Serve a chi tiene una chiave sua nel Keystore, fuori dalla cassaforte, e deve decidere se rifarla.
+     */
+    fun isKeyLost(error: Throwable): Boolean = error.causes().any { cause ->
+      cause is KeyPermanentlyInvalidatedException ||
+        (Build.VERSION.SDK_INT >= 33 && cause is android.security.KeyStoreException &&
+          (cause.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_CORRUPTED ||
+            cause.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_DOES_NOT_EXIST)) ||
+        cause.message.orEmpty() in LostMessages
+    }
 
     /** Vero se fra le cause c'è il «chiave non autenticata» del Keystore (Android 6–16). */
     internal fun needsAuthentication(e: Throwable): Boolean = e.causes().any { cause ->

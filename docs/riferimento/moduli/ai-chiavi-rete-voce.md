@@ -138,7 +138,7 @@ senza toccare niente, e una versione di prima rilegge quelle nuove (provato con 
 test, su un Keystore finto). Una chiave che manca nasce ora in StrongBox quando il telefono lo ha; una che c'è resta com'è.
 `AiKeyStore.key` decifra su `Dispatchers.IO`: il Keystore non lavora mai sul thread principale.
 
-**Comportamento.** Formato del blob: `v1:` + base64(`iv[12]` || testo cifrato || tag). L'IV lo sceglie il Keystore a ogni cifratura (`setRandomizedEncryptionRequired`): due salvataggi della stessa chiave non si assomigliano. `decrypt` ritorna `null` (non lancia) per prefisso mancante, blob troppo corto, tag non valido, chiave invalidata, chiave irrecuperabile.
+**Comportamento.** Formato del blob: `v1:` + base64(`iv[12]` || testo cifrato || tag). L'IV lo sceglie il Keystore a ogni cifratura (`setRandomizedEncryptionRequired`): due salvataggi della stessa chiave non si assomigliano. `decrypt` ritorna `null` (non lancia) per prefisso mancante, blob troppo corto, tag non valido, chiave invalidata, chiave irrecuperabile. Se il Keystore **non risponde adesso** lancia `VaultException.Unavailable` (R39.5, E-315): chi chiama tiene il blob e riprova. Prima molti di quegli errori erano un `null`, e la chiave si cancellava.
 
 **Trappole.** `decrypt` che ritorna `null` e' un **segnale** (la chiave non si legge piu'), non un errore: `AiKeyStore.key` lo traduce nella cancellazione della voce. Un `SecretCipher` di test che cifra «a mano» (`plain:...`) non deve mai arrivare in produzione.
 

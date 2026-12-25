@@ -77,6 +77,7 @@ interface VaultCipherOp {
    *
    * @throws VaultException.NeedsAuthentication se la chiave chiede un'autenticazione che non c'è stata.
    * @throws VaultException.Invalidated se la chiave non vale più.
+   * @throws VaultException.Unavailable se il Keystore si è interrotto a metà: il dato può essere buono (R39.5 · E-315).
    * @throws VaultException.Corrupt se il testo cifrato non torna (dato toccato, chiave sbagliata).
    */
   fun finish(input: ByteArray): ByteArray
@@ -98,10 +99,10 @@ interface VaultKeystore {
   /** Vero se il telefono ha un blocco schermo sicuro (PIN, sequenza, password). */
   val isDeviceSecure: Boolean
 
-  /** Vero se c'è una chiave con questo nome. */
+  /** Vero se c'è una chiave con questo nome. R39.5 · «No» solo se è certo; nel dubbio [VaultException.Unavailable]. */
   fun contains(alias: String): Boolean
 
-  /** Toglie la chiave. Nessun errore se non c'era. */
+  /** Toglie la chiave. Nessun errore se non c'era; [VaultException.Unavailable] se dopo c'è ancora o non si sa (R39.5). */
   fun delete(alias: String)
 
   /**
@@ -120,7 +121,8 @@ interface VaultKeystore {
   /**
    * Una cifratura AES-GCM con la chiave [alias]. Il nonce lo sceglie il Keystore.
    *
-   * @throws VaultException.Invalidated se la chiave non c'è più o non vale più.
+   * @throws VaultException.Invalidated se la chiave non c'è più o non vale più, di sicuro.
+   * @throws VaultException.Unavailable se il Keystore adesso non risponde (R39.5 · E-315).
    * @throws VaultException.NeedsAuthentication se la chiave chiede un'autenticazione recente che non c'è.
    */
   fun aesEncrypt(alias: String): VaultCipherOp

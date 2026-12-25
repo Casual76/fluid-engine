@@ -54,6 +54,9 @@ class VaultSection internal constructor(
 
   @Volatile private var deadline: Long = Long.MAX_VALUE
   private var timer: Job? = null
+
+  /** R39.5 · E-315 · L'ultima volta la chiave del Keystore non ha aperto la sezione: [reset] la riprova prima di buttare. */
+  @Volatile private var keyFailed = false
   private val _state = MutableStateFlow<VaultSectionState>(VaultSectionState.Closed)
 
   /**
@@ -288,13 +291,81 @@ class VaultSection internal constructor(
    * R39.5 · E-318 · Se ne vanno prima i dati, poi la scheda, poi le chiavi: un ripristino interrotto a metà lascia una
    * sezione che si apre ancora, e lo si richiama. Vale anche per dei dati rimasti senza scheda.
    *
+   * R39.5 · E-315 · Se l'ultima volta la sezione non si è aperta, prima si riprova la sua chiave: se risponde, l'errore era
+   * passato, i dati sono buoni e non si toglie niente ([VaultException.Unavailable]). Da lì la sezione si apre, e un altro
+   * `reset` la butta come sempre.
+   *
    * @throws VaultException.UserLocked prima del primo sblocco dopo l'accensione (R38 · K-08): la scheda non si vede, e
    *   un ripristino a metà lascerebbe i file senza chiavi. Non si tocca niente.
-   * @throws VaultException.Unavailable se il disco non toglie i dati o la scheda (R39.5): le chiavi restano, si riprova.
+   * @throws VaultException.Unavailable se il disco non toglie i dati o la scheda (R39.5): le chiavi restano, si riprova. O
+   *   se la chiave che non apriva adesso risponde: niente è stato toccato, e la sezione si può leggere.
    */
   suspend fun reset() {
     vault.requireUserUnlocked()
+    // Prima di chiudere i DataStore: un rifiuto non li deve fermare.
+    keepIfTheKeyIsBack()
     resetUnlocked()
+  }
+
+  private suspend fun keepIfTheKeyIsBack() {
+    if (!keyFailed && _state.value !is VaultSectionState.Lost) return
+    mutex.withLock {
+      withContext(vault.io) {
+        val record = readRecordOrNull() ?: return@withContext
+        repeat(KeyRetries) { attempt ->
+          if (attempt > 0) delay(KeyRetryMillis)
+          when (keyAnswers(record)) {
+            true -> {
+              keyFailed = false
+              _state.value = VaultSectionState.Closed
+              throw VaultException.Unavailable(
+                VaultUnavailability.KeystoreError,
+                IOException("la chiave della sezione «$name» risponde di nuovo: niente è stato tolto"),
+              )
+            }
+            false -> return@withContext
+            null -> Unit
+          }
+        }
+      }
+    }
+  }
+
+  /** Vero se la chiave di [record] apre ancora, falso se è persa di sicuro, null se il Keystore non lo dice. */
+  private fun keyAnswers(record: SectionRecord): Boolean? = try {
+    val keyAlias = record.keyAlias
+    val keyWrapped = record.keyWrapped
+    if (keyAlias != null && keyWrapped != null) {
+      openWithKeystore(keyAlias, keyWrapped, record.associated(KeyPurpose)).fill(0)
+      true
+    } else {
+      // All'impronta basta l'inizio di un'operazione: non chiede niente. La chiave del segreto dell'app non conta: c'è
+      // anche quando la persona il segreto non lo ricorda più, ed è proprio lì che serve ricominciare.
+      val reserve = record.reserveAlias?.takeIf { record.reserve == VaultReserve.DeviceCredential }
+      val answers = listOfNotNull(record.biometricAlias, reserve).map { alias ->
+        try {
+          vault.keystore.rsaDecrypt(alias)
+          true
+        } catch (_: VaultException.NeedsAuthentication) {
+          true
+        } catch (_: VaultException.Unavailable) {
+          null
+        } catch (_: VaultException) {
+          false
+        }
+      }
+      if (answers.any { it == true }) true else if (answers.any { it == null }) null else false
+    }
+  } catch (_: VaultException.NeedsAuthentication) {
+    true
+  } catch (_: VaultException.Unavailable) {
+    null
+  } catch (_: VaultException) {
+    false
+  } catch (_: GeneralSecurityException) {
+    null
+  } catch (_: ProviderException) {
+    null
   }
 
   private suspend fun resetUnlocked() = dataStores.reset {
@@ -307,8 +378,10 @@ class VaultSection internal constructor(
         if (!VaultDisk.isMissing(dir)) throw VaultDisk.unsure("i dati della sezione «$name» non si tolgono")
         recordFile.delete()
         if (!VaultDisk.isMissing(recordFile)) throw VaultDisk.unsure("la scheda della sezione «$name» non si toglie")
-        record?.aliases()?.forEach { vault.keystore.delete(it) }
+        // I dati non ci sono più: una chiave che non si toglie adesso non apre niente, e non fa fallire il ripristino.
+        record?.aliases()?.forEach { alias -> runCatching { vault.keystore.delete(alias) } }
       }
+      keyFailed = false
       _state.value = VaultSectionState.Closed
     }
   }
@@ -428,6 +501,9 @@ class VaultSection internal constructor(
           } catch (e: VaultException.NeedsAuthentication) {
             // Una sezione «solo a telefono sbloccato», a telefono bloccato.
             throw VaultException.Locked(name)
+          } catch (e: VaultException) {
+            keyFailed = true
+            throw e
           }
           openWith(key)
           key
@@ -658,7 +734,8 @@ class VaultSection internal constructor(
     } catch (e: VaultException) {
       return
     }
-    record.biometricAlias?.takeIf { it != updated.biometricAlias }?.let { vault.keystore.delete(it) }
+    // Quella di prima non vale più: se non si toglie adesso, la sezione si apre lo stesso.
+    record.biometricAlias?.takeIf { it != updated.biometricAlias }?.let { runCatching { vault.keystore.delete(it) } }
   }
 
   /** Il motivo per cui la chiave [alias] non vale più, o null se vale. Non chiede niente: `init` di un'operazione. */
@@ -673,6 +750,7 @@ class VaultSection internal constructor(
 
   private fun openWith(key: ByteArray) {
     dataKey = key.copyOf()
+    keyFailed = false
     when (val a = access) {
       is VaultAccess.Device -> {
         deadline = Long.MAX_VALUE
@@ -711,7 +789,7 @@ class VaultSection internal constructor(
     // R38 · K-08 E1 · Prima di Unavailable, di cui è un caso: la frase dice di sbloccare il telefono.
     is VaultException.UserLocked -> VaultUnlock.Failed(vault.labels.userLocked)
     is VaultException.Invalidated -> VaultUnlock.Lost(reason).also { _state.value = VaultSectionState.Lost(reason) }
-    is VaultException.Unavailable -> VaultUnlock.Unavailable(reason)
+    is VaultException.Unavailable -> VaultUnlock.Unavailable(reason).also { keyFailed = true }
     is VaultException.NeedsAuthentication -> VaultUnlock.Failed(vault.labels.authenticationFailed)
     is VaultException.Locked -> VaultUnlock.Failed(vault.labels.locked)
     is VaultException.Corrupt -> VaultUnlock.Failed(vault.labels.corrupt)
@@ -729,7 +807,8 @@ class VaultSection internal constructor(
   }
 
   private fun openWithKeystore(alias: String, sealed: ByteArray, associated: ByteArray): ByteArray {
-    if (sealed.size <= VaultCrypto.NonceBytes) throw VaultException.Corrupt()
+    // Un pezzo che manca si vede qui: il Keystore lo direbbe con un errore qualunque, che sembra di passaggio.
+    if (sealed.size < VaultCrypto.NonceBytes + VaultCrypto.TagBytes) throw VaultException.Corrupt()
     val op = vault.keystore.aesDecrypt(alias, sealed.copyOfRange(0, VaultCrypto.NonceBytes))
     op.associate(associated)
     return op.finish(sealed.copyOfRange(VaultCrypto.NonceBytes, sealed.size))
@@ -892,6 +971,9 @@ class VaultSection internal constructor(
     val AliasKinds = listOf("k", "b", "r", "s")
     /** Quanti nomi provare prima di arrendersi: un Keystore che risponde «c'è» a tutto non deve girare per sempre. */
     const val MaxGenerations = 1_000
+    /** Quante volte [reset] riprova una chiave che non risponde, e ogni quanto. **A occhio**, 26/12/2026. */
+    const val KeyRetries = 3
+    const val KeyRetryMillis = 200L
     /**
      * Ogni quanto una lettura aperta sposta la richiusura: un secondo. Basta a non scrivere lo stato a ogni pezzo letto
      * (un video ne legge decine al secondo) e sposta la richiusura di un tempo trascurabile. **A occhio**, 29/11/2026.

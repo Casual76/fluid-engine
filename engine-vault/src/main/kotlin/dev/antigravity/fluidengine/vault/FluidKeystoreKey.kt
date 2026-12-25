@@ -31,15 +31,21 @@ class FluidKeystoreKey(
     require(alias.isNotBlank()) { "alias vuoto" }
   }
 
-  /** Vero se la chiave c'è già nel Keystore. */
-  val exists: Boolean get() = keystore.contains(alias)
+  /** Vero se la chiave c'è già nel Keystore. R39.5 · E-315 · Se il Keystore non risponde, nel dubbio è vero. */
+  val exists: Boolean
+    get() = try {
+      keystore.contains(alias)
+    } catch (_: VaultException.Unavailable) {
+      true
+    }
 
   /**
    * Cifra [plain]: nonce(12) ‖ testo cifrato ‖ tag(16). Crea la chiave se manca.
    *
    * @param associated i dati associati (AES-GCM): non cifrati ma legati al risultato, da ripassare uguali a [open].
    * @throws VaultException.UserLocked prima del primo sblocco dopo l'accensione: nessuna chiave creata (R38 · K-08).
-   * @throws VaultException se il Keystore non può (vedi [VaultKeystore.aesEncrypt]).
+   * @throws VaultException se il Keystore non può (vedi [VaultKeystore.aesEncrypt]). Se adesso non sa dire se la chiave
+   *   c'è, [VaultException.Unavailable]: nessuna chiave nuova al posto di quella (R39.5 · E-315).
    */
   fun seal(plain: ByteArray, associated: ByteArray = ByteArray(0)): ByteArray {
     requireUserUnlocked()
@@ -56,12 +62,14 @@ class FluidKeystoreKey(
    * Decifra quello che [seal] ha cifrato.
    *
    * @throws VaultException.Corrupt se il dato non torna (toccato, troncato, altra chiave).
-   * @throws VaultException.Invalidated se la chiave non c'è più o non vale più.
+   * @throws VaultException.Invalidated se la chiave non c'è più o non vale più, di sicuro.
+   * @throws VaultException.Unavailable se il Keystore adesso non risponde: il dato e la chiave possono essere buoni, si
+   *   riprova e non si butta niente (R39.5 · E-315).
    * @throws VaultException.UserLocked prima del primo sblocco dopo l'accensione (R38 · K-08): una chiave che a quell'ora
    *   non risponde non diventa «persa».
    */
   fun open(sealed: ByteArray, associated: ByteArray = ByteArray(0)): ByteArray {
-    if (sealed.size <= VaultCrypto.NonceBytes) throw VaultException.Corrupt("dato troppo corto")
+    if (sealed.size < VaultCrypto.NonceBytes + VaultCrypto.TagBytes) throw VaultException.Corrupt("dato troppo corto")
     requireUserUnlocked()
     val op = keystore.aesDecrypt(alias, sealed.copyOfRange(0, VaultCrypto.NonceBytes))
     op.associate(associated)
@@ -77,6 +85,7 @@ class FluidKeystoreKey(
    *
    * @throws VaultException.UserLocked prima del primo sblocco dopo l'accensione (R38 · K-08), come `reset` della
    *   cassaforte: niente si toglie prima che i dati che apre si possano vedere.
+   * @throws VaultException.Unavailable se dopo la chiave c'è ancora, o non si sa (R39.5 · E-315): si riprova.
    */
   fun delete() {
     requireUserUnlocked()

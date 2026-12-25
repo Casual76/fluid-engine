@@ -11,6 +11,9 @@ import dev.antigravity.fluidengine.account.crypto.PampaCrypto
 import dev.antigravity.fluidengine.account.host.custody.CustodyKeyKind
 import dev.antigravity.fluidengine.account.host.custody.KeyClass
 import dev.antigravity.fluidengine.account.host.custody.KeyClassPolicy
+import dev.antigravity.fluidengine.vault.AndroidVaultKeystore
+import dev.antigravity.fluidengine.vault.VaultException
+import java.io.IOException
 import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -29,10 +32,13 @@ import kotlinx.serialization.json.put
  * Con la raccomandazione A di Q7 è in classe «consegna»: il rinnovo funziona anche col telefono in tasca.
  */
 interface DeviceKey {
-  /** La pubblica come JWK (`{ kty: "EC", crv: "P-256", x, y }`), da mandare all'accesso nel campo `device.deviceKey`. */
+  /**
+   * La pubblica come JWK (`{ kty: "EC", crv: "P-256", x, y }`), da mandare all'accesso nel campo `device.deviceKey`.
+   * R39.5 · [IOException] se la chiave adesso non si può leggere, come senza rete.
+   */
   val publicJwk: JsonObject
 
-  /** Firma [data] con ES256; la firma è `r || s`, 64 byte, come vuole JWS (RFC 7518 § 3.4). */
+  /** Firma [data] con ES256; la firma è `r || s`, 64 byte, come vuole JWS (RFC 7518 § 3.4). [IOException] come [publicJwk]. */
   fun sign(data: ByteArray): ByteArray
 
   /** Cancella la chiave (uscita). */
@@ -86,7 +92,8 @@ class AndroidKeystoreDeviceKey(
   private val choice: KeyClassPolicy.Choice = KeyClassPolicy.CHOICE,
   private val attestationChallenge: ByteArray? = null,
 ) : DeviceKey {
-  private val keyStore: KeyStore by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
+  @Volatile private var loaded: KeyStore? = null
+  private val keyStore: KeyStore get() = loaded ?: KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.also { loaded = it }
 
   /** La chiave è finita davvero in StrongBox? Per la prova sul tablet. */
   var strongBoxBacked: Boolean = false
@@ -97,6 +104,10 @@ class AndroidKeystoreDeviceKey(
    * pagina d'accesso che chiede [publicJwk] e un rinnovo che chiede [sign]) farebbero nascere due chiavi con lo stesso
    * alias, e il Keystore terrebbe la seconda mentre il server registra la prima. E dopo averla creata la si **rilegge**
    * dal Keystore: si usa sempre quella che c'è davvero, mai quella appena tenuta in mano.
+   *
+   * R39.5 · IA-2 · La crea solo se quella di prima di sicuro non c'è o è persa. Se il Keystore adesso non risponde,
+   * [IOException], come senza rete: si riprova. Prima ogni errore ne faceva una nuova con lo stesso nome, e il server, che
+   * conosceva l'altra, rifiutava ogni rinnovo: la persona si trovava fuori dall'account.
    */
   private fun keyPair(): Pair<PrivateKey, ECPublicKey> = synchronized(lock) {
     stored()?.let { return it }
@@ -104,9 +115,26 @@ class AndroidKeystoreDeviceKey(
     stored() ?: throw IllegalStateException("la chiave del dispositivo non si rilegge dal Keystore")
   }
 
+  /** La chiave che c'è; `null` se di sicuro non c'è, o se è persa per sempre. [IOException] se il Keystore non lo dice. */
   private fun stored(): Pair<PrivateKey, ECPublicKey>? {
-    val entry = runCatching { keyStore.getEntry(alias, null) as? KeyStore.PrivateKeyEntry }.getOrNull() ?: return null
-    return entry.privateKey to (entry.certificate.publicKey as ECPublicKey)
+    repeat(2) {
+      val entry = try {
+        keyStore.getEntry(alias, null) as? KeyStore.PrivateKeyEntry
+      } catch (e: Exception) {
+        if (AndroidVaultKeystore.isKeyLost(e)) return null
+        throw IOException(NoAnswer, e)
+      }
+      if (entry != null) return entry.privateKey to (entry.certificate.publicKey as ECPublicKey)
+      val there = try {
+        AndroidVaultKeystore().contains(alias)
+      } catch (e: VaultException.Unavailable) {
+        throw IOException(NoAnswer, e)
+      }
+      if (!there) return null
+      // C'è, e un momento fa sembrava di no: si rilegge con un Keystore appena aperto.
+      loaded = null
+    }
+    throw IOException(NoAnswer)
   }
 
   private val lock = Any()
@@ -145,6 +173,10 @@ class AndroidKeystoreDeviceKey(
 
   override fun destroy() {
     synchronized(lock) { runCatching { keyStore.deleteEntry(alias) } }
+  }
+
+  private companion object {
+    const val NoAnswer = "il Keystore non risponde: la chiave del dispositivo resta com'è"
   }
 }
 

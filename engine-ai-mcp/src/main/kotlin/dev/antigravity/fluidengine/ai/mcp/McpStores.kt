@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import dev.antigravity.fluidengine.ai.keys.AiDataStores
 import dev.antigravity.fluidengine.ai.keys.KeystoreCipher
 import dev.antigravity.fluidengine.ai.keys.SecretCipher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -150,7 +151,8 @@ class McpConnectorStore(private val store: DataStore<Preferences>) {
  * serve e si dimentica.
  *
  * Se il Keystore non decifra piu' (telefono ripristinato) la voce si cancella: il connettore torna "da
- * collegare", meglio di un 401 senza spiegazione.
+ * collegare", meglio di un 401 senza spiegazione. Se invece adesso non risponde ([SecretCipher.decrypt] che lancia) la voce
+ * resta: per questa volta e' come se non ci fosse, e alla prossima si rilegge (R39.5 · IA-2).
  *
  * **La generazione** (R3-S1): un numero per connettore, in chiaro (non e' un segreto), che cresce a ogni uscita e a ogni
  * rimozione. Un rinnovo o un ritorno dal browser cominciati prima salvano i loro gettoni solo se la generazione e'
@@ -301,7 +303,13 @@ class McpTokenStore(
   }
 
   private suspend fun read(key: Preferences.Key<String>, blob: String): JsonObject? {
-    val plain = withContext(Dispatchers.IO) { cipher.decrypt(blob) }
+    val plain = try {
+      withContext(Dispatchers.IO) { cipher.decrypt(blob) }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      return null
+    }
     if (plain == null) {
       store.edit { prefs -> if (prefs[key] == blob) prefs -= key }
       return null

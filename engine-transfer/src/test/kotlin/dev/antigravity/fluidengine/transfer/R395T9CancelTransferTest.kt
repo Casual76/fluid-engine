@@ -304,4 +304,27 @@ class R395T9CancelTransferTest {
     assertFalse(req.file.exists())
     assertFalse(FluidTransfers.partFile(req).exists())
   }
+
+  @Test fun `cancel arrivato durante la verifica sha256 impedisce la rinomina definitiva`() = runBlocking {
+    val sha = FluidTransfers.sha256Of(File(folder, "ref.bin").apply { writeBytes(content) })
+    server.dispatcher = object : Dispatcher() {
+      override fun dispatch(request: RecordedRequest): MockResponse =
+        MockResponse().setResponseCode(200).setBody(Buffer().write(content))
+    }
+    val req = download("apk-sha", sha = sha)
+    val transfers = queue()
+    transfers.hashFile = { file ->
+      transfers.cancel("apk-sha")
+      runBlocking { transfers.settle() }
+      FluidTransfers.sha256Of(file)
+    }
+    transfers.enqueue(req)
+    transfers.settle()
+    withTimeout(10_000) { transfers.runQueue() }
+    transfers.settle()
+
+    assertEquals(FluidTransferState.Cancelled, transfers.item("apk-sha")?.state)
+    assertFalse("cancel durante sha256 non deve pubblicare il file definitivo", req.file.exists())
+    assertFalse("il parziale va rimosso", FluidTransfers.partFile(req).exists())
+  }
 }

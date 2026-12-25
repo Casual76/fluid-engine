@@ -148,6 +148,12 @@ abstract class OpenAiCompatProvider(
     return optionalFields.firstOrNull { it !in dropped && it in e.message.orEmpty().lowercase() }
   }
 
+  private fun hasParameters(request: ChatRequest, toolName: String): Boolean {
+    val spec = request.tools.firstOrNull { it.name == toolName } ?: return false
+    val properties = spec.parameters["properties"] as? JsonObject
+    return properties != null && properties.isNotEmpty()
+  }
+
   override fun stream(request: ChatRequest): Flow<ChatDelta> = flow {
     var dropped = remembered(request)
     while (true) {
@@ -155,7 +161,8 @@ abstract class OpenAiCompatProvider(
       var rateLimit = RateLimitInfo.EMPTY
       var started = false
       var hasContent = false
-      var hasToolCalls = false
+      val toolNames = linkedMapOf<Int, String>()
+      val toolHasArgs = linkedMapOf<Int, Boolean>()
       val sawDone = AtomicBoolean(false)
       try {
         val payloadBody = body(request, stream = true, dropped)
@@ -172,7 +179,10 @@ abstract class OpenAiCompatProvider(
               started = true
               partialResponse = true
               for (delta in OpenAiCompatCodec.parseStreamChunk(payload, state)) {
-                if (delta is ChatDelta.ToolCallPart) hasToolCalls = true
+                if (delta is ChatDelta.ToolCallPart) {
+                  delta.name?.takeIf { it.isNotBlank() }?.let { toolNames[delta.index] = it }
+                  if (!delta.argumentsFragment.isNullOrBlank()) toolHasArgs[delta.index] = true
+                }
                 if (!hasContent) {
                   hasContent = when (delta) {
                     is ChatDelta.Text -> delta.text.isNotBlank()
@@ -184,12 +194,16 @@ abstract class OpenAiCompatProvider(
                 emit(delta)
               }
             }
-            // R39.5 · A2: se e' arrivata almeno una chiamata a strumento, la chiusura senza [DONE] ne' finish_reason
-            // non e' confermata (gli argomenti potrebbero essere stati tagliati dopo il nome): fallisce senza riprova.
-            // Con fine confermata restano validi anche gli strumenti senza parametri che omettono gli argomenti.
-            if (!sawDone.get() && state.finish.isNullOrBlank() && (hasToolCalls || (!hasContent && state.usage == null))) {
+            // R39.5 · A2: senza finish_reason (a EOF o dopo [DONE]), se una chiamata ha il nome di uno strumento
+            // che dichiara parametri ma nessun frammento di argomenti, non puo' diventare `{}`: fallisce subito.
+            // Argomenti JSON completi (incluso `{}` scritto dal modello), argomenti tronchi (rifiutati da `_raw`)
+            // e strumenti senza parametri continuano a passare.
+            val missingToolArgs = state.finish.isNullOrBlank() && toolNames.any { (index, name) ->
+              toolHasArgs[index] != true && hasParameters(request, name)
+            }
+            if (missingToolArgs || (!sawDone.get() && !hasContent && state.finish.isNullOrBlank() && state.usage == null)) {
               throw AiError.Parse(
-                if (hasToolCalls) "stream SSE terminato senza conferma dopo chiamata a strumento" else "stream SSE terminato senza risposta",
+                if (missingToolArgs) "stream SSE terminato senza argomenti dopo chiamata a strumento" else "stream SSE terminato senza risposta",
                 UnconfirmedSseEnd(),
               )
             }

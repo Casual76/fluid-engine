@@ -2007,7 +2007,10 @@ class AiOrchestrator<C>(
       // Una risposta finale vuota non e' mai un successo (2.8.0): prima diventava una bolla vuota
       // salvata come DONE, tranne sul giro forzato.
       val final = outcome.calls.isEmpty() || forceFinal
-      if (!final || !outcome.text.isNullOrBlank()) return outcome
+      if (!final || !outcome.text.isNullOrBlank()) {
+        attempt.emptyRetries = 0
+        return outcome
+      }
       val decision = failover.decideEmpty(outcome.finish, attempt.provider.provider.id, remaining(input, attempt), attempt.emptyRetries, budget.remainingMillis, pinned = input.pinProvider)
       when (decision) {
         FailoverDecision.RetrySame -> {
@@ -2167,7 +2170,8 @@ class AiOrchestrator<C>(
       val message = turn.message
       val fullText = message.text?.takeIf { it.isNotBlank() }
       val incomplete = message.toolCalls.isNotEmpty() &&
-        (turn.finishReason == FinishReason.LENGTH || turn.finishReason == FinishReason.BLOCKED)
+        (turn.finishReason == FinishReason.BLOCKED ||
+          (turn.finishReason == FinishReason.LENGTH && request.toolChoice != ToolChoice.None))
       var retryShownAt: Long? = null
       if (!incomplete && message.toolCalls.isEmpty() && fullText != null) {
         retryShownAt = clock()
@@ -2188,12 +2192,14 @@ class AiOrchestrator<C>(
     }
     val calls = assembler.build()
     val finishReason = finish?.reason ?: if (calls.isNotEmpty()) FinishReason.TOOL_CALLS else FinishReason.STOP
-    // R39.5 · A3: le chiamate arrivate in un giro dichiarato tagliato (`LENGTH`), bloccato (`BLOCKED`) o in errore
-    // esplicito (`MALFORMED_FUNCTION_CALL` di Gemini) si scartano insieme all'eventuale preambolo prima di qualunque
-    // preparazione o esecuzione di strumenti, cosi' il giro passa da `decideEmpty` / `retryAfterEmpty`. Un valore di
-    // fine sconosciuto mappato in `FinishReason.OTHER` (senza `declaredError`) continua a passare.
+    // R39.5 · A3: le chiamate arrivate in un giro dichiarato tagliato (`LENGTH`, fuori dal giro forzato
+    // `ToolChoice.None` dove gli strumenti non partono mai), bloccato (`BLOCKED`) o in errore esplicito
+    // (`MALFORMED_FUNCTION_CALL` / `MALFORMED_RESPONSE` di Gemini) si scartano insieme all'eventuale preambolo prima
+    // di qualunque preparazione o esecuzione di strumenti, cosi' il giro passa da `decideEmpty` / `retryAfterEmpty`.
+    // Un valore di fine sconosciuto mappato in `FinishReason.OTHER` (senza `declaredError`) continua a passare.
     val incomplete = finish?.declaredError == true ||
-      (calls.isNotEmpty() && (finishReason == FinishReason.LENGTH || finishReason == FinishReason.BLOCKED))
+      (calls.isNotEmpty() && (finishReason == FinishReason.BLOCKED ||
+        (finishReason == FinishReason.LENGTH && request.toolChoice != ToolChoice.None)))
     if (incomplete) {
       if (published) {
         published = false

@@ -215,6 +215,9 @@ class FluidTransfers(
   /** Dove si scrive il file a meta' (il file vero; le prove ci mettono un disco che si riempie). */
   internal var partOutput: (File, Boolean) -> java.io.OutputStream = { file, append -> FileOutputStream(file, append) }
 
+  /** Come si calcola l'impronta del file a meta' (di serie [sha256Of]; le prove ci agganciano un annullamento). */
+  internal var hashFile: (File) -> String = { file -> sha256Of(file) }
+
   init {
     scope.launch {
       ensureLoaded()
@@ -398,7 +401,7 @@ class FluidTransfers(
       if (running != null) {
         running.stop(TransferStop.Cancel)
         val updated = edit(id) {
-          if (it.state == FluidTransferState.Queued || it.state == FluidTransferState.Waiting) {
+          if (!it.state.finished && it.state != FluidTransferState.Running) {
             it.copy(state = FluidTransferState.Cancelled, finishedAtMillis = wall(), waitingFor = emptyList())
           } else {
             it
@@ -639,6 +642,9 @@ class FluidTransfers(
       return outcome
     } finally {
       active.remove(start.id)
+      if (control.reason == TransferStop.Cancel && synchronized(lock) { records[start.id]?.state?.finished == false }) {
+        stopped(start.id, TransferStop.Cancel)
+      }
       if (live?.first == start.id) live = null
       publish()
     }
@@ -783,7 +789,7 @@ class FluidTransfers(
       throw TransferException(FluidTransferFailure.integrity("$done byte invece di ${request.expectedBytes}"))
     }
     request.sha256?.takeIf { it.isNotBlank() }?.let { expected ->
-      val actual = onDisk { sha256Of(part) }
+      val actual = onDisk { hashFile(part) }
       if (!actual.equals(expected.trim(), ignoreCase = true)) {
         part.delete()
         throw TransferException(FluidTransferFailure.integrity("impronta diversa"))
@@ -1187,7 +1193,7 @@ internal class TransferControl {
   }
 
   fun stop(why: TransferStop) {
-    if (reason == null) reason = why
+    if (reason == null || why == TransferStop.Cancel) reason = why
     connection?.let { runCatching { it.disconnect() } }
   }
 

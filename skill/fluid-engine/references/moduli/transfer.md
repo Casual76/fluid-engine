@@ -91,7 +91,7 @@ pezzi (tre `308` senza progresso) è un errore.
 **La pausa vera.** `pause(id)` chiude la connessione dal thread di chi chiama: una lettura bloccata su un server lento si
 ferma subito, il file a metà resta, e `resume(id)` riparte con `Range`. Lo stesso quando il sistema ferma il lavoro
 (l'annullamento chiude la connessione): il trasferimento torna in coda da dov'era, a meno che prima non fosse già arrivato
-un `cancel`, che mantiene `Cancelled` (R39.5 · T9).
+un `cancel`, che prevale anche su `pause` o altri stop e mantiene `Cancelled` (R39.5 · T9).
 
 **La velocità e il tempo che manca.** Una media che dimentica piano (costante di tempo 3 s, a occhio), misurata ogni 200 ms;
 il tempo che manca compare dopo 2 s di misure. All'interfaccia arrivano quattro volte al secondo (`progressIntervalMillis`);

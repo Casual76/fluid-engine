@@ -269,8 +269,8 @@ sealed interface ChatDelta {
   ) : ChatDelta {
     /**
      * R39.5 · A3: vero quando [reason] e' [FinishReason.OTHER] per un errore dichiarato dal servizio
-     * (come `MALFORMED_FUNCTION_CALL` di Gemini), distinto da un valore di fine sconosciuto.
-     * Interno e fuori dal costruttore primario: nessuna firma pubblica cambia.
+     * (come `MALFORMED_FUNCTION_CALL` o `MALFORMED_RESPONSE` di Gemini), distinto da un valore di fine sconosciuto.
+     * Interno e fuori dal costruttore primario: nessuna firma pubblica cambia (nota: un eventuale `.copy()` non lo copia).
      */
     internal var declaredError: Boolean = false
   }

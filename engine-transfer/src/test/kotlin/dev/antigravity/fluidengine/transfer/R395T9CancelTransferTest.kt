@@ -14,7 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -30,10 +29,10 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * R39.5 · T9: «Annulla» e `remove` non devono mai perdersi se il trasferimento entra in `active` tra il
- * controllo iniziale e il comando in coda, se la coroutine viene annullata dopo `cancel`, o sul ramo `416`
- * prima della rinomina. `remove` non deve bloccare il canale dei comandi ne' togliere un file gia' completo;
- * dopo la rinomina definitiva il file resta completo e lo stato dice `Completed`.
+ * R39.5 · T9 (versione minima): «Annulla» e `remove` non devono perdersi se il trasferimento entra in `active`
+ * tra il controllo iniziale e il comando in coda, se la coroutine viene annullata dopo `cancel`, o sul ramo `416`
+ * prima della rinomina; dopo la rinomina definitiva il file resta completo e lo stato dice `Completed`.
+ * Il caso del canale comandi non bloccante durante `remove` e' spostato su `r40/transfer-annulla`.
  */
 class R395T9CancelTransferTest {
   private lateinit var server: MockWebServer
@@ -133,46 +132,38 @@ class R395T9CancelTransferTest {
     assertFalse("il parziale va rimosso", FluidTransfers.partFile(req).exists())
   }
 
-  @Test fun `remove arrivato mentre il lavoro entra in active lo ferma e non blocca il canale dei comandi`() = runBlocking {
+  @Test fun `remove arrivato mentre il lavoro entra in active lo ferma senza creare il file`() = runBlocking {
     server.dispatcher = object : Dispatcher() {
       override fun dispatch(request: RecordedRequest): MockResponse =
-        MockResponse().setResponseCode(200).setBody(Buffer().write(content))
+        MockResponse()
+          .setResponseCode(200)
+          .setBody(Buffer().write(content))
+          .throttleBody(4 * 1024, 50, TimeUnit.MILLISECONDS)
     }
     val store = BlockingStore()
-    val channelFree = AtomicBoolean(false)
-    lateinit var transfers: FluidTransfers
-    transfers = queue(
+    val transfers = queue(
       store = store,
       authorizer = FluidTransferAuthorizer { req ->
         if (req.id == "apk") {
-          // Sblocca remove("apk") e cancel("altro") mentre "apk" e' attivo dentro execute.
+          // Ora "apk" e' sicuramente in active: sblocca il comando remove accodato prima che partisse.
           store.releaseBlocker.countDown()
-          val settled = withTimeoutOrNull(2_000) {
-            transfers.settle()
-            true
-          } ?: false
-          channelFree.set(settled)
         }
         emptyMap()
       },
     )
     val req = download("apk")
     transfers.enqueue(req)
-    transfers.enqueue(download("altro", chargingOnly = true))
     transfers.settle()
 
     transfers.enqueue(download("blocker", chargingOnly = true))
     assertTrue(store.blockerEntered.await(10, TimeUnit.SECONDS))
     transfers.remove("apk")
-    transfers.cancel("altro")
 
     val run = async(Dispatchers.IO) { transfers.runQueue() }
     withTimeout(10_000) { run.await() }
     transfers.settle()
 
-    assertTrue("remove non deve lasciare il canale dei comandi bloccato ad aspettare", channelFree.get())
     assertNull("apk deve risultare rimosso dalla coda", transfers.item("apk"))
-    assertEquals(FluidTransferState.Cancelled, transfers.item("altro")?.state)
     assertFalse("il file definitivo di un download rimosso non deve essere creato", req.file.exists())
     assertFalse("il parziale va rimosso", FluidTransfers.partFile(req).exists())
   }

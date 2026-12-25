@@ -11,7 +11,7 @@ la-tua-app/
   android/
     app/
     core/
-    engine/            <- submodule, agganciato a engine-1.0.0
+    engine/            <- submodule, agganciato a engine-4.0.0
     settings.gradle    <- include i moduli dell'engine
     engine.properties  <- dice quale versione è agganciata
 ```
@@ -52,8 +52,8 @@ powershell -ExecutionPolicy Bypass -File engine/tools/engine-install.ps1 -AppRoo
 ```
 
 **Si aggancia sempre il tag di una versione, mai `main`.** `git submodule add` porta su `main`, che dopo un rilascio va avanti e
-può contenere lavoro non finito. Il `checkout` torna alla versione, e `git add` la registra nella tua app: senza, il commit terrebbe
-quello di `main`. `-b engine-4.0.0` non si può usare: accetta solo rami. Per cambiare versione dopo c'è
+può contenere lavoro non finito. Il `checkout` (dentro la cartella dell'engine è `git checkout engine-4.0.0`) torna alla versione, e
+`git add` la registra nella tua app: senza, il commit terrebbe quello di `main`. `-b engine-4.0.0` non si può usare: accetta solo rami. Per cambiare versione dopo c'è
 [`engine-update.ps1`](02-aggiornamento.md).
 
 **Finche' il repo dell'engine e' solo una cartella locale**, git rifiuta il trasporto `file` (una
@@ -63,10 +63,10 @@ protezione contro submodule ostili, CVE-2022-39253) e serve dirglielo:
 git -c protocol.file.allow=always submodule add "C:/VibeCoded Projects/fluid-engine" engine
 ```
 
-Quando l'engine finisce su GitHub, si ripunta il submodule una volta sola per app:
+Un'app che usava la cartella locale si ripunta su GitHub una volta sola:
 
 ```powershell
-git submodule set-url engine https://github.com/<owner>/fluid-engine.git
+git submodule set-url engine https://github.com/Casual76/fluid-engine
 git commit -am "engine: submodule su GitHub"
 ```
 

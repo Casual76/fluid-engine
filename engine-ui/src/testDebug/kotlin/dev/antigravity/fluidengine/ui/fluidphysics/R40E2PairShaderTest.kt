@@ -7,19 +7,23 @@ import android.graphics.BlendMode
 import android.graphics.HardwareRenderer
 import android.graphics.Paint
 import android.graphics.RenderNode
-import android.graphics.RuntimeShader
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
+import dev.antigravity.fluidengine.ui.glass.backdrop.RuntimeShader
+import dev.antigravity.fluidengine.ui.glass.backdrop.asAndroidRuntimeShader
 import dev.antigravity.fluidengine.ui.glass.field.GlassBodyPairs8ShaderString
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldGeometry
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldKernel8
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldKernelPairs
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldSample
+import dev.antigravity.fluidengine.ui.glass.field.GlassPairDraw
 import dev.antigravity.fluidengine.ui.glass.field.GlassShadowMask8
 import dev.antigravity.fluidengine.ui.glass.field.GlassShadowMaskPairs
 import dev.antigravity.fluidengine.ui.glass.field.GlassTravelShadowBlock
+import dev.antigravity.fluidengine.ui.glass.field.setGlassPairField
+import dev.antigravity.fluidengine.ui.glass.field.setGlassPairNecks
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.random.Random
@@ -38,7 +42,7 @@ import org.robolectric.annotation.GraphicsMode
  *
  * Si disegnano il nucleo e la maschera d'ombra, gli stessi testi che il corpo include. Il corpo intero no: lo Skia del PC lo
  * rifiuta («program is too large»), come quello a otto pezzi di sempre. Il nucleo passa com'è, con otto pezzi; l'ombra solo
- * coi cicli fermi a [ShadowPieces]. Dell'ombra si confronta anche il valore, non solo la distanza (E-281). Ogni numero esce su due canali da 8 bit, con pochi millesimi di pixel di grana.
+ * coi cicli fermi a [ShadowPieces]. Dell'ombra si confronta il valore (E-281). Ogni numero esce su due canali da 8 bit, con pochi millesimi di pixel di grana.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -61,17 +65,16 @@ half4 main(float2 coord) {
     return told(what < 0.5 ? distance : what < 1.5 ? normal.x : what < 2.5 ? normal.y : what < 3.5 ? center.x : center.y);
 }"""
 
-  private val shadow = shadow(GlassFieldKernelPairs, GlassShadowMaskPairs)
-
-  /** `what` 0: la distanza che la maschera legge. 1: quanta ombra dà, da 0 a 1. */
-  private fun shadow(kernel: String, mask: String) = listOf(kernel, GlassTravelShadowBlock, mask).joinToString("\n")
+  /** Quanta ombra dà la maschera, da 0 a 1. Quella di `GlassShadowMask8` rende anche una distanza, che qui non serve. */
+  private fun shadow(kernel: String, mask: String, call: String) = listOf(kernel, GlassTravelShadowBlock, mask).joinToString("\n")
     .replace("< 8; ++", "< $ShadowPieces; ++") + Asked + """
 uniform float wide;
 half4 main(float2 coord) {
-    float seen;
-    float mask = glassShadowMask(coord * 4.0, wide, seen);
-    return told(what < 0.5 ? seen : mask);
+    float seen = what;
+    return told($call);
 }"""
+  private val shadow = shadow(GlassFieldKernelPairs, GlassShadowMaskPairs, "glassShadowMask(coord * 4.0, wide)")
+  private val shadowOfBefore = shadow(GlassFieldKernel8, GlassShadowMask8, "glassShadowMask(coord * 4.0, wide, seen)")
 
   private class Case(val name: String, val field: GlassFieldPlan)
 
@@ -95,7 +98,10 @@ half4 main(float2 coord) {
     }
   }
 
-  private fun RuntimeShader.take(field: GlassFieldPlan, paired: Boolean = true) {
+  private val draw = GlassPairDraw()
+
+  /** Gli uniform come li manda il motore. [visible]: fin dove il corpo guarda fuori dalla sagoma. */
+  private fun RuntimeShader.take(field: GlassFieldPlan, paired: Boolean = true, visible: Float = 1000f) {
     setFloatUniform("offset", 0f, 0f)
     setFloatUniform("flex", 1f, 0f, 0f, 1f)
     setFloatUniform("flexCenter", 0f, 0f)
@@ -105,11 +111,7 @@ half4 main(float2 coord) {
     setFloatUniform("pieceBlend", field.blend)
     setFloatUniform("pieceSmooth", field.smooth)
     setFloatUniform("pieceSoft", field.soft)
-    if (!paired) return
-    setFloatUniform("pairBlend", field.pairBlend)
-    setFloatUniform("pairWide", field.pairWide)
-    setFloatUniform("pairReach", field.pairReach)
-    setFloatUniform("pairFold", field.pairFold)
+    if (paired) setGlassPairField(field, draw.prepare(field, visible, slide = 0f, edge = Edge), Edge)
   }
 
   /** Un numero per punto: vedi [Asked]. */
@@ -130,7 +132,7 @@ half4 main(float2 coord) {
 
   private fun draw(shader: RuntimeShader): IntArray {
     val node = RenderNode("nucleo").apply { setPosition(0, 0, Side, Side) }
-    val paint = Paint().also { it.shader = shader; it.blendMode = BlendMode.SRC; it.isDither = false }
+    val paint = Paint().also { it.shader = shader.asAndroidRuntimeShader(); it.blendMode = BlendMode.SRC; it.isDither = false }
     val canvas = node.beginRecording()
     try {
       canvas.drawRect(0f, 0f, Side.toFloat(), Side.toFloat(), paint)
@@ -150,12 +152,13 @@ half4 main(float2 coord) {
     // Quello che si prova qui è quello che il corpo disegna.
     for (part in listOf(GlassFieldKernelPairs, GlassTravelShadowBlock, GlassShadowMaskPairs)) assertTrue(part in GlassBodyPairs8ShaderString)
     val shader = RuntimeShader(kernel)
-    val mask = RuntimeShader(shadow)
     val sample = GlassFieldSample()
     var points = 0
     var fused = 0
-    val worst = FloatArray(4)
-    val where = Array(4) { "" }
+    var glass = 0
+    var beyond = 0
+    val worst = FloatArray(3)
+    val where = Array(3) { "" }
     for (case in cases()) {
       val field = case.field
       assertTrue(case.name, field.paired)
@@ -165,7 +168,9 @@ half4 main(float2 coord) {
       val normalY = shader.read(2, -1.5f, 1.5f)
       val centerX = shader.read(3, -20f, 280f)
       val centerY = shader.read(4, -20f, 280f)
-      val seen = if (field.count > ShadowPieces) null else mask.run { take(field); setFloatUniform("wide", 6f); read(0, -128f, 128f) }
+      // Con la portata vera dell'ombra: fin lì la distanza è la stessa, oltre può solo dire «più lontano di così».
+      shader.take(field, visible = Visible)
+      val near = shader.read(0, -128f, 128f)
       for (i in distance.indices) {
         GlassFieldGeometry.field(field, (i % Side + 0.5f) * Step, (i / Side + 0.5f) * Step, sample)
         if (abs(sample.distance) >= 127f) continue
@@ -173,25 +178,31 @@ half4 main(float2 coord) {
         if (abs(sample.distance - sample.pairs.slabD.take(field.count).min()) > 0.05f) fused++
         fun note(k: Int, gap: Float) { if (gap > worst[k]) { worst[k] = gap; where[k] = case.name } }
         note(0, abs(distance[i] - sample.distance))
+        if (sample.distance <= Visible) note(0, abs(near[i] - sample.distance)) else {
+          beyond++
+          assertTrue("${case.name}: oltre la portata dell'ombra ${near[i]} px", near[i] > Visible - 0.01f)
+        }
+        // Normale e centro li legge solo il vetro: fuori sono quelli del pezzo più vicino.
+        if (sample.distance >= Edge - 0.01f) continue
+        glass++
         note(1, max(abs(normalX[i] - sample.normalX), abs(normalY[i] - sample.normalY)))
         note(2, max(abs(centerX[i] - sample.centerX), abs(centerY[i] - sample.centerY)))
-        // L'ombra legge la stessa sagoma, fuori dal vetro: dentro non la usa nessuno.
-        if (seen != null && sample.distance > 0f) note(3, abs(seen[i] - sample.distance))
       }
     }
-    println("$empty immagini vuote rifatte; $points punti, $fused dove i pezzi si uniscono: distanza %.4f px, normale %.5f, centro %.4f px, ombra %.4f px".format(worst[0], worst[1], worst[2], worst[3]))
+    println("$empty immagini vuote rifatte; $points punti, $fused dove i pezzi si uniscono, $glass nel vetro, $beyond oltre l'ombra: distanza %.4f px, normale %.5f, centro %.4f px".format(worst[0], worst[1], worst[2]))
     assertTrue("troppo pochi punti nei ponti: $fused", fused > 2000)
+    assertTrue("troppo pochi punti: $glass nel vetro, $beyond oltre l'ombra", glass > 2000 && beyond > 2000)
     assertTrue("distanza ${worst[0]} px, ${where[0]}", worst[0] < 0.005f)
     assertTrue("normale ${worst[1]}, ${where[1]}", worst[1] < 0.0005f)
     assertTrue("centro ${worst[2]} px, ${where[2]}", worst[2] < 0.01f)
-    assertTrue("ombra ${worst[3]} px, ${where[3]}", worst[3] < 0.005f)
   }
 
-  /** Il quanto dell'ombra, non solo il dove: E-281. */
+  /** Quanta ombra: E-281. */
   private fun RuntimeShader.shade(field: GlassFieldPlan, sigma: Float, paired: Boolean = true): FloatArray {
     take(field, paired)
+    if (paired) setGlassPairNecks(draw)
     setFloatUniform("wide", sigma)
-    return read(1, 0f, 1f)
+    return read(0, 0f, 1f)
   }
 
   /** Gruppi in cui tre pezzi o più si coprono nello stesso punto, e uno in cui non si copre nessuno. */
@@ -222,7 +233,7 @@ half4 main(float2 coord) {
   @Test
   fun theShadowIsTheSameInEveryListOrder() {
     val mask = RuntimeShader(shadow)
-    val before = RuntimeShader(shadow(GlassFieldKernel8, GlassShadowMask8))
+    val before = RuntimeShader(shadowOfBefore)
     var listed = 0f
     for ((name, pieces) in crowds()) for (sigma in listOf(6f, 20f)) {
       val here = "$name, sigma $sigma"
@@ -233,10 +244,12 @@ half4 main(float2 coord) {
       assertTrue(here, shade.max() > 0.5f && shade.min() < 0.01f)
       val folded = rest(pieces, fold = 1f)
       val old = before.shade(folded, sigma, paired = false)
-      // Appena lasciato il programma a otto pezzi l'ombra è la sua.
-      assertTrue("$here: ${worst(mask.shade(folded, sigma), old)} da GlassShadowMask8", worst(mask.shade(folded, sigma), old) < 0.0005f)
+      // Appena lasciato il programma a otto pezzi l'ombra è la sua, colli compresi: qui li prepara la CPU (GlassPairDraw), là
+      // li rifà ogni pixel. Resta ciò che si taglia oltre tre sigma.
+      val step = worst(mask.shade(folded, sigma), old)
+      assertTrue("$here: $step da GlassShadowMask8", step < Cut)
       // Dove nessuno si copre le due regole danno lo stesso numero.
-      if (name == "quattro staccate") assertTrue(here, worst(shade, old) < 0.0005f)
+      if (name == "quattro staccate") assertTrue(here, worst(shade, old) < Cut)
       for (turn in 1 until pieces.size) for (back in listOf(false, true)) {
         val other = (pieces.drop(turn) + pieces.take(turn)).let { if (back) it.reversed() else it }
         val gap = worst(shade, mask.shade(rest(other), sigma))
@@ -252,6 +265,13 @@ half4 main(float2 coord) {
   private companion object {
     const val Side = 60
     const val Step = 4f
+
+    /** La rampa del contorno e la portata dell'ombra, in pixel, come le manda il corpo. */
+    const val Edge = 1.25f
+    const val Visible = 40f
+
+    /** Quanto può valere un'ombra tagliata a tre sigma, un pezzo per volta: due livelli su mille della sola maschera. */
+    const val Cut = 0.004f
 
     /** Quanti pezzi accetta lo Skia del PC nel programma dell'ombra. */
     const val ShadowPieces = 5

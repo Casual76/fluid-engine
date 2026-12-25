@@ -588,6 +588,9 @@ half4 main(float2 coord) {
  * R40 · E2 · Il corpo di un gruppo `restFused` con tre pezzi o più: le stesse righe di [GlassBody8ShaderString] sopra il
  * nucleo con un raggio per coppia ([GlassFieldKernelPairs]) e la sua ombra ([GlassShadowMaskPairs]). Un programma a parte,
  * perché nessun altro vetro ne paghi le coppie. Luce, filo e bagliore del dito stanno nel corpo e seguono la stessa sagoma.
+ *
+ * `float4 pairBox` è il riquadro oltre cui non resta niente, nemmeno l'ombra: una superficie grande come la pagina attorno a
+ * un grappolo piccolo è quasi tutta fuori, e lì il pixel esce subito. Lo prepara [GlassPairDraw].
  */
 @Language("AGSL")
 internal const val GlassBodyPairs8ShaderString = """
@@ -597,14 +600,20 @@ $GlassBodyUniformsBlock
 $GlassLightBlock
 $GlassTravelShadowBlock
 $GlassShadowMaskPairs
-$GlassTravelShadowFunctionBlock
+$GlassPairsTravelShadowBlock
 $GlassSingleFilmBlock
 half4 glassSurfaceFilm(float2 p, half4 seen, half4 veiled, half luma, half amount) {
     return glassFilm(p, seen, veiled, luma, amount);
 }
 $GlassBodyBlock
 
+uniform float4 pairBox;
+
 half4 main(float2 coord) {
+    // Oltre il riquadro dei pezzi più ponti e ombra non c'è niente da disegnare: si esce prima di guardare i pezzi.
+    float2 p = glassFieldPoint(coord);
+    float2 beyond = max(pairBox.xy - p, p - pairBox.zw);
+    if (max(beyond.x, beyond.y) > 0.0) return half4(0.0);
     return glassBody(coord);
 }"""
 

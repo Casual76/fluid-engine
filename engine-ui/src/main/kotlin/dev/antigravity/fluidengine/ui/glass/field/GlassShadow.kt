@@ -457,7 +457,7 @@ float glassShadowMask(float2 q, float sigma, out float seen) {
     return glassShadowPiece(q - pieceRect[0].xy, pieceRect[0].zw, pieceRadii[0], pieceSmooth[0], sigma);
 }"""
 
-/** Il collo di una coppia di pezzi nell'ombra: le funzioni comuni a [GlassShadowMask8] e [GlassShadowMaskPairs]. */
+/** Il collo di una coppia di pezzi nell'ombra, per [GlassShadowMask8]. [GlassPairDraw] ne ha la copia in Kotlin. */
 @Language("AGSL")
 internal const val GlassShadowNeckBlock = """
 float2 glassNeckPoint(float a, float b, float r, float c, float anchor) {
@@ -636,8 +636,8 @@ float glassShadowMask(float2 q, float sigma, out float seen) {
 
 /**
  * R40 · E2 · La maschera dell'ombra di un gruppo con **un raggio per coppia** ([GlassFieldKernelPairs]): quella di
- * [GlassShadowMask8], ma il collo di ogni coppia ha il raggio di quella coppia, e `seen` è la distanza di
- * [GlassPairDistanceBlock]. L'ombra resta attaccata alla sagoma che il corpo disegna.
+ * [GlassShadowMask8], ma il collo di ogni coppia ha il raggio di quella coppia, e l'ombra resta attaccata alla sagoma che
+ * il corpo disegna. La distanza (`seen`) non la dà la maschera: la chiede [GlassPairsTravelShadowBlock], dove serve.
  *
  * E-281 · Dove i pezzi si coprono, la parte in comune si conta una volta sola. [GlassShadowMask8] toglie a ogni pezzo la
  * sovrapposizione più grande con quelli **prima di lui**: con tre pezzi che si coprono il valore cambia con la lista, e
@@ -645,32 +645,41 @@ float glassShadowMask(float2 q, float sigma, out float seen) {
  * e si tolgono quelle del pezzo che ne ha di più (è il limite di Kounias per un'unione): non c'è un prima e un dopo, con due
  * pezzi è lo stesso conto, e non si scende mai sotto il pezzo che copre di più. A `pairFold` 1 resta il conto di
  * [GlassShadowMask8], come per la distanza: un viaggio che arriva da lì non scatta al cambio di programma.
+ *
+ * ### Il costo
+ * Con otto pezzi l'ombra era tre quarti del lavoro di un pixel. Qui un pezzo, una sovrapposizione o un collo più lontani di
+ * [GlassShadowReachSigmas] sigma non si calcolano: è la soglia a cui tutta l'ombra finisce, e ne resta un millesimo. I colli
+ * arrivano già pronti da [GlassPairDraw] (`neckAt`, `neckSize`, `neckStrip`), solo quelli vivi: al pixel restano due
+ * riquadri sfocati per collo, invece di un poligono di nove vertici.
  */
 @Language("AGSL")
-internal const val GlassShadowMaskPairs = """$GlassShadowNeckBlock
+internal const val GlassShadowMaskPairs = """
+uniform float neckCount;
+uniform float4 neckAt[$GlassFieldMaxPairs];
+uniform float4 neckSize[$GlassFieldMaxPairs];
+uniform float4 neckStrip[$GlassFieldMaxPairs];
 
-float glassShadowMask(float2 q, float sigma, out float seen) {
+float glassShadowMask(float2 q, float sigma) {
     float cover = 0.0;
     float most = 0.0;
     float listed = 0.0;
     float neck = 0.0;
-    float slabD[$GlassFieldMaxPieces];
+    float room[$GlassFieldMaxPieces];
     float shared[$GlassFieldMaxPieces];
-    for (int i = 0; i < $GlassFieldMaxPieces; ++i) shared[i] = 0.0;
-    float d = 1000000.0;
-    float next = 1000000.0;
     for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
         if (float(i) >= pieceCount) break;
         float4 ri = pieceRect[i];
-        slabD[i] = glassSlab(q - ri.xy, ri.zw, pieceRadii[i], pieceSmooth[i]).x;
-        next = min(next, max(slabD[i], d));
-        d = min(d, slabD[i]);
+        float2 beyond = abs(q - ri.xy) - ri.zw;
+        room[i] = max(beyond.x, beyond.y) - $GlassShadowReachSigmas * sigma;
+        shared[i] = 0.0;
+        if (room[i] >= 0.0) continue;
         float own = glassShadowPiece(q - ri.xy, ri.zw, pieceRadii[i], pieceSmooth[i], sigma);
         cover += own;
         most = max(most, own);
         float overlap = 0.0;
         for (int j = 0; j < $GlassFieldMaxPieces; ++j) {
             if (j >= i) break;
+            if (room[j] >= 0.0) continue;
             float4 rj = pieceRect[j];
             float2 lo = max(ri.xy - ri.zw, rj.xy - rj.zw);
             float2 hi = min(ri.xy + ri.zw, rj.xy + rj.zw);
@@ -680,29 +689,69 @@ float glassShadowMask(float2 q, float sigma, out float seen) {
                 shared[j] += both;
                 overlap = max(overlap, both);
             }
-            float blend = mix(pairBlend[i * (i - 1) / 2 + j], pieceBlend[i], pairFold);
-            if (blend > 0.0001) {
-                neck += glassShadowNeck(q, ri, pieceRadii[i], rj, pieceRadii[j], blend, sigma);
-            }
         }
         listed += max(own - overlap, 0.0);
     }
-    float twice = 0.0;
-    for (int i = 0; i < $GlassFieldMaxPieces; ++i) twice = max(twice, shared[i]);
-    cover = mix(max(cover - twice, most), listed, pairFold);
-$GlassPairDistanceBlock
-    if (pairFold > 0.0) {
-        float old = slabD[0];
-        for (int i = 1; i < $GlassFieldMaxPieces; ++i) {
-            if (float(i) >= pieceCount) break;
-            float k = max(pieceBlend[i], 0.0001);
-            float h = clamp(0.5 + 0.5 * (slabD[i] - old) / k, 0.0, 1.0);
-            old = slabD[i] + (old - slabD[i]) * h - k * h * (1.0 - h);
+    for (int n = 0; n < $GlassFieldMaxPairs; ++n) {
+        if (float(n) >= neckCount) break;
+        float4 at = neckAt[n];
+        float4 size = neckSize[n];
+        float4 strip = neckStrip[n];
+        float2 local = (at.w > 0.5 ? q : q.yx) - at.xy;
+        float2 beyond = abs(local) - strip.zw;
+        if (max(beyond.x, beyond.y) >= $GlassShadowReachSigmas * sigma) continue;
+        if (size.z > 0.0) {
+            neck += size.z * (glassShadowBox(local - float2(0.0, at.z), size.xy, sigma)
+                + glassShadowBox(local + float2(0.0, at.z), size.xy, sigma));
         }
-        d = mix(d, old, pairFold);
+        if (size.w > 0.0) neck += size.w * glassShadowBox(local, strip.xy, sigma);
     }
-    seen = d;
+    float twice = 0.0;
+    for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
+        if (float(i) >= pieceCount) break;
+        twice = max(twice, shared[i]);
+    }
+    cover = mix(max(cover - twice, most), listed, pairFold);
     return clamp(cover + neck, 0.0, 1.0);
+}"""
+
+/**
+ * R40 · E2 · [GlassTravelShadowFunctionBlock] per il programma a coppie: le stesse formule. La distanza della sagoma nel
+ * punto spostato serve solo al **contatto**, che finisce a pochi pixel dal bordo: oltre, non si calcola.
+ */
+@Language("AGSL")
+internal const val GlassPairsTravelShadowBlock = """
+half4 glassTravelShadow(float2 p, float d) {
+    float contactAlpha = max(shadowAlphas.x, 0.0);
+    float ambientAlpha = max(shadowAlphas.y, 0.0);
+    if (contactAlpha + ambientAlpha <= 0.0) return half4(0.0);
+    float contactSigma = glassShadowSigma(shadowRadii.x);
+    float ambientSigma = glassShadowSigma(shadowRadii.y);
+    float share = shadowRadii.y > 0.0 ? clamp(shadowRadii.x / shadowRadii.y, 0.0, 1.0) : 1.0;
+    float slide = length(shadowOffset);
+    float contactReach = contactAlpha > 0.0 ? $GlassShadowReachSigmas * contactSigma + share * slide : 0.0;
+    float ambientReach = ambientAlpha > 0.0 ? $GlassShadowReachSigmas * ambientSigma + slide : 0.0;
+    float reach = max(contactReach, ambientReach);
+    if (d > reach) return half4(0.0);
+
+    float amount = contactAlpha + ambientAlpha;
+    if (d >= -reach) {
+        float contact = 0.0;
+        // `seen` sta entro `slide` da `d`: oltre la sua portata il contatto e' finito, qualunque sia.
+        if (contactAlpha > 0.0 && d < contactReach) {
+            float seen = d;
+            if (slide > 0.0) {
+                float2 seenNormal;
+                float2 seenCenter;
+                seen = glassField(p - shadowOffset, seenNormal, seenCenter);
+            }
+            contact = glassShadowFall(mix(d, seen, share), contactSigma);
+        }
+        float ambient = ambientAlpha > 0.0 ? glassShadowMask(p - shadowOffset, ambientSigma) : 0.0;
+        amount = contactAlpha * contact + ambientAlpha * ambient;
+    }
+    half strength = half(min(amount, 1.0)) * shadowColor.a;
+    return half4(shadowColor.rgb * strength, strength);
 }"""
 
 /**

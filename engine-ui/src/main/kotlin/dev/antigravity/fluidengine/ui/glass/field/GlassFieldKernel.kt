@@ -502,10 +502,10 @@ float glassField(float2 p, out float2 normal, out float2 center) {
 internal const val GlassPairStep: Float = 0.4f
 
 /**
- * R40 · E2 · La distanza di più pezzi uniti con **un raggio per coppia**: il blocco che il nucleo ([GlassFieldKernelPairs]) e
- * l'ombra ([GlassShadowMaskPairs]) hanno in comune. Si aspetta, nella funzione che lo include: `slabD[8]`, la distanza di
- * ogni pezzo; `d`, la più piccola; `next`, la seconda. Lascia in `d` la distanza della sagoma fusa e, dove `fusing` è vero,
- * in `wide[i] / wideTotal` il peso di ogni pezzo per normale e centro.
+ * R40 · E2 · La distanza di più pezzi uniti con **un raggio per coppia**, dentro [GlassFieldKernelPairs]. Si aspetta, nella
+ * funzione che lo include: `slabD[8]`, la distanza di
+ * ogni pezzo; `d`, la più piccola; `next`, la seconda. Lascia in `d` la distanza della sagoma fusa e in `low` la più
+ * piccola di prima. Normale e centro li fa [GlassPairLensBlock].
  *
  * ### La formula
  * Lo smooth minimum di [GlassFieldKernel8] fra due pezzi è un minimo: `min(w1·d1 + w2·d2 − k·w1·w2)`, coi pesi che sommano a
@@ -527,8 +527,15 @@ internal const val GlassPairStep: Float = 0.4f
  * La profondità dentro due pezzi che si coprono (`swell`, F3.3) si rimette alla fine, coppia per coppia.
  *
  * ### Il costo
- * Un punto in cui il secondo pezzo è più lontano del primo di `pairReach`, il raggio più grande, esce prima delle coppie: lì
- * nessuna può scavare, quindi l'uscita non sposta niente. Una coppia col raggio a zero non si calcola.
+ * Le coppie sono fino a 28, ma in un punto ne contano poche. Nessuna di queste uscite sposta niente, perché chi resta fuori
+ * darebbe zero:
+ *  - un punto in cui il secondo pezzo è più lontano del primo di `pairReach`, il raggio più grande, non ha coppie. Lo stesso
+ *    oltre `pairFar`, dove il corpo non disegna più niente, nemmeno l'ombra;
+ *  - un pezzo più lontano del primo del **suo** raggio più grande (`pieceBridge`) non fa coppia con nessuno: una goccia
+ *    trascinata via, o lontana da un ponte, non costa;
+ *  - dove scava una coppia sola, che è quasi ogni punto di un ponte, il risultato è già quello: i pesi, il passo e la
+ *    somma su tutti servono solo dove ne scavano due.
+ * Fino al 25/12/2026 ogni punto le provava tutte, e sul Tab S9 con otto gocce andava a un terzo del nucleo a otto.
  *
  * Il peso di partenza del pezzo più vicino (`base`) è minuscolo: serve a dividere dove nessuna coppia scava, e non si vede.
  * Dentro due pezzi che si coprono `filled` cala molto più piano di `part`: con un peso di partenza più grande la profondità
@@ -536,111 +543,165 @@ internal const val GlassPairStep: Float = 0.4f
  */
 @Language("AGSL")
 internal const val GlassPairDistanceBlock = """
-    float share[$GlassFieldMaxPieces];
-    float wide[$GlassFieldMaxPieces];
-    float total = 0.0;
-    float wideTotal = 0.0;
-    bool fusing = next - d < pairReach;
-    if (fusing) {
+    float low = d;
+    if (next - low < pairReach && low < pairFar) {
+        float share[$GlassFieldMaxPieces];
         float base = 0.0000000000000001 * pairReach * pairReach;
+        float total = 0.0;
         for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
             if (float(i) >= pieceCount) break;
-            share[i] = slabD[i] <= d ? base : 0.0;
-            wide[i] = share[i];
+            share[i] = slabD[i] <= low ? base : 0.0;
+            total += share[i];
         }
-        float best = d;
+        float best = low;
         float crowd = 0.0;
         float span = 0.0;
-        float wideSpan = 0.0;
+        float filled = 0.0;
         for (int i = 1; i < $GlassFieldMaxPieces; ++i) {
             if (float(i) >= pieceCount) break;
+            if (slabD[i] - low >= pieceBridge[i]) continue;
             for (int j = 0; j < $GlassFieldMaxPieces; ++j) {
                 if (j >= i) break;
-                float reach = pairWide[i * (i - 1) / 2 + j];
-                if (reach > 0.0) {
+                float k = pairBlend[i * (i - 1) / 2 + j];
+                if (max(slabD[i], slabD[j]) - low < k) {
                     float apart = slabD[i] - slabD[j];
-                    float above = min(slabD[i], slabD[j]) - d;
-                    float near = max(1.0 - abs(apart) / reach, 0.0);
-                    float dip = max(0.25 * reach * near * near - above, 0.0);
+                    float near = 1.0 - abs(apart) / k;
+                    float dip = max(0.25 * k * near * near - min(slabD[i], slabD[j]) + low, 0.0);
                     float part = dip * dip;
-                    float h = 0.5 + 0.5 * clamp(apart / reach, -1.0, 1.0);
-                    wide[j] += part * h;
-                    wide[i] += part * (1.0 - h);
-                    wideSpan += part * reach;
-                    crowd += dip > 0.0 ? 1.0 : 0.0;
-                    float k = pairBlend[i * (i - 1) / 2 + j];
-                    if (k > 0.0) {
-                        near = max(1.0 - abs(apart) / k, 0.0);
-                        dip = max(0.25 * k * near * near - above, 0.0);
-                        part = dip * dip;
-                        h = 0.5 + 0.5 * clamp(apart / k, -1.0, 1.0);
+                    float h = 0.5 + 0.5 * apart / k;
+                    if (dip > 0.0) {
+                        crowd += 1.0;
+                        best = min(best, low - dip);
+                        filled = k * h * (1.0 - h) * smoothstep(0.0, k, -max(slabD[i], slabD[j]));
                         share[j] += part * h;
                         share[i] += part * (1.0 - h);
                         span += part * k;
-                        best = min(best, d - dip);
+                        total += part;
                     }
                 }
             }
         }
-        for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
-            if (float(i) >= pieceCount) break;
-            total += share[i];
-            wideTotal += wide[i];
-        }
         if (crowd > 1.0) {
-            // Un passo verso il minimo: pesa meno chi, con questi pesi, tiene su la distanza.
+            // Scavano due coppie o più. Un passo verso il minimo: pesa meno chi, con questi pesi, tiene su la distanza.
             float pull[$GlassFieldMaxPieces];
-            float widePull[$GlassFieldMaxPieces];
             float mean = 0.0;
-            float wideMean = 0.0;
             for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
                 if (float(i) >= pieceCount) break;
-                pull[i] = slabD[i] - d;
-                widePull[i] = pull[i];
+                pull[i] = slabD[i] - low;
+                if (share[i] <= 0.0) continue;
                 for (int j = 0; j < $GlassFieldMaxPieces; ++j) {
                     if (j >= i) break;
                     float k = pairBlend[i * (i - 1) / 2 + j];
-                    float reach = pairWide[i * (i - 1) / 2 + j];
                     pull[i] -= k * share[j] / total;
                     pull[j] -= k * share[i] / total;
-                    widePull[i] -= reach * wide[j] / wideTotal;
-                    widePull[j] -= reach * wide[i] / wideTotal;
                 }
             }
             for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
                 if (float(i) >= pieceCount) break;
                 mean += share[i] / total * pull[i];
-                wideMean += wide[i] / wideTotal * widePull[i];
             }
             float pace = $GlassPairStep * max(span / total, 0.001 * pairReach);
-            float widePace = $GlassPairStep * max(wideSpan / wideTotal, 0.001 * pairReach);
             total = 0.0;
-            wideTotal = 0.0;
             for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
                 if (float(i) >= pieceCount) break;
-                share[i] *= exp(clamp((mean - pull[i]) / pace, -8.0, 8.0));
-                wide[i] *= exp(clamp((wideMean - widePull[i]) / widePace, -8.0, 8.0));
+                if (share[i] > 0.0) share[i] *= exp(clamp((mean - pull[i]) / pace, -8.0, 8.0));
                 total += share[i];
-                wideTotal += wide[i];
             }
+            float value = low;
+            filled = 0.0;
+            for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
+                if (float(i) >= pieceCount) break;
+                if (share[i] <= 0.0) continue;
+                value += share[i] / total * (slabD[i] - low);
+                for (int j = 0; j < $GlassFieldMaxPieces; ++j) {
+                    if (j >= i) break;
+                    float k = pairBlend[i * (i - 1) / 2 + j];
+                    if (k > 0.0 && share[j] > 0.0) {
+                        float dent = k * (share[i] / total) * (share[j] / total);
+                        value -= dent;
+                        filled += dent * smoothstep(0.0, k, -max(slabD[i], slabD[j]));
+                    }
+                }
+            }
+            best = min(best, value);
         }
-        float value = d;
-        float filled = 0.0;
+        d = best + filled;
+    }"""
+
+/**
+ * R40 · E2 · Normale e centro di più pezzi uniti con un raggio per coppia: gli stessi pesi di [GlassPairDistanceBlock], sui
+ * raggi più larghi di `pairWide`. Lo include solo il nucleo, e lo esegue solo dentro il vetro: fuori non li legge nessuno.
+ * Si aspetta `slabD`, `low` e `next`.
+ */
+@Language("AGSL")
+internal const val GlassPairLensBlock = """
+        float wide[$GlassFieldMaxPieces];
+        float base = 0.0000000000000001 * pairReach * pairReach;
+        float total = 0.0;
+        float crowd = 0.0;
+        float span = 0.0;
         for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
             if (float(i) >= pieceCount) break;
-            value += share[i] / total * (slabD[i] - d);
+            wide[i] = slabD[i] <= low ? base : 0.0;
+        }
+        for (int i = 1; i < $GlassFieldMaxPieces; ++i) {
+            if (float(i) >= pieceCount) break;
+            if (slabD[i] - low >= pieceLens[i]) continue;
             for (int j = 0; j < $GlassFieldMaxPieces; ++j) {
                 if (j >= i) break;
-                float k = pairBlend[i * (i - 1) / 2 + j];
-                if (k > 0.0) {
-                    float dent = k * (share[i] / total) * (share[j] / total);
-                    value -= dent;
-                    filled += dent * smoothstep(0.0, k, -max(slabD[i], slabD[j]));
+                float reach = pairWide[i * (i - 1) / 2 + j];
+                if (max(slabD[i], slabD[j]) - low < reach) {
+                    float apart = slabD[i] - slabD[j];
+                    float near = 1.0 - abs(apart) / reach;
+                    float dip = max(0.25 * reach * near * near - min(slabD[i], slabD[j]) + low, 0.0);
+                    float part = dip * dip;
+                    float h = 0.5 + 0.5 * apart / reach;
+                    wide[j] += part * h;
+                    wide[i] += part * (1.0 - h);
+                    span += part * reach;
+                    crowd += dip > 0.0 ? 1.0 : 0.0;
                 }
             }
         }
-        d = min(best, value) + filled;
-    }"""
+        for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
+            if (float(i) >= pieceCount) break;
+            total += wide[i];
+        }
+        if (crowd > 1.0) {
+            float pull[$GlassFieldMaxPieces];
+            float mean = 0.0;
+            for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
+                if (float(i) >= pieceCount) break;
+                pull[i] = slabD[i] - low;
+                if (wide[i] <= 0.0) continue;
+                for (int j = 0; j < $GlassFieldMaxPieces; ++j) {
+                    if (j >= i) break;
+                    float reach = pairWide[i * (i - 1) / 2 + j];
+                    pull[i] -= reach * wide[j] / total;
+                    pull[j] -= reach * wide[i] / total;
+                }
+            }
+            for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
+                if (float(i) >= pieceCount) break;
+                mean += wide[i] / total * pull[i];
+            }
+            float pace = $GlassPairStep * max(span / total, 0.001 * pairReach);
+            total = 0.0;
+            for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
+                if (float(i) >= pieceCount) break;
+                if (wide[i] > 0.0) wide[i] *= exp(clamp((mean - pull[i]) / pace, -8.0, 8.0));
+                total += wide[i];
+            }
+        }
+        normal = float2(0.0);
+        center = float2(0.0);
+        for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
+            if (float(i) >= pieceCount) break;
+            if (wide[i] <= 0.0) continue;
+            float weight = wide[i] / total;
+            normal += weight * glassSlab(p - pieceRect[i].xy, pieceRect[i].zw, pieceRadii[i], pieceSmooth[i]).yz;
+            center += weight * pieceRect[i].xy;
+        }"""
 
 /**
  * R40 · E2 · Il nucleo a otto pezzi con **un raggio per coppia** ([GlassPairDistanceBlock]): solo per un gruppo `restFused`
@@ -653,6 +714,10 @@ internal const val GlassPairDistanceBlock = """
  * - `float pairWide[28]`: il raggio su cui normale e centro della coppia si pesano. Mai sotto `pairBlend`; sopra, dove i due
  *   si coprono (è il `ka` del nucleo a otto, preparato fuori);
  * - `float pairReach`: il più grande fra i raggi in gioco;
+ * - `float pieceBridge[8]`, `float pieceLens[8]`: per ogni pezzo il più grande dei suoi `pairBlend` e dei suoi `pairWide`;
+ * - `float pairFar`: oltre questa distanza dal pezzo più vicino la forma del ponte non si vede, e la funzione dà la distanza
+ *   senza fusione. `float pairEdge`: normale e centro sono veri solo sotto questa distanza, cioè dove c'è vetro. Li prepara
+ *   [GlassPairDraw];
  * - `float pairFold`: quanto pesa ancora la fusione uno alla volta, con `pieceBlend` e `pieceSoft` nell'ordine dei pezzi. Zero
  *   sempre, salvo i primi fotogrammi di un viaggio che ne interrompe uno disegnato dal nucleo a otto col ponte vivo.
  */
@@ -669,12 +734,15 @@ uniform float pieceSoft[$GlassFieldMaxPieces];
 uniform float pairBlend[$GlassFieldMaxPairs];
 uniform float pairWide[$GlassFieldMaxPairs];
 uniform float pairReach;
+uniform float pieceBridge[$GlassFieldMaxPieces];
+uniform float pieceLens[$GlassFieldMaxPieces];
+uniform float pairFar;
+uniform float pairEdge;
 uniform float pairFold;
 $GlassFieldSlabBlock
 
 float glassField(float2 p, out float2 normal, out float2 center) {
     float slabD[$GlassFieldMaxPieces];
-    float2 slabN[$GlassFieldMaxPieces];
     float d = 1000000.0;
     float next = 1000000.0;
     normal = float2(0.0);
@@ -683,7 +751,6 @@ float glassField(float2 p, out float2 normal, out float2 center) {
         if (float(i) >= pieceCount) break;
         float3 slab = glassSlab(p - pieceRect[i].xy, pieceRect[i].zw, pieceRadii[i], pieceSmooth[i]);
         slabD[i] = slab.x;
-        slabN[i] = slab.yz;
         next = min(next, max(slab.x, d));
         if (slab.x < d) {
             d = slab.x;
@@ -692,37 +759,31 @@ float glassField(float2 p, out float2 normal, out float2 center) {
         }
     }
 $GlassPairDistanceBlock
-    if (fusing) {
-        normal = float2(0.0);
-        center = float2(0.0);
-        for (int i = 0; i < $GlassFieldMaxPieces; ++i) {
+    if (next - low < pairReach && (d < pairEdge || pairFold > 0.0)) {
+$GlassPairLensBlock
+    }
+    if (pairFold > 0.0 && next - low < pairReach) {
+        // La fusione uno alla volta di GlassFieldKernel8, sulle distanze gia' calcolate.
+        float old = slabD[0];
+        float2 oldNormal = glassSlab(p - pieceRect[0].xy, pieceRect[0].zw, pieceRadii[0], pieceSmooth[0]).yz;
+        float2 oldCenter = pieceRect[0].xy;
+        for (int i = 1; i < $GlassFieldMaxPieces; ++i) {
             if (float(i) >= pieceCount) break;
-            normal += wide[i] / wideTotal * slabN[i];
-            center += wide[i] / wideTotal * pieceRect[i].xy;
-        }
-        if (pairFold > 0.0) {
-            // La fusione uno alla volta di GlassFieldKernel8, sulle distanze gia' calcolate.
-            float old = slabD[0];
-            float2 oldNormal = slabN[0];
-            float2 oldCenter = pieceRect[0].xy;
-            for (int i = 1; i < $GlassFieldMaxPieces; ++i) {
-                if (float(i) >= pieceCount) break;
-                float k = max(pieceBlend[i], 0.0001);
-                float h = clamp(0.5 + 0.5 * (slabD[i] - old) / k, 0.0, 1.0);
-                float ka = max(k, pieceSoft[i]);
-                if (pieceSoft[i] > 0.0) {
-                    ka = max(ka, 0.5 * min(pieceRect[i].z, pieceRect[i].w) * smoothstep(0.0, 1.0, pieceSoft[i]));
-                }
-                float ha = clamp(0.5 + 0.5 * (slabD[i] - old) / ka, 0.0, 1.0);
-                float swell = 1.0 - smoothstep(0.0, k, -max(slabD[i], old));
-                old = slabD[i] + (old - slabD[i]) * h - k * h * (1.0 - h) * swell;
-                oldNormal = mix(slabN[i], oldNormal, ha);
-                oldCenter = mix(pieceRect[i].xy, oldCenter, ha);
+            float k = max(pieceBlend[i], 0.0001);
+            float h = clamp(0.5 + 0.5 * (slabD[i] - old) / k, 0.0, 1.0);
+            float ka = max(k, pieceSoft[i]);
+            if (pieceSoft[i] > 0.0) {
+                ka = max(ka, 0.5 * min(pieceRect[i].z, pieceRect[i].w) * smoothstep(0.0, 1.0, pieceSoft[i]));
             }
-            d = mix(d, old, pairFold);
-            normal = mix(normal, oldNormal, pairFold);
-            center = mix(center, oldCenter, pairFold);
+            float ha = clamp(0.5 + 0.5 * (slabD[i] - old) / ka, 0.0, 1.0);
+            float swell = 1.0 - smoothstep(0.0, k, -max(slabD[i], old));
+            old = slabD[i] + (old - slabD[i]) * h - k * h * (1.0 - h) * swell;
+            oldNormal = mix(glassSlab(p - pieceRect[i].xy, pieceRect[i].zw, pieceRadii[i], pieceSmooth[i]).yz, oldNormal, ha);
+            oldCenter = mix(pieceRect[i].xy, oldCenter, ha);
         }
+        d = mix(d, old, pairFold);
+        normal = mix(normal, oldNormal, pairFold);
+        center = mix(center, oldCenter, pairFold);
     }
     return d;
 }"""

@@ -21,6 +21,7 @@ Le versioni seguono il semantic versioning: **patch** correzioni, **minor** aggi
   - **Da un gruppo fuso a uno separato** con un ponte più largo la vita non si gonfia più al primo fotogramma: il raggio del ponte parte da quello che si vedeva. Vale anche con due gocce.
   - **`fluidRestFusedAvailable()`**, nuova: vera se su questo dispositivo i ponti ci sono con qualunque numero di gocce (E-282). La chiede chi disegna qualcosa di suo sulla stessa sagoma: dove è falsa si usa raggio 0 nel gruppo e nel proprio disegno.
   - Con `Classic`, o a un livello più basso, il programma nuovo non si compila (E-280).
+  - **Il costo** segue i ponti vivi, non il numero di gocce: ogni pixel guarda solo i pezzi che gli stanno vicino, e lontano dal grappolo esce subito.
   - **L'ombra** non cambia più quando cambia l'ordine di tre gocce addosso l'una all'altra (E-281). Prima il suo valore poteva scattare quando il dito portava una goccia in fondo alla lista.
   - Prove: `R40E2ThreeDropsTest`, `R40E2PairKernelTest`, `R40E2PairShaderTest`, `R40E2PairSurfaceTest`, `R40E2RestFusedAvailableTest`. Misura: `tools/qa/ponte-tre-gocce.sh`. Schede `componenti/fluid-physics.md` e `componenti/fluid-physics-motore.md`. **Nessuna rottura per le app.**
 - R40 · E2 (`engine-ui`) — `FluidForm.Group(restFused = true)` tiene unite le gocce vicine anche dopo la posa con `Liquid` a livello `Full`. Di serie restano separate. `FluidForm.Group.fromDp` accetta il raggio del ponte in dp. Restano disponibili le firme precedenti in pixel.

@@ -1,0 +1,272 @@
+package dev.antigravity.fluidengine.ui.glass.field
+
+import dev.antigravity.fluidengine.ui.glass.backdrop.RuntimeShader
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * R40 · E2 · Quello che la CPU prepara, una volta per fotogramma, per il programma a coppie ([GlassBodyPairs8ShaderString]).
+ *
+ * Serve a non far fare a ogni pixel il lavoro di tutte le coppie: con otto pezzi sono 28, e quelle che contano in un punto
+ * sono quasi sempre nessuna, una o due. Sul Tab S9 (25/12/2026) il programma che le provava tutte andava a un terzo della
+ * velocità di quello di prima. Qui si preparano:
+ *  - [box]: il riquadro oltre cui non c'è niente da disegnare. Fuori, il pixel esce prima di guardare i pezzi;
+ *  - [far]: la distanza dal vetro oltre cui la forma del ponte non si vede più;
+ *  - [bridge] e [lens]: per ogni pezzo il suo raggio più grande. Chi è più lontano di così dal pezzo più vicino, in quel
+ *    punto non fa coppia con nessuno;
+ *  - l'elenco dei **colli vivi** per l'ombra: dove stanno e quanto pesano non dipende dal punto, quindi si calcola qui.
+ *
+ * Nessuna di queste cose cambia l'immagine: tolgono conti che davano zero. La prova è `R40E2PairShaderTest`.
+ */
+internal class GlassPairDraw {
+  /** `pieceBridge`: per pezzo il più grande dei suoi raggi di coppia. Zero: un pezzo staccato da tutti. */
+  val bridge: FloatArray = FloatArray(GlassFieldMaxPieces)
+
+  /** `pieceLens`: lo stesso, coi raggi su cui si pesano normale e centro. */
+  val lens: FloatArray = FloatArray(GlassFieldMaxPieces)
+
+  /** `pairBox`: sinistra, alto, destra, basso. */
+  val box: FloatArray = FloatArray(4)
+
+  /** `pairFar`. */
+  var far: Float = 0f
+    private set
+
+  /** `neckCount`: quanti colli hanno un'ombra. */
+  var necks: Int = 0
+    private set
+
+  /** `neckAt`: per collo il centro lungo l'asse e di traverso, di quanto le due metà se ne scostano, 1 se l'asse è `x`. */
+  val neckAt: FloatArray = FloatArray(GlassFieldMaxPairs * 4)
+
+  /** `neckSize`: per collo i mezzi lati di ogni metà, il suo peso, e il peso del ponte fra i tratti dritti. */
+  val neckSize: FloatArray = FloatArray(GlassFieldMaxPairs * 4)
+
+  /** `neckStrip`: per collo i mezzi lati di quel ponte, poi la mezza taglia di tutto il collo. */
+  val neckStrip: FloatArray = FloatArray(GlassFieldMaxPairs * 4)
+
+  /**
+   * @param visible fin dove il corpo disegna qualcosa fuori dalla sagoma, in pixel: la portata dell'ombra.
+   * @param slide di quanto è scostata l'ombra: il punto in cui la si legge può stare così più lontano.
+   * @param edge la rampa del contorno ([GlassDrawInputs.aa]).
+   */
+  fun prepare(plan: GlassFieldPlan, visible: Float, slide: Float, edge: Float): GlassPairDraw {
+    bridge.fill(0f)
+    lens.fill(0f)
+    necks = 0
+    // Uno uniform ad array si manda intero: niente residui oltre il conteggio, o la catena non si riusa da ferma.
+    neckAt.fill(0f)
+    neckSize.fill(0f)
+    neckStrip.fill(0f)
+    var left = Float.MAX_VALUE
+    var top = Float.MAX_VALUE
+    var right = -Float.MAX_VALUE
+    var bottom = -Float.MAX_VALUE
+    for (i in 0 until plan.count) {
+      val at = i * GlassFieldGeometry.FloatsPerPiece
+      left = min(left, plan.rects[at] - plan.rects[at + 2])
+      top = min(top, plan.rects[at + 1] - plan.rects[at + 3])
+      right = max(right, plan.rects[at] + plan.rects[at + 2])
+      bottom = max(bottom, plan.rects[at + 1] + plan.rects[at + 3])
+      for (j in 0 until i) {
+        val pair = glassPairIndex(i, j)
+        val blend = plan.pairBlend[pair]
+        val wide = plan.pairWide[pair]
+        bridge[i] = max(bridge[i], blend)
+        bridge[j] = max(bridge[j], blend)
+        lens[i] = max(lens[i], wide)
+        lens[j] = max(lens[j], wide)
+        // Finché la fusione di prima pesa, il collo dell'ombra ha il raggio mescolato, come la distanza.
+        neck(plan, i, j, blend + (plan.blend[i] - blend) * plan.pairFold)
+      }
+    }
+    // Una fusione abbassa la distanza al più di mezzo raggio con otto pezzi, qualunque sia la forma; quella di prima,
+    // un pezzo alla volta, di un quarto di raggio per pezzo.
+    val dip = plan.pairReach * if (plan.pairFold > 0f) 2f else 0.5f
+    far = visible + slide + dip + 1f
+    val margin = far + max(edge, 0f)
+    box[0] = left - margin
+    box[1] = top - margin
+    box[2] = right + margin
+    box[3] = bottom + margin
+    return this
+  }
+
+  // Un punto e due somme per volta, senza oggetti: gira a ogni fotogramma di un trascinamento.
+  private var pointX = 0f
+  private var pointY = 0f
+  private var area2 = 0f
+  private var momentY = 0f
+  private var spreadX = 0f
+  private var spreadY = 0f
+
+  private fun edge(x0: Float, y0: Float, x1: Float, y1: Float) {
+    val cr = x0 * y1 - x1 * y0
+    area2 += cr
+    momentY += (y0 + y1) * cr
+    spreadX += (x0 * x0 + x0 * x1 + x1 * x1) * cr
+    spreadY += (y0 * y0 + y0 * y1 + y1 * y1) * cr
+  }
+
+  /** `glassNeckPoint`: il punto a distanza [a] da un capo e [b] dall'altro. */
+  private fun point(a: Float, b: Float, r: Float, c: Float, anchor: Float) {
+    val pa = a + r
+    val pb = b + r
+    pointX = (pa * pa - pb * pb) / (4f * c)
+    pointY = sqrt(max(pa * pa - (pointX + c) * (pointX + c), 0f)) - anchor
+  }
+
+  /**
+   * La parte di `glassShadowNeck` ([GlassShadowNeckBlock]) che non dipende dal punto, riga per riga: le stesse formule, e
+   * chi tocca una tocca l'altra. `R40E2PairShaderTest` confronta le due ombre.
+   */
+  private fun neck(plan: GlassFieldPlan, i: Int, j: Int, k: Float) {
+    if (k <= 0.0001f) return
+    val rects = plan.rects
+    val a = i * GlassFieldGeometry.FloatsPerPiece
+    val b = j * GlassFieldGeometry.FloatsPerPiece
+    val apartX = abs(rects[a] - rects[b]) - (rects[a + 2] + rects[b + 2])
+    val apartY = abs(rects[a + 1] - rects[b + 1]) - (rects[a + 3] + rects[b + 3])
+    val alongX = apartX >= apartY
+    val depth = -max(apartX, apartY)
+    val rI = corner(plan, i)
+    val rJ = corner(plan, j)
+    val r = 0.5f * (rI + rJ)
+    if (r <= 0.001f) return
+    val c = max(max(2f * r - depth, 0f) * 0.5f, 0.001f * r)
+    val gap = 2f * (c - r)
+    if (gap > 0f && k <= gap) return
+    val u = if (alongX) 0 else 1
+    val v = 1 - u
+    val puI = rects[a + u]
+    val puJ = rects[b + u]
+    val toward = if (puI < puJ) 1f else -1f
+    val midU = 0.5f * (puI + toward * rects[a + 2 + u] + puJ - toward * rects[b + 2 + u])
+    val lowI = rects[a + v] - rects[a + 2 + v]
+    val lowJ = rects[b + v] - rects[b + 2 + v]
+    val highI = rects[a + v] + rects[a + 2 + v]
+    val highJ = rects[b + v] + rects[b + 2 + v]
+    val midV = 0.5f * (max(lowI, lowJ) + min(highI, highJ))
+    val straight = max(min(highI - rI, highJ - rJ) - max(lowI + rI, lowJ + rJ), 0f)
+
+    val kk = min(k, 1.6f * c)
+    val joined = gap <= 0f || kk >= 2f * gap
+    val tEnd = if (joined) 0f else sqrt(max(kk * (2f * gap - kk), 0f))
+    val lowX = if (c >= r) r - c else 0f
+    var lowY = if (c >= r) 0f else sqrt(max(r * r - c * c, 0f))
+    point(0f, kk, r, c, 0f)
+    val footX = pointX
+    var footY = pointY
+    val anchor = 0.5f * (footY + lowY)
+    footY -= anchor
+    lowY -= anchor
+    area2 = 0f
+    momentY = 0f
+    spreadX = 0f
+    spreadY = 0f
+    var prevX = footX
+    var prevY = footY
+    for (m in 1..3) {
+      val t = kk + (tEnd - kk) * m / 3f
+      val near = (kk - t) * (kk - t) / (4f * kk)
+      point(near, near + t, r, c, anchor)
+      if (m == 3 && joined) pointX = 0f
+      edge(prevX, prevY, pointX, pointY)
+      prevX = pointX
+      prevY = pointY
+    }
+    if (joined && c >= r) {
+      edge(prevX, prevY, 0f, -anchor)
+      prevX = 0f
+      prevY = -anchor
+    }
+    edge(prevX, prevY, lowX, lowY)
+    // L'arco del capo, dal punto più basso al piede: tre punti in mezzo, per bisezione dell'angolo.
+    val hubX = -c
+    val hubY = -anchor
+    val e0 = hypot(lowX - hubX, lowY - hubY)
+    val e0X = (lowX - hubX) / e0
+    val e0Y = (lowY - hubY) / e0
+    val e1 = hypot(footX - hubX, footY - hubY)
+    val e1X = (footX - hubX) / e1
+    val e1Y = (footY - hubY) / e1
+    val half = hypot(e0X + e1X, e0Y + e1Y)
+    val halfX = (e0X + e1X) / half
+    val halfY = (e0Y + e1Y) / half
+    val first = hypot(e0X + halfX, e0Y + halfY)
+    val second = hypot(halfX + e1X, halfY + e1Y)
+    val arc1X = hubX + r * (e0X + halfX) / first
+    val arc1Y = hubY + r * (e0Y + halfY) / first
+    val arc2X = hubX + r * halfX
+    val arc2Y = hubY + r * halfY
+    val arc3X = hubX + r * (halfX + e1X) / second
+    val arc3Y = hubY + r * (halfY + e1Y) / second
+    edge(lowX, lowY, arc1X, arc1Y)
+    edge(arc1X, arc1Y, arc2X, arc2Y)
+    edge(arc2X, arc2Y, arc3X, arc3Y)
+    edge(arc3X, arc3Y, footX, footY)
+
+    var halfU = 0f
+    var halfV = 0f
+    var density = 0f
+    var rise = 0f
+    val area = 0.5f * area2
+    if (abs(area) > 0.000001f && (gap <= 0f || kk > gap)) {
+      val centre = momentY / (6f * area)
+      halfU = max(sqrt(3f * max(spreadX / (12f * area), 0f)), 0.001f)
+      halfV = max(sqrt(3f * max(spreadY / (12f * area) - centre * centre, 0f)), 0.001f)
+      density = abs(area) / (2f * halfU * halfV)
+      rise = 0.5f * straight + anchor + centre
+    }
+    var filled = 0f
+    if (straight > 0f && gap > 0f && k > gap) {
+      val t = sqrt(max(k * (2f * gap - k), 0f))
+      filled = (if (k >= 2f * gap) gap else (k - t) * (k - t) / (2f * k)) / gap
+    }
+    if (density <= 0f && filled <= 0f) return
+    val at = necks++ * 4
+    neckAt[at] = midU
+    neckAt[at + 1] = midV
+    neckAt[at + 2] = rise
+    neckAt[at + 3] = if (alongX) 1f else 0f
+    neckSize[at] = halfU
+    neckSize[at + 1] = halfV
+    neckSize[at + 2] = density
+    neckSize[at + 3] = filled
+    neckStrip[at] = 0.5f * max(gap, 0f)
+    neckStrip[at + 1] = 0.5f * straight
+    neckStrip[at + 2] = max(halfU, if (filled > 0f) 0.5f * gap else 0f)
+    neckStrip[at + 3] = max(if (density > 0f) abs(rise) + halfV else 0f, if (filled > 0f) 0.5f * straight else 0f)
+  }
+
+  private fun corner(plan: GlassFieldPlan, index: Int): Float {
+    val at = index * GlassFieldGeometry.FloatsPerPiece
+    val limit = min(plan.rects[at + 2], plan.rects[at + 3])
+    var sum = 0f
+    for (side in at until at + 4) sum += min(max(plan.radii[side], 0f), limit)
+    return sum / 4f
+  }
+}
+
+/** Gli uniform che ha solo il nucleo a coppie ([GlassFieldKernelPairs]), dopo quelli della geometria a otto pezzi. */
+internal fun RuntimeShader.setGlassPairField(plan: GlassFieldPlan, draw: GlassPairDraw, edge: Float) {
+  setFloatUniform("pairBlend", plan.pairBlend)
+  setFloatUniform("pairWide", plan.pairWide)
+  setFloatUniform("pairReach", plan.pairReach)
+  setFloatUniform("pairFold", plan.pairFold)
+  setFloatUniform("pieceBridge", draw.bridge)
+  setFloatUniform("pieceLens", draw.lens)
+  setFloatUniform("pairFar", draw.far)
+  setFloatUniform("pairEdge", edge)
+}
+
+/** I colli vivi per la maschera dell'ombra ([GlassShadowMaskPairs]). */
+internal fun RuntimeShader.setGlassPairNecks(draw: GlassPairDraw) {
+  setFloatUniform("neckCount", draw.necks.toFloat())
+  setFloatUniform("neckAt", draw.neckAt)
+  setFloatUniform("neckSize", draw.neckSize)
+  setFloatUniform("neckStrip", draw.neckStrip)
+}

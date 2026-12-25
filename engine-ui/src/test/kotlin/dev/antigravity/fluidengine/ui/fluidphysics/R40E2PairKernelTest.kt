@@ -16,6 +16,7 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassFieldMaxPairs
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldMaxPieces
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldPlan
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldSample
+import dev.antigravity.fluidengine.ui.glass.field.GlassPairDraw
 import dev.antigravity.fluidengine.ui.glass.field.GlassShaderSource
 import dev.antigravity.fluidengine.ui.glass.field.GlassShaderSources
 import dev.antigravity.fluidengine.ui.glass.field.GlassWarmFamily
@@ -138,7 +139,10 @@ class R40E2PairKernelTest {
   fun onlyThreeOrMoreRestFusedPiecesGetTheProgramWithPairs() {
     assertEquals(GlassFieldMaxPieces * (GlassFieldMaxPieces - 1) / 2, GlassFieldMaxPairs)
     val declared = Regex("""uniform\s+(?:shader|half4|float[234]?)\s+(\w+)""")
-    val pairOnly = setOf("pairBlend", "pairWide", "pairReach", "pairFold")
+    val pairOnly = setOf(
+      "pairBlend", "pairWide", "pairReach", "pairFold", "pieceBridge", "pieceLens", "pairFar", "pairEdge", "pairBox",
+      "neckCount", "neckAt", "neckSize", "neckStrip",
+    )
     for ((form, kernel) in listOf(
       five[0] to GlassBodyKernel.Eight,
       FluidForm.Group(five, 22f) to GlassBodyKernel.Eight,
@@ -237,6 +241,51 @@ class R40E2PairKernelTest {
     assertTrue("nessun punto esce prima", left > 0)
   }
 
+  /** Quante coppie arrivano allo shader: colli per l'ombra, e pezzi che possono fare un ponte. */
+  private fun live(drops: List<FluidForm>): Pair<Int, List<Int>> {
+    val field = fieldOf(rest(FluidForm.Group(drops, 22f, restFused = true)))
+    assertTrue(field.paired)
+    val draw = GlassPairDraw().prepare(field, visible = 40f, slide = 8f, edge = 1.25f)
+    assertTrue(draw.neckAt.drop(draw.necks * 4).all { it == 0f })
+    return draw.necks to (0 until field.count).filter { draw.bridge[it] > 0f }
+  }
+
+  /** Il costo segue i ponti vivi, non le gocce: otto gocce lontane non danno allo shader nemmeno una coppia delle 28. */
+  @Test
+  fun theShaderGetsOnlyTheBridgesThatAreAlive() {
+    fun row(step: Float) = List(8) { FluidForm.circle(Offset(it * step, 0f), 28f) }
+    assertEquals(0 to emptyList<Int>(), live(row(200f)))
+    // Le stesse otto, con la quinta vicina alla quarta: una coppia, e solo quei due pezzi.
+    val one = row(200f).toMutableList().also { it[4] = FluidForm.circle(Offset(3 * 200f + 70f, 0f), 28f) }
+    assertEquals(1 to listOf(3, 4), live(one))
+    // In fila col varco di un ponte pieno: sette ponti, uno per vicino. Il secondo vicino è già troppo lontano.
+    assertEquals(7 to (0..7).toList(), live(row(70f)))
+    // Tutte addosso: qui le coppie sono tante davvero.
+    assertTrue(live(row(12f)).first > 7)
+  }
+
+  /** Il riquadro oltre cui il pixel esce subito: fuori non c'è vetro, e nemmeno la portata dell'ombra. */
+  @Test
+  fun outsideTheBoxThereIsNothingToDraw() {
+    val random = Random(5)
+    val sample = GlassFieldSample()
+    var close = Float.MAX_VALUE
+    repeat(20) {
+      val drops = List(3 + it % 6) { FluidForm.circle(Offset(random.nextFloat() * 200f, random.nextFloat() * 200f), 12f + random.nextFloat() * 40f) }
+      val field = fieldOf(rest(FluidForm.Group(drops, 22f, restFused = true)).apply { if (it % 4 == 3) pairFold = random.nextFloat() })
+      val box = GlassPairDraw().prepare(field, visible = 30f, slide = 8f, edge = 1.25f).box
+      for (n in 0..200) {
+        val x = box[0] + (box[2] - box[0]) * n / 200f
+        val y = box[1] + (box[3] - box[1]) * n / 200f
+        for ((px, py) in listOf(x to box[1], x to box[3], box[0] to y, box[2] to y)) {
+          GlassFieldGeometry.field(field, px, py, sample)
+          close = minOf(close, sample.distance)
+        }
+      }
+    }
+    assertTrue("sul bordo del riquadro il vetro è a $close px, l'ombra arriva a 38", close > 38f)
+  }
+
   @Test
   fun theFrameAllocatesNothingMoreThanBeforeAndRestAsksForNothing() {
     val bean = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
@@ -248,9 +297,11 @@ class R40E2PairKernelTest {
       val far = FluidForm.Group(five.dropLast(1) + circles(104f, 68f, 30f), 22f, restFused = fused)
       val state = FluidPhysicsState(near)
       val out = GlassFieldPlan()
+      val draw = GlassPairDraw()
       fun frames(count: Int) = repeat(count) {
         state.snapTo(if (it % 2 == 0) far else near)
         physicsFieldPlan(state.ensurePlan(), 1f, out)
+        if (out.paired) draw.prepare(out, visible = 40f, slide = 8f, edge = 1.25f)
         GlassFieldGeometry.field(out, 60f, 40f, sample)
       }
       // Il primo giro scalda la JVM: finché interpreta, conta anche ciò che poi non alloca.

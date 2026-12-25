@@ -150,6 +150,9 @@ internal class GlassDrawInputs(pieces: Int = 1) {
 
   /** L'anello, per [GlassBodyKernel.Ring]. Nasce alla prima richiesta: una lastra ferma non ne ha bisogno. */
   val ring: GlassRingField by lazy(LazyThreadSafetyMode.NONE) { GlassRingField() }
+
+  /** Ciò che la CPU prepara per [GlassBodyKernel.Pairs], da [body] e dall'ombra. Nasce alla prima richiesta, come [ring]. */
+  val pairs: GlassPairDraw by lazy(LazyThreadSafetyMode.NONE) { GlassPairDraw() }
   var gelCenter: Offset = Offset.Unspecified
   var bodyGel: FluidGelPose? = null
   var lightGel: FluidGelPose? = null
@@ -1158,12 +1161,17 @@ private fun RuntimeShader.setGlassField(plan: GlassFieldPlan, offsetX: Float, of
   if (plan.pieces > 1) setFloatUniform("pieceSoft", plan.soft)
 }
 
-/** Gli uniform che ha solo il nucleo a coppie ([GlassFieldKernelPairs]), dopo quelli di [setGlassField]. */
-private fun RuntimeShader.setGlassPairs(plan: GlassFieldPlan) {
-  setFloatUniform("pairBlend", plan.pairBlend)
-  setFloatUniform("pairWide", plan.pairWide)
-  setFloatUniform("pairReach", plan.pairReach)
-  setFloatUniform("pairFold", plan.pairFold)
+/** Gli uniform che ha solo il corpo a coppie ([GlassBodyPairs8ShaderString]), dopo quelli di [setGlassField]. */
+private fun RuntimeShader.setGlassPairs(inputs: GlassDrawInputs) {
+  val draw = inputs.pairs.prepare(
+    plan = inputs.body,
+    visible = if (inputs.lightInBody) inputs.shadowReach else 0f,
+    slide = kotlin.math.hypot(inputs.shadowOffsetX, inputs.shadowOffsetY),
+    edge = inputs.aa,
+  )
+  setGlassPairField(inputs.body, draw, inputs.aa)
+  setGlassPairNecks(draw)
+  setFloatUniform("pairBox", draw.box)
 }
 
 /**
@@ -1264,7 +1272,7 @@ internal fun RuntimeShader.setGlassBodyUniforms(inputs: GlassDrawInputs, films: 
     setGlassRing(inputs.ring, inputs.bodyOffsetX, inputs.bodyOffsetY, inputs)
   } else {
     setGlassField(inputs.body, inputs.bodyOffsetX, inputs.bodyOffsetY, inputs.bodyGel, inputs.gelCenter)
-    if (inputs.kernel == GlassBodyKernel.Pairs) setGlassPairs(inputs.body)
+    if (inputs.kernel == GlassBodyKernel.Pairs) setGlassPairs(inputs)
   }
   setFloatUniform("thickness", inputs.thickness)
   setFloatUniform("refraction", inputs.refraction)

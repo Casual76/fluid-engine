@@ -92,6 +92,8 @@ one() {
     grep -q 'FluidMisure: FINE' "$name.log" && break
     sleep 1; n=$((n + 1))
   done
+  # Che cosa si stava misurando: una misura strana si spiega guardandola.
+  dev exec-out screencap -p > "$name.png"
   wait $sampler
   echo "pelle $(skin)" >> "$name.log"
   grep -o 'law=[^ ]* pairs=[^ ]*' "$name.log" | head -1 | sed "s/^/  $drops gocce, giro $round: /"

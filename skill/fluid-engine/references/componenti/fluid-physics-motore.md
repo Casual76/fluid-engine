@@ -165,10 +165,18 @@ Col materiale nuovo il motore non ha shader suoi: dà il piano al corpo del mate
     l'ordine dei viaggi: senza il programma un viaggio tiene l'ordine della lista, come la forma ferma, e non scatta. Il
     programma si compila solo se la superficie si disegna col materiale nuovo (E-280): col vetro di prima, o a un livello più
     basso, un viaggio non lo chiede (`physicsPairsOrder`).
-  - **Costo.** Un punto dove il secondo pezzo è più lontano del primo di `pairReach` esce prima delle coppie, e una coppia a
-    raggio zero non si calcola. Con gocce vicine l'uscita aiuta poco, perché il raggio è largo quasi quanto loro: entro 40 dp
-    dal vetro le coppie si calcolano nel 49% dei punti con tre gocce, nell'88% con cinque, nel 97% con otto. Lo misura
-    `tools/qa/ponte-tre-gocce.sh`; `log.tag.FluidR40NoPairs` a `VERBOSE` lo spegne.
+  - **Costo.** Le coppie sono fino a 28, ma in un punto ne contano poche. La prima versione le provava tutte in ogni pixel, e
+    sul Tab S9 con otto gocce andava a un terzo della velocità di prima. Ora `GlassPairDraw`, sulla CPU, prepara ciò che
+    serve a saltarle senza spostare niente:
+    - `pairBox`, il riquadro del grappolo più ponti e ombra: fuori il pixel esce subito. È quasi tutta la superficie, quando
+      è grande quanto la pagina;
+    - `pairFar`, oltre cui la forma del ponte non si vede più, nemmeno nell'ombra;
+    - `pieceBridge` e `pieceLens`, il raggio più grande di ogni pezzo: chi è più lontano di così dal più vicino, in quel
+      punto non fa coppia. Una goccia trascinata via non costa;
+    - l'elenco dei colli vivi per l'ombra (`neckAt`, `neckSize`, `neckStrip`), che prima ogni pixel rifaceva da capo;
+    - normale e centro si calcolano solo dentro il vetro.
+    Chi aggiunge un conto che dipende solo dai pezzi lo mette lì, non nello shader. Lo misura `tools/qa/ponte-tre-gocce.sh`;
+    `log.tag.FluidR40NoPairs` a `VERBOSE` spegne il programma. `R40E2PairKernelTest` conta le coppie che arrivano allo shader.
   - **Un gruppo premuto** cresce con `GlassFieldPlan.grow`, che scala ogni lunghezza del piano, raggi di coppia compresi. Un
     valore nuovo del piano va anche lì, se è una misura: `R40E2PairKernelTest` scorre i campi della classe.
   - **L'ombra dove i pezzi si coprono** (E-281). `GlassShadowMask8` toglie a ogni pezzo la sovrapposizione più grande con

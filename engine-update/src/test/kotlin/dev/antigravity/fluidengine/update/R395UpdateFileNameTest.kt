@@ -48,9 +48,23 @@ class R395UpdateFileNameTest {
   @Test fun `un nome che porta fuori dalla cartella si rifiuta prima di scaricare`() = runBlocking {
     for (name in listOf("../../files/note.db", "a/b", "a\\b", "a..b", ".", "..", "c:test", "a\u0000b", "a\nb")) {
       assertTrue(name, runCatching { installer.download(update.copy(apkAsset = name)) }.isFailure)
-      assertTrue("versione $name", runCatching { installer.download(update.copy(apkAsset = "", version = "$name/v")) }.isFailure)
+      assertTrue("versione $name", runCatching { installer.download(update.copy(apkAsset = "", version = name)) }.isFailure)
     }
     assertEquals("il trasporto non è mai partito", emptyList<File>(), targets)
+  }
+
+  /** Prima cadevano a scaricamento finito, con dentro il percorso della cartella. */
+  @Test fun `un nome che il telefono non sa scrivere si rifiuta prima di scaricare`() = runBlocking {
+    val names = listOf("a".repeat(252) + ".apk", "è".repeat(130) + ".apk", " ")
+    for (name in names) {
+      val e = runCatching { installer.download(update.copy(apkAsset = name, version = " ")) }.exceptionOrNull()
+      assertEquals("$name", "Impossibile salvare l’aggiornamento con questo nome.", e?.message)
+    }
+    assertTrue(File(directory, "app.apk").mkdirs())
+    assertEquals("Impossibile salvare l’aggiornamento con questo nome.", runCatching { installer.download(update) }.exceptionOrNull()?.message)
+    assertEquals(emptyList<File>(), targets)
+    installer.download(update.copy(apkAsset = "a".repeat(251) + ".apk"))
+    assertEquals("255 byte ci stanno", 1, targets.size)
   }
 
   @Test fun `un collegamento nella cartella degli aggiornamenti non si segue`() = runBlocking {

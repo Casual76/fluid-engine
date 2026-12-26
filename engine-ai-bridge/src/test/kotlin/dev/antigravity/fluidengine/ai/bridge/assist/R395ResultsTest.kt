@@ -46,6 +46,44 @@ class R395ResultsTest {
     assertNotNull("alla pulizia dopo torna", later.get(app, edit.id))
   }
 
+  /** Rilasciata o revocata mentre il disco non la trovava: tornava leggibile, e restava sul telefono fino alla scadenza. */
+  @Test
+  fun `un rilascio o una revoca valgono anche per una foto che il disco non trova`() {
+    val ways = listOf<(AiAssistResultRegistry, String) -> Unit>(
+      { r, id -> assertEquals(1, r.release(app, listOf(id))) },
+      { r, _ -> r.revoke(app, setOf(AiAssistResult.KindEdit)) },
+      { r, _ -> r.revokeAll(app) },
+    )
+    for ((n, way) in ways.withIndex()) {
+      val edit = publish()
+      val file = dir.walkTopDown().single { it.isFile }
+      val kept = File(Files.createTempDirectory("r395-tenuto").toFile(), "tenuto")
+      Files.move(file.toPath(), kept.toPath())
+      Files.createSymbolicLink(file.toPath(), file.toPath().fileName)
+      val later = registry()
+      later.sweep(startup = true)
+      way(later, edit.id)
+
+      Files.deleteIfExists(file.toPath())
+      Files.move(kept.toPath(), file.toPath())
+      later.sweep()
+      assertNull("$n: non torna", later.get(app, edit.id))
+      assertTrue("$n: nemmeno dopo un riavvio", index.all().isEmpty())
+      assertTrue("$n: e il file se ne va", dir.walkTopDown().none { it.isFile })
+    }
+  }
+
+  @Test
+  fun `una riga rovinata che punta fuori non ferma la pulizia`() {
+    publish()
+    val good = index.all().single()
+    index.put(good.copy(id = "rovinata", file = ".."))
+    val stray = File(dir, "${AiAssistResult.KindEdit}/senza-voce.png").apply { writeText("x") }
+    registry().sweep(startup = true)
+    assertEquals(listOf(good.id), index.all().map { it.id })
+    assertTrue("i file senza voce si tolgono", !stray.exists())
+  }
+
   @Test
   fun `una voce il cui file manca davvero se ne va`() {
     publish()

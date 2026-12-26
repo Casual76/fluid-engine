@@ -253,7 +253,13 @@ class VaultFileChannelTest {
     assertFalse("non è un file della cassaforte", opens(Random(1).nextBytes(good.size)))
     disk.writeBytes(good)
     assertFalse("rinominato a mano", opens(good, name = "altro"))
-    assertFalse("copiato in un'altra sezione", opens(good, where = vault.section("altra")))
+    val other = vault.section("altra").also { it.file("suo").write(byteArrayOf(1)) }
+    assertFalse("copiato in un'altra sezione", opens(good, where = other))
+    // R39.5 · E-318 · Dove una sezione non è mai nata, dei dati senza scheda vogliono dire che la scheda può non vedersi adesso:
+    // «riprova», e aprire non ne fa nascere una nuova sopra.
+    val refused = runCatching { opens(good, where = vault.section("mai-nata")) }.exceptionOrNull()
+    assertTrue("copiato dove non c'è nessuna sezione: $refused", refused is VaultException.Unavailable)
+    assertFalse(File(section.dir.parentFile, "mai-nata.key").exists())
     try {
       section.file("manca").openChannel()
       fail("il file non c'è")

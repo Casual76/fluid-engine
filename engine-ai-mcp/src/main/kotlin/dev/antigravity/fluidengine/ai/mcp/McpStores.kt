@@ -82,7 +82,11 @@ class McpConnectorStore(private val store: DataStore<Preferences>) {
 
   suspend fun edit(id: String, transform: (McpConnector) -> McpConnector) = update { list -> list.map { if (it.id == id) transform(it) else it } }
 
-  suspend fun remove(id: String) = update { list -> list.filter { it.id != id } }
+  suspend fun remove(id: String) {
+    update { list -> list.filter { it.id != id } }
+    // R39.5 · E-320 · Nelle copie di un file che si era rovinato c'è il suo indirizzo, in chiaro.
+    AiDataStores.eraseDamaged(store)
+  }
 
   companion object {
     private val KEY = stringPreferencesKey("connectors_v1")
@@ -274,6 +278,7 @@ class McpTokenStore(
       prefs -= stringPreferencesKey(PENDING + id)
       prefs[longPreferencesKey(GENERATION + id)] = (prefs[longPreferencesKey(GENERATION + id)] ?: 0L) + 1
     }
+    AiDataStores.eraseDamaged(store) // R39.5 · E-320 · anche dalle copie di un file che si era rovinato
   }
 
   /** Il connettore che aspetta il ritorno con questo `state`, se c'e'. */
@@ -293,6 +298,7 @@ class McpTokenStore(
       prefs -= stringPreferencesKey(PENDING + id)
       prefs[longPreferencesKey(GENERATION + id)] = (prefs[longPreferencesKey(GENERATION + id)] ?: 0L) + 1
     }
+    AiDataStores.eraseDamaged(store) // R39.5 · E-320
   }
 
   private suspend fun read(key: String): JsonObject? {

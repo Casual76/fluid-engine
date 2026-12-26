@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import dev.antigravity.fluidengine.ai.provider.SelectionRevision
+import dev.antigravity.fluidengine.foundation.damagedCopiesOf
+import dev.antigravity.fluidengine.foundation.eraseFile
 import dev.antigravity.fluidengine.foundation.requireKnown
 import dev.antigravity.fluidengine.foundation.requireNothingIn
 import dev.antigravity.fluidengine.foundation.setAsideDamaged
@@ -86,7 +88,18 @@ object AiDataStores {
 
   /** R39.5 · Il file di serie [name] dell'app (`files/datastore/<name>.preferences_pb`), aperto una volta per processo. */
   fun of(context: Context, name: String): DataStore<Preferences> = synchronized(named) {
-    named.getOrPut(name) { open((context.applicationContext ?: context).preferencesDataStoreFile(name)) }
+    val file = (context.applicationContext ?: context).preferencesDataStoreFile(name)
+    named.getOrPut(file.absolutePath) { open(file) }
+  }
+
+  /**
+   * R39.5 · E-320 · Toglie le copie rovinate messe accanto al file di [store] (aperto con [open] o [of]; per un altro non fa
+   * niente). Lo chiamano da sé [AiKeyStore.set] senza chiave e gli archivi dei connettori quando se ne toglie uno: quello che la
+   * persona ha tolto non deve restare in una copia. Un'app lo chiama anche dal suo «cancella tutto».
+   */
+  suspend fun eraseDamaged(store: DataStore<Preferences>) {
+    val file = (store as? SurePreferences)?.file ?: return
+    withContext(Dispatchers.IO) { damagedCopiesOf(file).forEach { eraseFile(it) } }
   }
 }
 
@@ -95,7 +108,7 @@ object AiDataStores {
  * e lo rilegge **a ogni scrittura**. [io] è il filo del disco, lo stesso di [inner].
  */
 private class SurePreferences(
-  private val file: File,
+  val file: File,
   private val inner: DataStore<Preferences>,
   private val io: CoroutineContext,
 ) : DataStore<Preferences> {

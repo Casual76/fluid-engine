@@ -252,6 +252,8 @@ class AiKeyStore(
         preferences[keyPrintOf(provider)] = print
       }
     }
+    // R39.5 · E-320 · Tolta vuol dire tolta: anche dalle copie di un file che si era rovinato.
+    if (trimmed.isNullOrEmpty()) AiDataStores.eraseDamaged(store)
   }
 
   /**

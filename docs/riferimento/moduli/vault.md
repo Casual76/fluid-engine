@@ -173,7 +173,10 @@ chiave che non c'è più, e chi ci crede butta dati buoni. Le regole, lette nei 
 - **Nessuna chiave nuova nel dubbio**: `seal` dà `Unavailable` invece di farne una sopra quella buona, anche se la chiave un attimo
   prima c'era e adesso sembra mancare. Se invece è lì e persa di sicuro, `seal` la toglie e ne fa una nuova, così un segreto si può
   reinserire. Non lo fa con una chiave che chiede l'impronta o il codice: esce `Invalidated`, e decide l'app con `delete()`.
-- **«Persa» si chiede due volte**, la seconda con un Keystore appena aperto: chi riceve quella parola butta. Comprende
+- **«Persa» si chiede due volte**, la seconda con un Keystore appena aperto: chi riceve quella parola butta. Se la chiave sembra
+  **rovinata**, fra le due passa **un secondo**, perché un disco o un chip che per un attimo non risponde dice le stesse parole.
+  Si aspetta una volta per chiave e per avvio dell'app; con una chiave buona mai. Sul filo principale non si aspetta: la prima
+  volta esce `Unavailable`, e «persa» lo dice una domanda fatta almeno un secondo dopo. Comprende
   «Invalid key blob», la chiave che il chip non riconosce più dopo un aggiornamento del sistema: il codice pubblico di Android 13
   non la distingue da un errore qualunque, quindi si guarda il testo di `android.security.KeyStoreException`.
 - **`FluidKeystoreKey.delete` controlla dopo**, con la stessa domanda. Se la chiave è ancora lì lancia `Unavailable`.
@@ -181,7 +184,8 @@ chiave che non c'è più, e chi ci crede butta dati buoni. Le regole, lette nei 
   è rovinata la scheda: lì non si apre più niente, e si propone `reset()`. Un `Corrupt` semplice riguarda un valore, un file, o
   una scheda scritta da una versione più nuova dell'app: non si butta la sezione.
 - **Un DataStore della cassaforte** dà una `IOException` con `Unavailable` come causa: il `corruptionHandler` non scatta.
-- **Una chiave tua nel Keystore**, fuori dalla cassaforte: prima di rifarla chiedi `AndroidVaultKeystore.isKeyLost(errore)`, e
+- **Una chiave tua nel Keystore**, fuori dalla cassaforte: prima di rifarla chiedi `AndroidVaultKeystore.isKeyLost(errore)`, due
+  volte a un secondo di distanza e fuori dal filo principale, e
   `AndroidVaultKeystore().contains(alias)` se sembra mancare.
 - Un errore che dura (raro, un telefono guasto) resta `Unavailable`: la via d'uscita è `reset()`, che è una scelta della persona.
 

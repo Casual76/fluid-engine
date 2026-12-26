@@ -244,7 +244,8 @@ class AiKeyStore(
           preferences -= billingOf(provider)
           preferences -= billingPrintOf(provider)
         }
-        preferences[keyOf(provider)] = cipher.encrypt(trimmed)
+        // R39.5 · E-315 · La trasformazione gira sul filo di chi chiama, spesso quello principale, e il Keystore può far aspettare.
+        preferences[keyOf(provider)] = withContext(Dispatchers.IO) { cipher.encrypt(trimmed) }
         preferences -= verifiedOf(provider)
         // Anche una voce ancora da verificare ha un'identità. Rimuovere e reinserire crea una nuova voce.
         preferences[verificationOf(provider)] = UUID.randomUUID().toString()

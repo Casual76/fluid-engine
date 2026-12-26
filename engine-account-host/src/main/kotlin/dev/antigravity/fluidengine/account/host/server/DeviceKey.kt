@@ -3,6 +3,8 @@ package dev.antigravity.fluidengine.account.host.server
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Looper
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
@@ -105,17 +107,43 @@ class AndroidKeystoreDeviceKey(
    * alias, e il Keystore terrebbe la seconda mentre il server registra la prima. E dopo averla creata la si **rilegge**
    * dal Keystore: si usa sempre quella che c'è davvero, mai quella appena tenuta in mano.
    *
-   * R39.5 · IA-2 · La crea solo se quella di prima di sicuro non c'è o è persa (e il Keystore lo ripete). Se il Keystore adesso non risponde,
-   * [IOException], come senza rete: si riprova. Prima ogni errore ne faceva una nuova con lo stesso nome, e il server, che
-   * conosceva l'altra, rifiutava ogni rinnovo: la persona si trovava fuori dall'account.
+   * R39.5 · IA-2 · La crea solo se quella di prima di sicuro non c'è o è persa (e il Keystore lo ripete dopo un secondo). Se il
+   * Keystore adesso non risponde, [IOException], come senza rete: si riprova. Prima ogni errore ne faceva una nuova con lo stesso
+   * nome, e il server, che conosceva l'altra, rifiutava ogni rinnovo: la persona si trovava fuori dall'account.
+   *
+   * Il secondo si aspetta fuori dal lucchetto, e mai sul filo principale: lì esce [IOException], e la chiave si rifà solo se una
+   * domanda fatta almeno un secondo dopo riceve la stessa risposta.
    */
-  private fun keyPair(): Pair<PrivateKey, ECPublicKey> = synchronized(lock) {
-    stored()?.let { return it }
+  private fun keyPair(): Pair<PrivateKey, ECPublicKey> {
+    val now = SystemClock.uptimeMillis()
+    val onMain = Looper.getMainLooper().isCurrentThread
+    storedOrNew(believeLost = onMain && lostSince.let { it != 0L && now - it >= LostAskMillis })?.let { return it }
+    if (onMain) {
+      if (lostSince == 0L) lostSince = now
+      throw IOException(NoAnswer)
+    }
+    SystemClock.sleep(LostAskMillis)
+    return storedOrNew(believeLost = true) ?: throw IOException(NoAnswer)
+  }
+
+  /** Quando il Keystore ha detto «persa» sul filo principale, se da allora non si è smentito; se no 0. */
+  @Volatile private var lostSince = 0L
+
+  /** La chiave che c'è, o una nuova. `null` se il Keystore la dice persa e non gli si crede ancora ([believeLost]). */
+  private fun storedOrNew(believeLost: Boolean): Pair<PrivateKey, ECPublicKey>? = synchronized(lock) {
+    val there = try {
+      stored()
+    } catch (_: Lost) {
+      if (!believeLost) return null
+      null
+    }
+    lostSince = 0L
+    if (there != null) return there
     generate(strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE))
     stored() ?: throw IllegalStateException("la chiave del dispositivo non si rilegge dal Keystore")
   }
 
-  /** La chiave che c'è; `null` se di sicuro non c'è, o se è persa per sempre. [IOException] se il Keystore non lo dice. */
+  /** La chiave che c'è; `null` se di sicuro non c'è, [Lost] se il Keystore la dice persa. [IOException] se non lo dice. */
   private fun stored(): Pair<PrivateKey, ECPublicKey>? {
     repeat(2) { asked ->
       val entry = try {
@@ -124,7 +152,7 @@ class AndroidKeystoreDeviceKey(
         loaded = null
         if (!AndroidVaultKeystore.isKeyLost(e)) throw IOException(NoAnswer, e)
         if (asked == 0) return@repeat
-        return null
+        throw Lost(e)
       }
       if (entry != null) return entry.privateKey to (entry.certificate.publicKey as ECPublicKey)
       val there = try {
@@ -177,8 +205,13 @@ class AndroidKeystoreDeviceKey(
     synchronized(lock) { runCatching { keyStore.deleteEntry(alias) } }
   }
 
+  private class Lost(cause: Exception) : IOException("il Keystore dice persa la chiave del dispositivo", cause)
+
   private companion object {
     const val NoAnswer = "il Keystore non risponde: la chiave del dispositivo resta com'è"
+
+    /** Come nella cassaforte ([AndroidVaultKeystore]): «persa» lo dice anche un guasto di un attimo. */
+    const val LostAskMillis = 1_000L
   }
 }
 

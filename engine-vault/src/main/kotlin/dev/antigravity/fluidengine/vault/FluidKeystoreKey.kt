@@ -97,7 +97,8 @@ class FluidKeystoreKey(
    * @throws VaultException.Corrupt se il dato non torna (toccato, troncato, altra chiave).
    * @throws VaultException.Invalidated se la chiave non c'è più o non vale più, di sicuro.
    * @throws VaultException.Unavailable se il Keystore adesso non risponde: il dato e la chiave possono essere buoni, si
-   *   riprova e non si butta niente (R39.5 · E-315).
+   *   riprova e non si butta niente (R39.5 · E-315). Sul filo principale esce anche la prima volta che una chiave sembra
+   *   rovinata: per esserne certi serve un secondo, e lì non si aspetta ([AndroidVaultKeystore]).
    * @throws VaultException.UserLocked prima del primo sblocco dopo l'accensione (R38 · K-08): una chiave che a quell'ora
    *   non risponde non diventa «persa».
    */

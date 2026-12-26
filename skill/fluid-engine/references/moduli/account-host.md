@@ -318,6 +318,9 @@ Chi da lì cancella si ferma prima, con `if (state is HostSession.Unreadable) re
 Alle app il provider risponde `unavailable`: tengono lo stato che sapevano e non staccano la sincronizzazione. Anche per ogni
 `chat.*`, senza chiedere al gestore della Chat: Mail tiene il suo permesso e riprova.
 
+- **Dal filo principale** una chiave che sembra persa dà prima `RETRY`: per esserne certi serve un secondo, e lì non si aspetta.
+  Una `restore()` fuori da quel filo, o un secondo dopo, dice `LOST`. La chiave del dispositivo (`AndroidKeystoreDeviceKey`)
+  fa lo stesso con `IOException`.
 - **Rileggere.** Lo stato lo cambia solo `restore()`, e non avvisa nessuno: niente nell'engine rilegge da sé. Se si torna dentro
   lo Store ricollega le persone e la Chat **come all'avvio** (è la stessa entrata, non una nuova), e per ultimo avvisa le app con
   `state`. Nel mezzo `PeopleChatHost.session()` lancia `IOException`, non `null`: `null` vuol dire «nessuno è entrato».

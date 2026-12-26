@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.vault
 import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
+import android.os.Looper
 import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
@@ -19,6 +20,7 @@ import java.security.PrivateKey
 import java.security.ProviderException
 import java.security.PublicKey
 import java.security.spec.X509EncodedKeySpec
+import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.AEADBadTagException
 import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
@@ -42,7 +44,8 @@ import javax.crypto.spec.GCMParameterSpec
  * - **Gli inciampi** (R39.5 · E-315). Un servizio delle chiavi che non risponde per un istante è
  *   [VaultException.Unavailable]: si riprova, e niente si butta. «Persa» ([VaultInvalidation.KeyLost]) si dice solo quando
  *   è certo ([isKeyLost]), e «non c'è» solo dopo averlo chiesto a `getKey`: `containsAlias` di Android risponde «no» anche
- *   per un errore.
+ *   per un errore. Per una chiave che sembra rovinata fra le due domande passa un secondo: **una volta per chiave e per
+ *   processo**, e mai sul filo principale, dove la prima risposta è [VaultException.Unavailable].
  *
  * [context] serve solo a leggere il blocco schermo (per il motivo di un'invalidazione e per [isDeviceSecure]) e, dalla
  * R38 (K-08), se il telefono è già stato sbloccato dopo l'accensione ([FluidKeystoreKey] non crea chiavi prima); senza,
@@ -153,21 +156,21 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
     }
   }
 
-  override fun aesEncrypt(alias: String): VaultCipherOp = askTwiceIfLost {
+  override fun aesEncrypt(alias: String): VaultCipherOp = askTwiceIfLost(alias) {
     val key = secretKey(alias)
     val cipher = Cipher.getInstance(Gcm)
     initGuarded { cipher.init(Cipher.ENCRYPT_MODE, key) }
     AndroidOp(cipher, cipher.iv ?: ByteArray(0))
   }
 
-  override fun aesDecrypt(alias: String, iv: ByteArray): VaultCipherOp = askTwiceIfLost {
+  override fun aesDecrypt(alias: String, iv: ByteArray): VaultCipherOp = askTwiceIfLost(alias) {
     val key = secretKey(alias)
     val cipher = Cipher.getInstance(Gcm)
     initGuarded { cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(VaultCrypto.TagBits, iv)) }
     AndroidOp(cipher, iv)
   }
 
-  override fun rsaDecrypt(alias: String): VaultCipherOp = askTwiceIfLost {
+  override fun rsaDecrypt(alias: String): VaultCipherOp = askTwiceIfLost(alias) {
     val key = find(alias) as? PrivateKey ?: throw VaultException.Invalidated(VaultInvalidation.KeyLost)
     val cipher = Cipher.getInstance(VaultCrypto.RsaOaep)
     initGuarded { cipher.init(Cipher.DECRYPT_MODE, key, VaultCrypto.OaepParams) }
@@ -179,19 +182,41 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
   /**
    * R39.5 · E-315 · Chi riceve «persa» butta, quindi un errore che lo dice si riprova una volta con un `KeyStore` appena aperto:
    * vale se il Keystore lo ripete. Non costa niente a chi ha una chiave buona. Un «non c'è» l'ha già chiesto due volte [find].
+   *
+   * Se l'errore può passare ([mayPass]) fra le due domande passa [LostAskMillis]: un guasto breve risponderebbe uguale a tutte e
+   * due. Una chiave persa davvero lo costa una volta sola ([lost]). Sul filo principale non si aspetta: la prima volta è
+   * [VaultException.Unavailable], e «persa» lo dice una domanda fatta almeno [LostAskMillis] dopo.
    */
-  private inline fun askTwiceIfLost(operation: () -> VaultCipherOp): VaultCipherOp = try {
-    operation()
-  } catch (e: VaultException.Invalidated) {
-    if (e.cause == null) throw e
-    loaded = null
-    operation()
+  private fun askTwiceIfLost(alias: String, operation: () -> VaultCipherOp): VaultCipherOp {
+    val asked = SystemClock.uptimeMillis()
+    val onMain = Looper.getMainLooper().isCurrentThread
+    try {
+      return operation().also { lost.remove(alias) }
+    } catch (e: VaultException.Invalidated) {
+      if (e.cause == null) throw e
+      loaded = null
+      if (mayPass(e)) {
+        if (lost[alias] == ForSure) throw e
+        if (!onMain) SystemClock.sleep(LostAskMillis)
+      }
+    }
+    try {
+      return operation().also { lost.remove(alias) }
+    } catch (e: VaultException.Invalidated) {
+      if (mayPass(e)) {
+        val since = (if (onMain) lost.putIfAbsent(alias, asked) else null) ?: asked
+        if (SystemClock.uptimeMillis() - since < LostAskMillis) throw VaultException.Unavailable(VaultUnavailability.KeystoreError, e)
+        lost[alias] = ForSure
+      }
+      throw e
+    }
   }
 
   private fun secretKey(alias: String): SecretKey =
     find(alias) as? SecretKey ?: throw VaultException.Invalidated(VaultInvalidation.KeyLost)
 
   private fun create(alias: String, spec: VaultKeySpec, generate: (strongBox: Boolean) -> Unit): VaultKeyInfo {
+    lost.remove(alias)
     val wantStrongBox = spec.strongBox && Build.VERSION.SDK_INT >= 28
     if (wantStrongBox) {
       try {
@@ -324,12 +349,13 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
     /**
      * R39.5 · E-315 · Android dà `IllegalBlockSizeException` (o `BadPaddingException`) per quasi ogni errore del servizio a
      * metà di un'operazione, con l'errore vero nella causa. Il dato è rovinato di sicuro solo con `AEADBadTagException`, o
-     * se una causa non c'è.
+     * se una causa non c'è. «Persa» qui non basta: la chiave ha appena aperto l'operazione, e lo dirà la prossima domanda.
      */
     private fun interrupted(e: GeneralSecurityException): VaultException = when {
       needsAuthentication(e) -> VaultException.NeedsAuthentication(e)
       e.cause == null -> VaultException.Corrupt(cause = e)
       e.causes().any { it is KeyPermanentlyInvalidatedException } -> VaultException.Invalidated(invalidationReason(), e)
+      mayPass(e) -> VaultException.Unavailable(VaultUnavailability.KeystoreError, e)
       else -> failed(e)
     }
   }
@@ -350,6 +376,17 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
 
     /** Fra il primo e il secondo «non c'è», fino ad Android 11: il servizio che cade riparte in qualche decina di ms. */
     private const val SecondAskMillis = 50L
+
+    /** Fra il primo e il secondo «è rovinata»: un guasto del disco o del chip, se passa, di solito passa prima. */
+    private const val LostAskMillis = 1_000L
+
+    /**
+     * Per nome, le chiavi che il Keystore dice rovinate senza essersi più smentito: [ForSure] se l'ha ripetuto dopo
+     * [LostAskMillis], se no quando l'ha detto la prima volta sul filo principale. Vale per il processo, non per oggetto: di
+     * [AndroidVaultKeystore] ne nascono tanti.
+     */
+    private val lost = ConcurrentHashMap<String, Long>()
+    private const val ForSure = 0L
 
     /**
      * Le frasi con cui Android dice «per sempre» quando non dà altro. `getKey` rifà l'eccezione col solo testo e senza la
@@ -372,14 +409,24 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
      * rovinata, o sparita. Falso per tutto il resto, che può passare: si riprova, e niente si butta.
      *
      * Serve a chi tiene una chiave sua nel Keystore, fuori dalla cassaforte, e deve decidere se rifarla. Prima di farlo
-     * conviene chiedere una seconda volta con un `KeyStore` appena aperto, come fa la cassaforte.
+     * si chiede una seconda volta, **dopo un secondo** e con un `KeyStore` appena aperto, come fa la cassaforte: «rovinata» lo
+     * dice anche un disco o un chip che per un attimo non risponde.
      */
-    fun isKeyLost(error: Throwable): Boolean = error.causes().any { cause ->
+    fun isKeyLost(error: Throwable): Boolean = mayPass(error) || error.causes().any { cause ->
       cause is KeyPermanentlyInvalidatedException ||
         (Build.VERSION.SDK_INT >= 33 && cause is android.security.KeyStoreException &&
-          (cause.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_CORRUPTED ||
-            cause.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_DOES_NOT_EXIST)) ||
-        cause.message.orEmpty() in LostMessages ||
+          cause.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_DOES_NOT_EXIST) ||
+        cause.message.orEmpty() in LostMessages
+    }
+
+    /**
+     * Vero se [error] dice «rovinata» con parole che valgono anche per un guasto di un attimo. «Key blob corrupted» fino ad
+     * Android 11 esce anche se il disco non legge il file (`keystore/blob.cpp`, `readBlob`), «Invalid key blob» anche se l'archivio
+     * sicuro del chip non risponde.
+     */
+    private fun mayPass(error: Throwable): Boolean = error.causes().any { cause ->
+      (Build.VERSION.SDK_INT >= 33 && cause is android.security.KeyStoreException &&
+        cause.numericErrorCode == android.security.KeyStoreException.ERROR_KEY_CORRUPTED) ||
         (cause.javaClass.name == ServiceError && LostBlobs.any { cause.message.orEmpty().startsWith(it) })
     }
 

@@ -185,6 +185,9 @@ object OpenAiCompatCodec {
   fun parseCompletion(body: JsonElement?, rateLimit: RateLimitInfo, provider: ProviderId): ChatTurn {
     body["error"]?.let { throw AiErrorMapper.inBandError(it, "errore del provider") }
     val choice = body["choices"].at(0) ?: throw AiError.Parse("nessun choice nella risposta")
+    if (choice["finish_reason"].string() == "error") {
+      throw AiErrorMapper.inBandError(choice["error"], "errore del provider")
+    }
     val message = choice["message"] ?: throw AiError.Parse("choice senza message")
     val calls = message["tool_calls"].asArray().mapIndexedNotNull { index, call ->
       val name = call["function"]["name"].string() ?: return@mapIndexedNotNull null

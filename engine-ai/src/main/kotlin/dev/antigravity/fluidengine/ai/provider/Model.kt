@@ -266,7 +266,14 @@ sealed interface ChatDelta {
     val citations: List<Citation> = emptyList(),
     /** Il modello che il servizio dice di aver usato, dal `model` dei pezzi dello stream (4.0, F9.10j): come [ChatTurn.servedModel]. */
     val servedModel: String? = null,
-  ) : ChatDelta
+  ) : ChatDelta {
+    /**
+     * R39.5 · A3: vero quando [reason] e' [FinishReason.OTHER] per un errore dichiarato dal servizio
+     * (come `MALFORMED_FUNCTION_CALL` o `MALFORMED_RESPONSE` di Gemini), distinto da un valore di fine sconosciuto.
+     * Interno e fuori dal costruttore primario: nessuna firma pubblica cambia (nota: un eventuale `.copy()` non lo copia).
+     */
+    internal var declaredError: Boolean = false
+  }
 }
 
 /** Precisione richiesta e massima precisione dichiarata da un modello di trascrizione. */

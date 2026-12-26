@@ -2007,7 +2007,10 @@ class AiOrchestrator<C>(
       // Una risposta finale vuota non e' mai un successo (2.8.0): prima diventava una bolla vuota
       // salvata come DONE, tranne sul giro forzato.
       val final = outcome.calls.isEmpty() || forceFinal
-      if (!final || !outcome.text.isNullOrBlank()) return outcome
+      if (!final || !outcome.text.isNullOrBlank()) {
+        attempt.emptyRetries = 0
+        return outcome
+      }
       val decision = failover.decideEmpty(outcome.finish, attempt.provider.provider.id, remaining(input, attempt), attempt.emptyRetries, budget.remainingMillis, pinned = input.pinProvider)
       when (decision) {
         FailoverDecision.RetrySame -> {
@@ -2166,29 +2169,58 @@ class AiOrchestrator<C>(
       usageEvent(attempt, input, ready, request.model, tier, retryStarted, turn.usage, turn.rateLimit, servedModel = turn.servedModel)
       val message = turn.message
       val fullText = message.text?.takeIf { it.isNotBlank() }
+      val incomplete = message.toolCalls.isNotEmpty() &&
+        (turn.finishReason == FinishReason.BLOCKED ||
+          (turn.finishReason == FinishReason.LENGTH && request.toolChoice != ToolChoice.None))
       var retryShownAt: Long? = null
-      if (message.toolCalls.isEmpty() && fullText != null) {
+      if (!incomplete && message.toolCalls.isEmpty() && fullText != null) {
         retryShownAt = clock()
         state.value = AssistantState.Answering(input.question, fullText, ready.provider.id, tier)
       }
-      return TurnOutcome(fullText, message.toolCalls, message.raw, turn.usage, turn.rateLimit, turn.finishReason, tier, request.model, retryShownAt, turn.servedModel)
+      return TurnOutcome(
+        text = if (incomplete) null else fullText,
+        calls = if (incomplete) emptyList() else message.toolCalls,
+        raw = if (incomplete) null else message.raw,
+        usage = turn.usage,
+        rateLimit = turn.rateLimit,
+        finish = turn.finishReason,
+        tier = tier,
+        model = request.model,
+        shownAt = retryShownAt,
+        served = turn.servedModel,
+      )
     }
     val calls = assembler.build()
-    if (calls.isEmpty() && text.isNotEmpty() && !published) {
+    val finishReason = finish?.reason ?: if (calls.isNotEmpty()) FinishReason.TOOL_CALLS else FinishReason.STOP
+    // R39.5 · A3: le chiamate arrivate in un giro dichiarato tagliato (`LENGTH`, fuori dal giro forzato
+    // `ToolChoice.None` dove gli strumenti non partono mai), bloccato (`BLOCKED`) o in errore esplicito
+    // (`MALFORMED_FUNCTION_CALL` / `MALFORMED_RESPONSE` di Gemini) si scartano insieme all'eventuale preambolo prima
+    // di qualunque preparazione o esecuzione di strumenti, cosi' il giro passa da `decideEmpty` / `retryAfterEmpty`.
+    // Un valore di fine sconosciuto mappato in `FinishReason.OTHER` (senza `declaredError`) continua a passare.
+    val incomplete = finish?.declaredError == true ||
+      (calls.isNotEmpty() && (finishReason == FinishReason.BLOCKED ||
+        (finishReason == FinishReason.LENGTH && request.toolChoice != ToolChoice.None)))
+    if (incomplete) {
+      if (published) {
+        published = false
+        shownAt = null
+        state.value = working()
+      }
+    } else if (calls.isEmpty() && text.isNotEmpty() && !published) {
       if (shownAt == null) shownAt = clock()
       state.value = AssistantState.Answering(input.question, text.toString(), ready.provider.id, tier)
     }
     usageEvent(attempt, input, ready, request.model, tier, startedAt, finish?.usage, finish?.rateLimit ?: RateLimitInfo.EMPTY, firstDeltaMillis = firstDeltaAt?.let { it - startedAt }, servedModel = finish?.servedModel)
     return TurnOutcome(
-      text = text.toString().takeIf { it.isNotBlank() },
-      calls = calls,
-      raw = raw,
+      text = if (incomplete) null else text.toString().takeIf { it.isNotBlank() },
+      calls = if (incomplete) emptyList() else calls,
+      raw = if (incomplete) null else raw,
       usage = finish?.usage,
       rateLimit = finish?.rateLimit ?: RateLimitInfo.EMPTY,
-      finish = finish?.reason ?: if (calls.isNotEmpty()) FinishReason.TOOL_CALLS else FinishReason.STOP,
+      finish = finishReason,
       tier = tier,
       model = request.model,
-      shownAt = shownAt.takeIf { calls.isEmpty() },
+      shownAt = if (incomplete) null else shownAt.takeIf { calls.isEmpty() },
       served = finish?.servedModel,
     )
   }

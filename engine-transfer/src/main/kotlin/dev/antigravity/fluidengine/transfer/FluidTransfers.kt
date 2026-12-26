@@ -215,6 +215,9 @@ class FluidTransfers(
   /** Dove si scrive il file a meta' (il file vero; le prove ci mettono un disco che si riempie). */
   internal var partOutput: (File, Boolean) -> java.io.OutputStream = { file, append -> FileOutputStream(file, append) }
 
+  /** Come si calcola l'impronta del file a meta' (di serie [sha256Of]; le prove ci agganciano un annullamento). */
+  internal var hashFile: (File) -> String = { file -> sha256Of(file) }
+
   init {
     scope.launch {
       ensureLoaded()
@@ -394,7 +397,18 @@ class FluidTransfers(
   override fun cancel(id: String) {
     active[id]?.stop(TransferStop.Cancel)
     command {
-      if (active[id] == null) {
+      val running = active[id]
+      if (running != null) {
+        running.stop(TransferStop.Cancel)
+        val updated = edit(id) {
+          if (!it.state.finished && it.state != FluidTransferState.Running) {
+            it.copy(state = FluidTransferState.Cancelled, finishedAtMillis = wall(), waitingFor = emptyList())
+          } else {
+            it
+          }
+        }
+        if (updated?.state == FluidTransferState.Cancelled) discardPartial(updated)
+      } else {
         val record = synchronized(lock) { records[id] } ?: return@command
         if (record.state.finished) return@command
         discardPartial(record)
@@ -420,7 +434,10 @@ class FluidTransfers(
     active[id]?.stop(TransferStop.Cancel)
     command {
       // Chi era in corso si ferma da se' (e toglie il file a meta'): si aspetta che lo abbia fatto.
-      while (active.containsKey(id)) kotlinx.coroutines.delay(10L)
+      while (active.containsKey(id)) {
+        active[id]?.stop(TransferStop.Cancel)
+        kotlinx.coroutines.delay(10L)
+      }
       val record = synchronized(lock) { records.remove(id) } ?: return@command
       integrityFailures.remove(id)
       if (!record.state.finished) discardPartial(record)
@@ -574,10 +591,15 @@ class FluidTransfers(
       trimFinished()
       return TransferOutcome.Completed
     } catch (cancelled: CancellationException) {
-      // Il sistema ha fermato il lavoro (o la coda si chiude): si riprende da qui al prossimo giro.
+      // Il sistema ha fermato il lavoro (o la coda si chiude): se era gia' arrivato Annulla vale quello,
+      // altrimenti si riprende da qui al prossimo giro.
       withContext(NonCancellable) {
         session.flush()
-        edit(start.id) { if (it.state == FluidTransferState.Running) it.copy(state = FluidTransferState.Queued) else it }
+        if (control.reason == TransferStop.Cancel) {
+          stopped(start.id, TransferStop.Cancel)
+        } else {
+          edit(start.id) { if (it.state == FluidTransferState.Running) it.copy(state = FluidTransferState.Queued) else it }
+        }
       }
       throw cancelled
     } catch (error: Throwable) {
@@ -620,6 +642,9 @@ class FluidTransfers(
       return outcome
     } finally {
       active.remove(start.id)
+      if (control.reason == TransferStop.Cancel && synchronized(lock) { records[start.id]?.state?.finished == false }) {
+        stopped(start.id, TransferStop.Cancel)
+      }
       if (live?.first == start.id) live = null
       publish()
     }
@@ -713,6 +738,7 @@ class FluidTransfers(
             total = response.contentLength.takeIf { it > 0L } ?: request.expectedBytes
           }
           416 -> {
+            session.control.check()
             val known = session.record.bytesTotal
             if (known > 0L && offset >= known) return finishDownload(session, part, target, offset)
             if (restarted) throw TransferException(FluidTransferFailure.server(416))
@@ -763,12 +789,13 @@ class FluidTransfers(
       throw TransferException(FluidTransferFailure.integrity("$done byte invece di ${request.expectedBytes}"))
     }
     request.sha256?.takeIf { it.isNotBlank() }?.let { expected ->
-      val actual = onDisk { sha256Of(part) }
+      val actual = onDisk { hashFile(part) }
       if (!actual.equals(expected.trim(), ignoreCase = true)) {
         part.delete()
         throw TransferException(FluidTransferFailure.integrity("impronta diversa"))
       }
     }
+    session.control.check()
     if (target.exists() && !target.delete()) throw TransferException(FluidTransferFailure.storage("il file vecchio non si toglie"))
     if (!part.renameTo(target)) throw TransferException(FluidTransferFailure.storage("il file non si rinomina"))
     return done
@@ -1166,7 +1193,7 @@ internal class TransferControl {
   }
 
   fun stop(why: TransferStop) {
-    if (reason == null) reason = why
+    if (reason == null || why == TransferStop.Cancel) reason = why
     connection?.let { runCatching { it.disconnect() } }
   }
 

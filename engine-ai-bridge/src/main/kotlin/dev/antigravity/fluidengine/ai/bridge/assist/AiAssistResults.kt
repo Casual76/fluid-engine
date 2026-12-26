@@ -320,6 +320,12 @@ class AiAssistResultRegistry(
    */
   private val removing = HashSet<String>()
 
+  /**
+   * R39.5 · IA-1 · Le voci pagate che la rilettura dell'indice ha saltato, perché il disco non sa dire se il loro file c'è. Non
+   * si offrono, ma un rilascio o una revoca valgono anche per loro: prima, tornato il disco, tornavano leggibili.
+   */
+  private val skipped = HashMap<String, AiAssistResultRecord>()
+
   /** Gli id dei risultati in pubblicazione (fra [stage] e la fine di [reveal] o [abandon]): la rilettura non li tocca. */
   private val stagedIds = HashSet<String>()
 
@@ -386,6 +392,8 @@ class AiAssistResultRegistry(
   }
 
   internal class Entry(var record: AiAssistResultRecord, val file: File) {
+    /** Presa da [skipped] e non dalla tabella: è già fra quelle da sistemare. */
+    var fromSkipped = false
     var pending = false
     var retiring = false
     var granted = false
@@ -801,7 +809,7 @@ class AiAssistResultRegistry(
         it.packageName == packageName && (all || (it.need?.let { n -> n in covered } ?: (it.kind in kinds)))
       }
       recordRevocationLocked(error, matches)
-      entries.values.filter { matches(it.record) }.onEach { it.retiring = true }
+      entries.values.filter { matches(it.record) }.onEach { it.retiring = true } + takeSkippedLocked(matches)
     }
   }
 
@@ -810,7 +818,7 @@ class AiAssistResultRegistry(
   internal fun retire(batch: List<Entry>) {
     if (batch.isEmpty()) return
     val gone = synchronized(lock) {
-      batch.mapNotNull { e -> if (entries[e.record.id] === e) removeLocked(e.record.id) else null }
+      batch.mapNotNull { e -> if (e.fromSkipped) e else if (entries[e.record.id] === e) removeLocked(e.record.id) else null }
     }
     gone.forEach { drop(it) }
     if (gone.isNotEmpty()) note("risultati: revocati ${gone.size}")
@@ -911,10 +919,13 @@ class AiAssistResultRegistry(
       val file = File(directory, record.file)
       // R39.5 · IA-1 · Il file di una voce pagata e ancora valida che non si vede, senza che il disco dica «non c'è»: la voce e
       // il file restano, e si riguardano alla pulizia dopo. Prima una foto o una trascrizione già pagate si buttavano.
-      if (record.kind in AiAssistResult.Durable && record.expiresAtMillis > now && !file.isFile && !Files.notExists(file.toPath())) {
+      // Una riga rovinata che punta fuori dalla cartella no: nel dubbio non finirebbe mai.
+      if (record.kind in AiAssistResult.Durable && record.expiresAtMillis > now && inside(file) && !file.isFile && !Files.notExists(file.toPath())) {
+        synchronized(lock) { if (!busyLocked(record, file)) skipped[record.id] = record }
         unsure++
         continue
       }
+      synchronized(lock) { skipped -= record.id }
       val valid = record.kind in AiAssistResult.Durable && record.expiresAtMillis > now && safe(file) && file.isFile && runCatching { keep(record) }.getOrDefault(true)
       if (!valid) {
         // Una voce viva, una in pubblicazione (la riga appena scritta, il file fra i «nati qui») o una tolta ma non ancora
@@ -1063,6 +1074,9 @@ class AiAssistResultRegistry(
   /** Il file sta davvero nella cartella dei risultati (un indice rovinato non fa cancellare altro). */
   private fun safe(file: File): Boolean = runCatching { file.canonicalPath.startsWith(directory.canonicalPath + File.separator) }.getOrDefault(false)
 
+  /** Come [safe], ma solo dal percorso e senza chiedere niente al disco, che adesso può non rispondere. */
+  private fun inside(file: File): Boolean = keyOf(file).startsWith(keyOf(directory) + File.separator)
+
   /**
    * Fa posto a [record] (sotto il lucchetto): toglie le immagini trovate piu' vecchie finche' **tutti e tre** i tetti tornano
    * (le voci per app, i byte per app, i byte in tutto), contando le prenotazioni vive; quelle tolte vanno in [evicted]. Vero
@@ -1095,11 +1109,19 @@ class AiAssistResultRegistry(
     val gone = synchronized(lock) {
       dropped += expiredLocked()
       if (revocation != null) recordRevocationLocked(revocation, predicate)
-      entries.values.filter { predicate(it.record) }.onEach { removeLocked(it.record.id) }
+      entries.values.filter { predicate(it.record) }.onEach { removeLocked(it.record.id) } + takeSkippedLocked(predicate)
     }
     (dropped + gone).forEach { drop(it) }
     return gone.size
   }
+
+  /** Le voci saltate che [predicate] sceglie, tolte da lì e pronte per [drop] (sotto il lucchetto). */
+  private fun takeSkippedLocked(predicate: (AiAssistResultRecord) -> Boolean): List<Entry> =
+    skipped.values.filter(predicate).map { record ->
+      skipped -= record.id
+      removing += record.id
+      Entry(record, File(directory, record.file)).apply { fromSkipped = true }
+    }
 
   private fun recordRevocationLocked(error: AiAssistError, predicate: (AiAssistResultRecord) -> Boolean) {
     revocationCount++

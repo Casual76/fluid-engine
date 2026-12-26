@@ -85,13 +85,16 @@ class AndroidAppUpdateInstaller(
   private fun downloadTarget(update: AvailableAppUpdate): File {
     val name = update.apkAsset.ifBlank { "update-${update.version}.apk" }
     val message = context.getString(R.string.fluid_update_bad_file_name)
+    require(update.apkAsset.isNotBlank() || update.version.isNotBlank()) { message }
     require(name != "." && ".." !in name && name.none { it in "/\\:" || it.isISOControl() }) { message }
+    // Il limite di Android per un nome: oltre, cadrebbe a scaricamento finito.
+    require(name.toByteArray().size <= 255) { message }
     val cache = context.cacheDir.canonicalFile
     val directory = File(cache, "engine_updates")
     require(!Files.isSymbolicLink(directory.toPath()) && directory.canonicalFile == directory) { message }
     require(directory.isDirectory || directory.mkdirs() || directory.isDirectory) { message }
     val target = File(directory, name)
-    require(!Files.isSymbolicLink(target.toPath()) && target.canonicalFile.parentFile == directory) { message }
+    require(!Files.isSymbolicLink(target.toPath()) && target.canonicalFile.parentFile == directory && !target.isDirectory) { message }
     return target
   }
 

@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -119,6 +120,35 @@ class R395IA1PeopleTest {
     val again = PeopleStateStore(file, vault).load()
     assertEquals(43, again.cursor)
     assertEquals(setOf("casella-di-qualcuno"), again.blocked)
+  }
+
+  /**
+   * **Pampa Store legge [PeopleState.deviceTag] per sapere se i contatti sono ripartiti da vuoto**: lo tiene accanto alla copia
+   * della rubrica, e se è cambiato non carica quella vuota al posto della buona. Quindi: casuale in ogni stato nuovo, lo stesso
+   * finché lo stato vive.
+   */
+  @Test
+  fun `il nome del dispositivo cambia solo quando lo stato rinasce`() {
+    val file = File(dir, "persone.bin")
+    val store = PeopleStateStore(file, vault)
+    val born = store.load().deviceTag
+    assertTrue(born.isNotBlank())
+    assertNotEquals("ogni stato nuovo ne ha uno suo", born, PeopleState().deviceTag)
+    store.save(store.load().apply { cursor = 7 })
+    assertEquals(born, store.load().deviceTag)
+    assertEquals("dopo una rilettura", born, store.reload().deviceTag)
+    assertEquals("dopo un riavvio", born, PeopleStateStore(file, vault).load().deviceTag)
+
+    file.writeBytes(byteArrayOf(1, 2, 3)) // non si apre più
+    val again = PeopleStateStore(file, vault)
+    val reborn = again.load().deviceTag
+    assertNotNull(again.setAside)
+    assertNotEquals("è ripartito da vuoto", born, reborn)
+    again.save(again.load())
+    assertEquals(reborn, PeopleStateStore(file, vault).load().deviceTag)
+
+    assertTrue(file.delete())
+    assertNotEquals(reborn, PeopleStateStore(file, vault).load().deviceTag)
   }
 
   @Test

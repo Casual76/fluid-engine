@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.vault
 
+import android.os.SystemClock
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.edit
@@ -13,6 +14,7 @@ import java.security.ProviderException
 import java.security.UnrecoverableKeyException
 import javax.crypto.BadPaddingException
 import javax.crypto.IllegalBlockSizeException
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,6 +55,13 @@ class R395E315KeystoreTest {
   private fun assertUnavailable(e: Throwable?) {
     assertTrue("atteso Unavailable, è $e", e is VaultException.Unavailable)
     assertEquals(VaultUnavailability.KeystoreError, (e as VaultException.Unavailable).reason)
+  }
+
+  /** Fuori dal filo principale, dove lavorano la cassaforte e l'assistente. */
+  private fun <T> offMain(block: () -> T): T {
+    var result: Result<T>? = null
+    thread { result = runCatching(block) }.join()
+    return checkNotNull(result).getOrThrow()
   }
 
   // --- La chiave diretta --------------------------------------------------------------------------------------------
@@ -110,7 +119,7 @@ class R395E315KeystoreTest {
         StumblingKeyStore.calm()
         val sealed = key().seal("segreto".toByteArray())
         say()
-        val e = failure { key().open(sealed) }
+        val e = failure { offMain { key().open(sealed) } }
         assertTrue("${error.message}: $e", e is VaultException.Invalidated)
       }
     }
@@ -154,6 +163,83 @@ class R395E315KeystoreTest {
     assertArrayEquals("segreto".toByteArray(), key().open(sealed))
     StumblingKeyStore.onGetKey = { StumblingKeyStore.calm(); throw UnrecoverableKeyException("chiave").apply { initCause(error) } }
     assertArrayEquals("segreto".toByteArray(), key().open(sealed))
+  }
+
+  /**
+   * «Key blob corrupted» (Android 8–11) è anche un errore del disco, e «Invalid key blob» un archivio sicuro che non risponde: due
+   * domande attaccate sentono la stessa risposta. Qui il guasto dura [millis] di orologio (`sleep` in Robolectric lo sposta senza
+   * aspettare davvero), e il segreto e la chiave sono buoni.
+   */
+  private fun brokenFor(millis: Long): List<() -> Unit> = listOf(fromAndroid(8, "Key blob corrupted"), fromAndroid(-33, "Invalid key blob"))
+    .flatMap { error -> bothWays(error) }
+    .map { say ->
+      {
+        say()
+        val atGet = StumblingKeyStore.onGetKey
+        val atInit = StumblingKeyStore.onInit
+        val end = SystemClock.elapsedRealtime() + millis
+        StumblingKeyStore.onGetKey = { if (SystemClock.elapsedRealtime() < end) atGet?.invoke() }
+        StumblingKeyStore.onInit = { if (SystemClock.elapsedRealtime() < end) atInit?.invoke() }
+      }
+    }
+
+  @Test @Config(sdk = [28, 34]) fun `un guasto di mezzo secondo non è una chiave persa`() {
+    val sealed = key().seal("segreto".toByteArray())
+    for (stumble in brokenFor(500)) {
+      stumble()
+      assertArrayEquals("si legge", "segreto".toByteArray(), offMain { key().open(sealed) })
+      stumble()
+      offMain { key().seal("altro".toByteArray()) }
+      assertEquals("salvando non nasce una chiave sopra quella buona", 1, StumblingKeyStore.created)
+      StumblingKeyStore.calm()
+      assertArrayEquals("segreto".toByteArray(), key().open(sealed))
+    }
+  }
+
+  @Test fun `una chiave persa davvero fa aspettare un secondo una volta sola`() {
+    val sealed = key().seal("segreto".toByteArray())
+    val other = FluidKeystoreKey("prova.altra", AndroidVaultKeystore())
+    val otherSealed = other.seal("altro".toByteArray())
+    for (say in bothWays(fromAndroid(-33, "Invalid key blob"))) {
+      StumblingKeyStore.calm()
+      key().open(sealed) // risponde: quello che si sapeva di prima non vale più
+      other.open(otherSealed)
+      say()
+      val times = List(3) {
+        val asked = SystemClock.elapsedRealtime()
+        assertTrue(failure { offMain { key().open(sealed) } } is VaultException.Invalidated)
+        SystemClock.elapsedRealtime() - asked
+      }
+      assertTrue("la prima volta si aspetta: $times", times[0] >= 1_000)
+      assertTrue("dopo no, neanche con un altro oggetto: $times", times[1] < 100 && times[2] < 100)
+      val asked = SystemClock.elapsedRealtime()
+      assertTrue(failure { offMain { other.open(otherSealed) } } is VaultException.Invalidated)
+      assertTrue("un'altra chiave si conferma per conto suo", SystemClock.elapsedRealtime() - asked >= 1_000)
+    }
+  }
+
+  @Test fun `sul filo principale non si aspetta, e persa si dice solo alla domanda dopo`() {
+    val sealed = key().seal("segreto".toByteArray())
+    val made = StumblingKeyStore.created
+    for (say in bothWays(fromAndroid(-33, "Invalid key blob"))) {
+      StumblingKeyStore.calm()
+      key().open(sealed)
+      say()
+      val asked = SystemClock.elapsedRealtime()
+      assertUnavailable(failure { key().open(sealed) })
+      assertUnavailable(failure { key().seal("altro".toByteArray()) })
+      assertTrue("nessuna attesa", SystemClock.elapsedRealtime() - asked < 100)
+      SystemClock.sleep(1_000)
+      assertTrue(failure { key().open(sealed) } is VaultException.Invalidated)
+    }
+    assertEquals(made, StumblingKeyStore.created)
+  }
+
+  /** La chiave ha appena aperto l'operazione: a metà strada «rovinata» può essere solo un inciampo. */
+  @Test fun `persa detta a metà di una decifratura è solo non disponibile`() {
+    val sealed = key().seal("segreto".toByteArray())
+    StumblingKeyStore.onFinish = { throw IllegalBlockSizeException().apply { initCause(fromAndroid(-33, "Invalid key blob")) } }
+    assertUnavailable(failure { offMain { key().open(sealed) } })
   }
 
   /** Android 8–11: il servizio che cade o non è ancora ripartito lancia tipi che nessuno raccoglieva. */

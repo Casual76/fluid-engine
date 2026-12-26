@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.account.host.server
 
 import android.content.Context
+import android.os.SystemClock
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
@@ -18,6 +19,7 @@ import java.security.interfaces.ECPublicKey
 import java.util.Collections
 import java.util.Date
 import java.util.Enumeration
+import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -51,6 +53,13 @@ class R395IA2DeviceKeyTest {
   @After fun uninstall() {
     StumblingEc.calm()
     FakeEcKeyStore.uninstall()
+  }
+
+  /** Fuori dal filo principale, dove gira il rinnovo. */
+  private fun <T> offMain(block: () -> T): T {
+    var result: Result<T>? = null
+    thread { result = runCatching(block) }.join()
+    return checkNotNull(result).getOrThrow()
   }
 
   @Test fun `un errore di passaggio non fa nascere una chiave nuova`() {
@@ -100,9 +109,34 @@ class R395IA2DeviceKeyTest {
       val before = key.publicJwk
       val lost = FakeEcKeyStore.entries.getValue(Alias)
       StumblingEc.onRead = { if (FakeEcKeyStore.entries[Alias] === lost) throw error }
-      assertNotEquals("${error.message}", before, key.publicJwk)
+      assertNotEquals("${error.message}", before, offMain { key.publicJwk })
       StumblingEc.calm()
     }
+  }
+
+  /** «Invalid key blob» lo dice anche un archivio sicuro che per un attimo non risponde. */
+  @Test fun `un guasto di mezzo secondo non fa nascere una chiave nuova`() {
+    val registered = key.publicJwk
+    val end = SystemClock.elapsedRealtime() + 500
+    StumblingEc.onRead = {
+      if (SystemClock.elapsedRealtime() < end) throw UnrecoverableKeyException("chiave").apply { initCause(invalidBlob()) }
+    }
+    assertEquals("quella che il server conosce", registered, offMain { key.publicJwk })
+    assertEquals(1, FakeEcKeyStore.generated.get())
+  }
+
+  @Test fun `sul filo principale non si aspetta, e la chiave si rifà solo alla domanda dopo`() {
+    val before = key.publicJwk
+    val lost = FakeEcKeyStore.entries.getValue(Alias)
+    StumblingEc.onRead = { if (FakeEcKeyStore.entries[Alias] === lost) throw UnrecoverableKeyException("chiave").apply { initCause(invalidBlob()) } }
+    val asked = SystemClock.elapsedRealtime()
+    assertTrue("come senza rete", runCatching { key.publicJwk }.exceptionOrNull() is IOException)
+    assertTrue(runCatching { key.sign(data) }.exceptionOrNull() is IOException)
+    assertTrue("nessuna attesa", SystemClock.elapsedRealtime() - asked < 100)
+    assertEquals(1, FakeEcKeyStore.generated.get())
+    SystemClock.sleep(1_000)
+    assertNotEquals(before, key.publicJwk)
+    assertEquals(2, FakeEcKeyStore.generated.get())
   }
 
   private companion object {

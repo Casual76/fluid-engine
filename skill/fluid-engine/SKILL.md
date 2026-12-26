@@ -7,8 +7,9 @@ description: Documentazione completa e regole del Fluid Engine, le fondamenta co
 
 Le fondamenta condivise delle app Android di Antigravity, estratte da ClasseViva Expressive. Un repo a sé,
 agganciato a un tag dentro ogni app che lo usa. **Versione documentata: 4.0.1** (schede, catalogo API e changelog allineati).
-Il ramo 4.0 non ha ancora un tag: dice `4.0.0-dev` finché `engine-release.ps1` non taglia la 4.0.0, e un'app ci si
-aggancia per commit (`engine.commit` in `engine.properties`, vedi `ADOZIONE.md`, «Agganciarsi al ramo 4.0 per commit»).
+Un'app si aggancia al tag di una versione (`engine-4.0.1`), mai a `main`: dopo un rilascio `main` va avanti e può contenere
+lavoro non finito (`references/integrazione.md`). Provare lavoro senza tag si può, per commit: `engine.commit` in
+`engine.properties`, vedi `ADOZIONE.md`, «Agganciarsi al ramo 4.0 per commit».
 
 Questa skill è la documentazione dell'engine **e** le regole per lavorarci senza romperlo. Non è un riassunto:
 dietro c'è una scheda per ogni famiglia di componenti e per ogni modulo, e un catalogo di tutte le API pubbliche
@@ -280,7 +281,7 @@ Ogni compito ha la sua ricetta con i passi e il perché in `references/ricette.m
 
 - **Installare l'engine in un'app** — prima verifica che ci entri (cinque controlli in `integrazione.md`: Compose
   androidx o Multiplatform, Compose c'è, AGP/compileSdk, `minSdk ≥ 26`, cartella `engine/` libera). Un'app in
-  Compose Multiplatform non può ospitare `engine-ui`: dillo e fermati. Poi submodule, `engine-install.ps1`, dipendenza,
+  Compose Multiplatform non può ospitare `engine-ui`: dillo e fermati. Poi submodule **sul tag della versione**, `engine-install.ps1`, dipendenza,
   tema riscrivendo il corpo della funzione di tema esistente.
 - **Aggiungere una schermata** — `FluidScreen(title, subtitle, toolbar = { button(…) }) { item { FluidSectionHeader(...) } item { FluidListGroup { FluidListRow(...) } } }`,
   e per ogni cosa che compare la domanda «da dove nasce?» (`ricette.md`); schede `componenti/schermata.md`, `toolbar.md` e `contenuto.md`.

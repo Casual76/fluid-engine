@@ -33,7 +33,9 @@ entra costa un pomeriggio di errori di build e non lascia niente di buono.
 
 ```powershell
 cd la-tua-app
-git submodule add <url-engine> android/engine
+git submodule add https://github.com/Casual76/fluid-engine android/engine
+git -C android/engine checkout engine-4.0.1
+git add android/engine
 cd android
 powershell -ExecutionPolicy Bypass -File engine\tools\engine-install.ps1 -AppRoot .
 ```
@@ -45,11 +47,9 @@ powershell -ExecutionPolicy Bypass -File engine\tools\engine-install.ps1 -AppRoo
 git -c protocol.file.allow=always submodule add "C:/VibeCoded Projects/fluid-engine" engine
 ```
 
-Poi si aggancia il tag, che e' quello che il pin dice:
-
-```powershell
-cd engine ; git checkout engine-1.0.0 ; cd ..
-```
+Il tag e' quello che il pin dice, e si aggancia sempre: `submodule add` porta su `main`, che dopo un rilascio va avanti e puo'
+contenere lavoro non finito. Senza `git add` il commit dell'app terrebbe quello di `main`, e `-b engine-4.0.1` non funziona
+perche' accetta solo rami.
 
 Quando l'engine passa su GitHub, una volta per app: `git submodule set-url engine <url>`.
 

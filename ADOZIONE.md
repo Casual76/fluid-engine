@@ -567,7 +567,7 @@ un modulo di prova**.
 
 La build di prova (QA) si fa con la proprietà Gradle **dell'app** `-Ppampa.qaReleaseAsDebugId=true`: non è una
 proprietà dell'engine, e le regole sotto sulla firma e sull'installare la release restano quelle di ogni app. Le voci
-del `CHANGELOG.md` sotto «4.0.0 - in lavorazione» marcate R36 dicono cosa è cambiato per l'Hub fra R35 e R36.
+del `CHANGELOG.md` sotto «4.0.0» marcate R36 dicono cosa è cambiato per l'Hub fra R35 e R36.
 
 ---
 

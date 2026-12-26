@@ -348,7 +348,11 @@ if ($Mode -eq "copy") {
   Fail @"
 l'engine non e' in $engineFull. Aggiungilo prima:
 
-  git submodule add <url> $EnginePath
+  git submodule add https://github.com/Casual76/fluid-engine $EnginePath
+  git -C $EnginePath checkout engine-<versione>
+  git add $EnginePath
+
+Si aggancia il tag di una versione, mai main: main va avanti anche dopo il rilascio.
 
 Se il repo dell'engine e' ancora una cartella locale, git rifiuta il trasporto 'file' e serve:
 

@@ -137,10 +137,10 @@ class K13ApiTest {
 
   @Test
   fun `il modulo dipende solo da Android e Compose`() {
-    // Nel build: nessun modulo dell'engine, tranne engine-ai-bridge solo per le prove (la parita' dei tetti di K-01).
+    // Nel build: nessun modulo dell'engine, tranne engine-ai-bridge solo per le prove (la parita' dei tetti di K-01), e solo se il modulo c'e' (E-279).
     val gradle = listOf(File("build.gradle"), File("engine-ime-link/build.gradle")).first { it.exists() }.readLines()
     val engineDeps = gradle.filter { "project(':engine-" in it }.map { it.trim() }
-    assertEquals(listOf("testImplementation project(':engine-ai-bridge')"), engineDeps)
+    assertEquals(listOf("if (hasAiBridge) testImplementation project(':engine-ai-bridge')"), engineDeps)
     // Nel codice compilato: nessun riferimento ai pacchetti di engine-ai, engine-ai-ui, engine-ai-bridge, engine-ui.
     val forbidden = listOf("dev/antigravity/fluidengine/ai/", "dev/antigravity/fluidengine/aiui/", "dev/antigravity/fluidengine/ui/")
     val classes = publicTypes() + listOf("FluidImeLinkComposeKt", "FluidImeLink", "FluidVoiceLink", "FluidVoiceSettingsReader")

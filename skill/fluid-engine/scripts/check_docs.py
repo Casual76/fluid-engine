@@ -107,6 +107,46 @@ def check_version() -> list[str]:
     return []
 
 
+def check_module_dependencies() -> list[str]:
+    """E-279: ogni `project(':engine-x')` di un modulo sta fra quelli che `engine-install.ps1` porta con lui, o è facoltativo.
+
+    Nel nostro deposito i moduli ci sono tutti, quindi una dipendenza che manca a un'app qui non si vede mai: la R39.4 è uscita
+    così. Una riga che comincia con `if (` è facoltativa (`rootProject.findProject`). Le famiglie del visore stanno in un
+    elenco a parte dello stesso script, e non si guardano.
+    """
+    script = ROOT / "tools" / "engine-install.ps1"
+    table: dict[str, list[str]] = {}
+    for m in re.finditer(r'^\s*"(engine-[a-z0-9-]+)"\s*=\s*@\(([^)]*)\)', script.read_text(encoding="utf-8-sig"), re.M):
+        table[m[1]] = re.findall(r'"(engine-[a-z0-9-]+)"', m[2])
+    if len(table) < 40:
+        return [f"{script}: la tabella dei moduli non si legge più ({len(table)} voci)"]
+
+    def closure(name: str) -> set[str]:
+        seen: set[str] = set()
+        queue = [name]
+        while queue:
+            current = queue.pop()
+            if current not in seen:
+                seen.add(current)
+                queue.extend(table.get(current, []))
+        return seen
+
+    problems: list[str] = []
+    for name in table:
+        build = ROOT / name / "build.gradle"
+        if not build.exists():
+            continue
+        allowed = closure(name)
+        for n, line in enumerate(build.read_text(encoding="utf-8").splitlines(), 1):
+            code = line.split("//")[0].strip()
+            if code.startswith("if ("):
+                continue
+            for other in re.findall(r"""project\(\s*["']:(engine-[a-z0-9-]+)["']\s*\)""", code):
+                if other not in allowed:
+                    problems.append(f"{name}/build.gradle:{n}: vuole `{other}`, che engine-install.ps1 non porta con lui (E-279)")
+    return problems
+
+
 def main() -> int:
     args: list[Path] = []
     for a in sys.argv[1:]:
@@ -120,6 +160,7 @@ def main() -> int:
     for f in files:
         problems.extend(check(f, symbols))
     problems.extend(check_version())
+    problems.extend(check_module_dependencies())
     for p in problems:
         print(p)
     if problems:

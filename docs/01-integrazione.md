@@ -44,12 +44,17 @@ da tematizzare.
 
 ```powershell
 cd la-tua-app
-git submodule add https://github.com/<owner>/fluid-engine.git android/engine
-cd android/engine
-git checkout engine-1.0.0
-cd ..
+git submodule add https://github.com/Casual76/fluid-engine android/engine
+git -C android/engine checkout engine-4.0.1
+git add android/engine
+cd android
 powershell -ExecutionPolicy Bypass -File engine/tools/engine-install.ps1 -AppRoot .
 ```
+
+**Si aggancia sempre il tag di una versione, mai `main`.** `git submodule add` porta su `main`, che dopo un rilascio va avanti e
+può contenere lavoro non finito. Il `checkout` torna alla versione, e `git add` la registra nella tua app: senza, il commit terrebbe
+quello di `main`. `-b engine-4.0.1` non si può usare: accetta solo rami. Per cambiare versione dopo c'è
+[`engine-update.ps1`](02-aggiornamento.md).
 
 **Finche' il repo dell'engine e' solo una cartella locale**, git rifiuta il trasporto `file` (una
 protezione contro submodule ostili, CVE-2022-39253) e serve dirglielo:

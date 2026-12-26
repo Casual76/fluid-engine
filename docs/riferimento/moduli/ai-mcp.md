@@ -70,7 +70,8 @@ OAuth 2.1 con PKCE, come vuole la specifica («Authorization»):
    inizia un altro accesso, quello vecchio lascia intatto il nuovo.
 
 **I gettoni stanno cifrati come le chiavi dei provider**: `McpTokenStore` usa lo stesso `SecretCipher` (`KeystoreCipher` con
-l'alias `fluidengine.ai.mcp`), in un file DataStore suo (`ai_mcp_tokens`). Se il Keystore non decifra più, la voce sparisce.
+l'alias `fluidengine.ai.mcp`), in un file DataStore suo (`ai_mcp_tokens`). Se il Keystore non decifra più, il
+connettore risulta da collegare, ma la voce resta sul disco: leggere non cancella (R39.5, E-315), e se era un guasto torna.
 Se invece adesso non risponde, la voce resta (R39.5, IA-2): il connettore per questa volta risulta da collegare, e al
 prossimo aggiornamento entra da solo.
 

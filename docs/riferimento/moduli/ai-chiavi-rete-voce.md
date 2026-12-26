@@ -105,7 +105,7 @@ keys.states.collect { showAssistantButton(factory.ordered(ProviderFactory.Kind.C
 
 **Comportamento.**
 - `states` espone solo **presenza e data**: la chiave in chiaro non esce mai da un `Flow`. `key(provider)` la legge e la decifra al momento.
-- Se il Keystore **non riesce piu' a decifrare** (telefono ripristinato, chiave invalidata) `key` ritorna `null` **e cancella la voce**: l'utente vede «reinserisci la chiave», meglio di un 401 senza spiegazione.
+- Se il Keystore **non riesce piu' a decifrare** (telefono ripristinato, chiave invalidata) `key` ritorna `null` e in `states` la chiave non c'e': l'utente vede «reinserisci la chiave», meglio di un 401 senza spiegazione. **Sul disco la voce resta** (R39.5, E-315): la sostituisce o la toglie solo `set`. Se era un guasto, torna alla prima lettura che riesce, al piu' tardi dopo un riavvio dell'app. A ogni avvio risulta presente finche' qualcosa non prova a leggerla.
 - Se il Keystore **non risponde adesso** (un errore passeggero del sistema, o una chiave che chiede un'autenticazione recente) `key` ritorna `null` per questa volta **e la voce resta** (R2 di F8.23: prima l'eccezione usciva da `key` e faceva cadere chi chiamava).
 - `set` con una chiave **azzera la verifica**. Con `null`/vuota/spazi toglie chiave e verifica. Il testo si `trim`-a.
 - R38 · P-31c: `set` salva anche l'**impronta** della chiave (`fingerprint`: SHA-256 con un prefisso del servizio, i primi
@@ -137,11 +137,11 @@ keys.states.collect { showAssistantButton(factory.ordered(ProviderFactory.Kind.C
 [`engine-vault`](vault.md), **con lo stesso alias e lo stesso formato** di prima. Le chiavi già salvate nelle app si riaprono
 senza toccare niente, e una versione di prima rilegge quelle nuove (provato con il `KeystoreCipher` della 3.x copiato nei
 test, su un Keystore finto). Una chiave che manca nasce ora in StrongBox quando il telefono lo ha; una che c'è resta com'è.
-`AiKeyStore.key` decifra su `Dispatchers.IO`: il Keystore non lavora mai sul thread principale.
+`AiKeyStore` cifra e decifra su `Dispatchers.IO`: il Keystore non lavora mai sul thread principale.
 
 **Comportamento.** Formato del blob: `v1:` + base64(`iv[12]` || testo cifrato || tag). L'IV lo sceglie il Keystore a ogni cifratura (`setRandomizedEncryptionRequired`): due salvataggi della stessa chiave non si assomigliano. `decrypt` ritorna `null` (non lancia) per prefisso mancante, blob troppo corto, tag non valido, chiave invalidata, chiave irrecuperabile. Se il Keystore **non risponde adesso** lancia `VaultException.Unavailable` (R39.5, E-315): chi chiama tiene il blob e riprova. Prima molti di quegli errori erano un `null`, e la chiave si cancellava.
 
-**Trappole.** `decrypt` che ritorna `null` e' un **segnale** (la chiave non si legge piu'), non un errore: `AiKeyStore.key` lo traduce nella cancellazione della voce. Un `SecretCipher` di test che cifra «a mano» (`plain:...`) non deve mai arrivare in produzione.
+**Trappole.** `decrypt` che ritorna `null` e' un **segnale** (la chiave non si legge piu'), non un errore: `AiKeyStore.key` lo traduce in una chiave che manca, e non cancella niente. Un `SecretCipher` di test che cifra «a mano» (`plain:...`) non deve mai arrivare in produzione.
 
 ## `AiSettingsStore`, `AiSettings`, `AiSettingsDefaults`, `AiDefaults`
 
@@ -596,7 +596,7 @@ class Transcriber(providers: suspend () -> List<ReadyProvider>) {
 
 ## Cosa e' verificato dai test
 
-- `AiKeyStoreTest`: salvare la **prima** chiave non esplode; una chiave nuova cancella la verifica della vecchia; togliere una chiave assente e' tranquillo; una chiave che il Keystore non legge piu' si toglie da sola.
+- `AiKeyStoreTest`: salvare la **prima** chiave non esplode; una chiave nuova cancella la verifica della vecchia; togliere una chiave assente e' tranquillo; una chiave che il Keystore non legge piu' manca per chi guarda ma resta sul disco, e torna se il Keystore risponde.
 - `AiSettingsDefaultsTest`: i default di serie sono quelli di sempre; un valore assente vale il default dell'app e uno scritto vale la scelta (anche se uguale al default); `enableIfNeverChosen` accende una volta sola e non fa tornare acceso chi ha spento; leggere i default non scrive; un file di impostazioni o di chiavi **corrotto** riparte e si puo' riscrivere; `AiDataStores.open` e il costruttore da un `DataStore` gia' aperto.
 - `AiSettingsStoreTest`: l'ordine salvato accoda i provider che non nomina; i default dei modelli seguono le decisioni di prodotto e il profondo viene dal catalogo.
 - `AvoidListTest` e `GroqReconcileTest`: la lista da evitare, una scelta su un modello da evitare che si sostituisce al riallineamento (anche con il catalogo fresco, anche senza client), il default di Groq ritirato che si sostituisce, il router di Groq senza candidati che cade sulla chat, `markUnavailable` che esclude un modello che il catalogo elenca ancora. F9.10j: il router di serie e' fra i modelli che Groq offriva il 29/11/2026, e col catalogo di quel giorno il riallineamento non scrive niente. `OpenRouterFreeRouterTest` (F9.10j): col pezzo dell'elenco pubblico di OpenRouter del 29/11 la chat senza scelta e' `openrouter/free`, il profondo Nemotron 3 Ultra, il router Gemma 4 26B; una scelta sul MiniMax gratuito sparito passa al router; una scelta ancora valida (anche se era automatica) resta.

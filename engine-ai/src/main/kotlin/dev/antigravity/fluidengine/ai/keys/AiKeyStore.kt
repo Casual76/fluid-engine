@@ -12,12 +12,16 @@ import dev.antigravity.fluidengine.ai.provider.StoreRevisions
 import dev.antigravity.fluidengine.vault.VaultException
 import java.io.File
 import java.util.UUID
+import java.util.WeakHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /** Cosa si sa di una chiave senza leggerla: c'e', e quando e' stata verificata l'ultima volta. */
@@ -40,8 +44,9 @@ private val Context.aiKeysStore: DataStore<Preferences> get() = AiDataStores.of(
  * `provider_keys`: l'export dei dati puo' escluderlo e basta). La chiave in chiaro non esce mai
  * da un `Flow`: si legge con [key] nel momento in cui serve, e si dimentica.
  *
- * Se il Keystore non riesce piu' a decifrare (telefono ripristinato, chiave invalidata) la voce
- * si cancella e l'utente vede "reinserisci la chiave": meglio di un errore 401 senza spiegazione.
+ * Se il Keystore non riesce piu' a decifrare (telefono ripristinato, chiave invalidata) l'utente vede
+ * "reinserisci la chiave": meglio di un errore 401 senza spiegazione. R39.5 · E-315 · **Leggere non cancella**: la voce
+ * sembra mancare finche' l'app e' aperta, ma sul disco resta. Se era un guasto, torna. La sostituisce o la toglie [set].
  *
  * Dalla 3.0.0 anche un **file corrotto** si lascia (il costruttore a `Context` e [open] passano da
  * [AiDataStores], che dalla R39.5 lo mette accanto): le chiavi vanno reinserite, ma l'app riparte invece
@@ -65,6 +70,18 @@ class AiKeyStore(
       cipher: SecretCipher = KeystoreCipher(),
       scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     ): AiKeyStore = AiKeyStore(AiDataStores.open(file, scope), cipher)
+
+    /** Per file e non per oggetto: chi usa le chiavi e chi le mostra sono spesso due. */
+    private val unreadables = WeakHashMap<DataStore<Preferences>, MutableStateFlow<Map<ProviderId, String>>>()
+  }
+
+  /** R39.5 · E-315 · Le voci che questo processo non e' riuscito a decifrare, col loro testo cifrato. */
+  private val unreadable = synchronized(unreadables) { unreadables.getOrPut(store) { MutableStateFlow(emptyMap()) } }
+
+  /** Il file come lo vede chi guarda: senza le voci che non si aprono. */
+  private val readable: Flow<Preferences> = combine(store.data, unreadable) { preferences, lost ->
+    val gone = lost.filter { (provider, blob) -> preferences[keyOf(provider)] == blob }.keys
+    if (gone.isEmpty()) preferences else preferences.toMutablePreferences().apply { gone.forEach { forget(it) } }.toPreferences()
   }
 
   internal val revisions = StoreRevisions.of(AiKeyStore::class.java)
@@ -73,7 +90,7 @@ class AiKeyStore(
     store.editSelection(revisions.provider.getValue(provider), update)
   }
 
-  val states: Flow<Map<ProviderId, KeyState>> = store.data.map { preferences ->
+  val states: Flow<Map<ProviderId, KeyState>> = readable.map { preferences ->
     ProviderId.entries.associateWith { provider ->
       KeyState(
         present = !preferences[keyOf(provider)].isNullOrBlank(),
@@ -89,8 +106,9 @@ class AiKeyStore(
   suspend fun currentStates(): Map<ProviderId, KeyState> = states.first()
 
   /**
-   * La chiave in chiaro, adesso. Null se manca o se il Keystore non la legge piu' (e allora la toglie), e null anche
-   * se il Keystore non risponde adesso (e allora la lascia: si riprova alla prossima richiesta).
+   * La chiave in chiaro, adesso. Null se manca, se il Keystore non la legge piu' (e allora in [states] non c'e'), e null
+   * anche se il Keystore non risponde adesso (e allora in [states] resta). Sul disco resta sempre: si riprova alla prossima
+   * richiesta.
    */
   suspend fun key(provider: ProviderId): String? = snapshot(provider)?.value
 
@@ -122,20 +140,11 @@ class AiKeyStore(
       return null
     }
     if (plain == null) {
-      // Se il Keystore era sospeso, non cancellare la chiave nuova.
-      edit(provider) { p ->
-        if (p[keyOf(provider)] == blob) {
-          p -= keyOf(provider)
-          p -= verifiedOf(provider)
-          p -= verificationOf(provider)
-          p -= catalogOriginOf(provider)
-          p -= keyPrintOf(provider)
-          p -= billingOf(provider)
-          p -= billingPrintOf(provider)
-        }
-      }
+      // Vale per questo testo cifrato: una chiave nuova, salvata intanto, si vede.
+      unreadable.update { it + (provider to blob) }
       return null
     }
+    unreadable.update { it - provider }
     if (plain.isBlank()) return null
     val fingerprint = fingerprintOf(provider, plain)
     val saved = revision[keyPrintOf(provider)]
@@ -232,12 +241,7 @@ class AiKeyStore(
       // provider faceva cadere l'app proprio li' (visto sul telefono, 1.0.3).
       preferences -= catalogOriginOf(provider)
       if (trimmed.isNullOrEmpty()) {
-        preferences -= keyOf(provider)
-        preferences -= verifiedOf(provider)
-        preferences -= verificationOf(provider)
-        preferences -= keyPrintOf(provider)
-        preferences -= billingOf(provider)
-        preferences -= billingPrintOf(provider)
+        preferences.forget(provider)
       } else {
         val print = fingerprintOf(provider, trimmed)
         if (preferences[keyPrintOf(provider)] != print) {
@@ -253,8 +257,19 @@ class AiKeyStore(
         preferences[keyPrintOf(provider)] = print
       }
     }
+    unreadable.update { it - provider }
     // R39.5 · E-320 · Tolta vuol dire tolta: anche dalle copie di un file che si era rovinato.
     if (trimmed.isNullOrEmpty()) AiDataStores.eraseDamaged(store)
+  }
+
+  private fun MutablePreferences.forget(provider: ProviderId) {
+    this -= keyOf(provider)
+    this -= verifiedOf(provider)
+    this -= verificationOf(provider)
+    this -= catalogOriginOf(provider)
+    this -= keyPrintOf(provider)
+    this -= billingOf(provider)
+    this -= billingPrintOf(provider)
   }
 
   /**
@@ -264,7 +279,7 @@ class AiKeyStore(
    * sulla chiave nuova. Null senza chiave. Per una chiave salvata prima della R38 (senza impronta) la calcola una volta.
    */
   suspend fun fingerprint(provider: ProviderId): String? {
-    val preferences = store.data.first()
+    val preferences = readable.first()
     if (preferences[keyOf(provider)].isNullOrBlank()) return null
     preferences[keyPrintOf(provider)]?.let { return it }
     return snapshot(provider)?.fingerprint
@@ -275,7 +290,7 @@ class AiKeyStore(
    * dato per la chiave di adesso (le due impronte coincidono). Un servizio senza chiave, senza una risposta, e OpenRouter (il
    * prezzo e' del modello) valgono [AiKeyBilling.Unknown].
    */
-  val billings: Flow<Map<ProviderId, AiKeyBilling>> = store.data.map { preferences ->
+  val billings: Flow<Map<ProviderId, AiKeyBilling>> = readable.map { preferences ->
     ProviderId.entries.associateWith { preferences.billingFor(it) }
   }
 

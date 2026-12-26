@@ -9,11 +9,15 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.antigravity.fluidengine.ai.keys.AiDataStores
 import dev.antigravity.fluidengine.ai.keys.KeystoreCipher
 import dev.antigravity.fluidengine.ai.keys.SecretCipher
+import java.util.WeakHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -153,9 +157,10 @@ class McpConnectorStore(private val store: DataStore<Preferences>) {
  * si apre e magari al processo che muore). In chiaro un gettone non esce mai da un `Flow`: si legge quando
  * serve e si dimentica.
  *
- * Se il Keystore non decifra piu' (telefono ripristinato) la voce si cancella: il connettore torna "da
- * collegare", meglio di un 401 senza spiegazione. Se invece adesso non risponde ([SecretCipher.decrypt] che lancia) la voce
- * resta: per questa volta e' come se non ci fosse, e alla prossima si rilegge (R39.5 · IA-2).
+ * Se il Keystore non decifra piu' (telefono ripristinato) il connettore torna "da collegare", meglio di un 401 senza
+ * spiegazione. Se invece adesso non risponde ([SecretCipher.decrypt] che lancia) per questa volta e' come se non ci fosse
+ * (R39.5 · IA-2). **Leggere non cancella** in nessuno dei due casi: alla prossima si rilegge, e se era un guasto la voce torna.
+ * La sostituisce un accesso nuovo, la toglie la persona (R39.5 · E-315).
  *
  * **La generazione** (R3-S1): un numero per connettore, in chiaro (non e' un segreto), che cresce a ogni uscita e a ogni
  * rimozione. Un rinnovo o un ritorno dal browser cominciati prima salvano i loro gettoni solo se la generazione e'
@@ -168,9 +173,13 @@ class McpTokenStore(
 
   constructor(context: Context, cipher: SecretCipher = KeystoreCipher(ALIAS)) : this(context.mcpTokensStore, cipher)
 
-  /** Gli id dei connettori che hanno dei gettoni: per la pagina, senza leggerli. */
-  val signedIn: Flow<Set<String>> = store.data.map { prefs ->
-    prefs.asMap().keys.map { it.name }.filter { it.startsWith(TOKENS) }.map { it.removePrefix(TOKENS) }.toSet()
+  /** R39.5 · E-315 · Le voci che questo processo non e' riuscito a decifrare, col loro testo cifrato. */
+  private val unreadable = synchronized(unreadables) { unreadables.getOrPut(store) { MutableStateFlow(emptyMap()) } }
+
+  /** Gli id dei connettori che hanno dei gettoni: per la pagina, senza leggerli. Non quelli che non si aprono piu'. */
+  val signedIn: Flow<Set<String>> = combine(store.data, unreadable) { prefs, lost ->
+    prefs.asMap().filter { (key, blob) -> key.name.startsWith(TOKENS) && lost[key.name] != blob }
+      .keys.map { it.name.removePrefix(TOKENS) }.toSet()
   }
 
   suspend fun tokens(id: String): McpTokens? = read(TOKENS + id)?.let { json ->
@@ -316,9 +325,10 @@ class McpTokenStore(
       return null
     }
     if (plain == null) {
-      store.edit { prefs -> if (prefs[key] == blob) prefs -= key }
+      unreadable.update { it + (key.name to blob) }
       return null
     }
+    unreadable.update { it - key.name }
     return runCatching { Json.parseToJsonElement(plain) as? JsonObject }.getOrNull()
   }
 
@@ -352,6 +362,9 @@ class McpTokenStore(
     private const val CLIENT = "client_"
     private const val PENDING = "pending_"
     private const val GENERATION = "generation_"
+
+    /** Per file e non per oggetto: chi usa gli accessi e chi li mostra possono essere due. */
+    private val unreadables = WeakHashMap<DataStore<Preferences>, MutableStateFlow<Map<String, String>>>()
 
     fun open(file: java.io.File, cipher: SecretCipher = KeystoreCipher(ALIAS)): McpTokenStore = McpTokenStore(AiDataStores.open(file), cipher)
   }

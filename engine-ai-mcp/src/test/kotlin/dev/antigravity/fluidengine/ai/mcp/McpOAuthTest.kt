@@ -165,7 +165,7 @@ class McpOAuthTest {
     assertFalse(authorization.refreshAfterUnauthorized("accesso-1"))
     assertNull(store.tokens("c1"))
 
-    // Il Keystore che non decifra piu' (telefono ripristinato): la voce sparisce.
+    // Il Keystore che non decifra piu' (telefono ripristinato): per chi guarda la voce manca.
     store.setTokens("c2", McpTokens("t", null, null, null))
     cipher.broken = true
     assertNull(store.tokens("c2"))

@@ -439,7 +439,7 @@ ricevuto dal verificatore sia riferito alla conferma attuale della credenziale.
 **Comportamento.**
 - `ordered` legge **a ogni chiamata** impostazioni e stati delle chiavi: ordine di `chatOrder` o `sttOrder`, filtrato su `KeyState.verified` (chiave presente **e** verificata),
   poi `build` per ognuno. Costa letture di DataStore, non rete: si puo' chiamare a ogni domanda.
-- `build` torna `null` se la chiave non si legge (manca, o il Keystore non la decifra piu' e `AiKeyStore.key` l'ha tolta).
+- `build` torna `null` se la chiave non si legge (manca, o il Keystore non la decifra piu').
 - `ReadyProvider.catalogue` viene da `ModelCatalogStore.load`: senza catalogo salvato (o senza `catalogs`) le capacita' si indovinano dal nome.
 - OpenRouter riceve `settings.openRouterFallbacks` (fino a due modelli di riserva che prova **lui**, lato server), `settings.openRouterDataPolicy` e, dalla 4.0 (F9.10d), `settings.openRouterRouting`.
 - Tutti i provider costruiti con lo stesso `http` condividono la memoria dei campi rifiutati (`RejectedFields.of(http)`, F9.10d): per questo conviene **un** `AiHttp` per app.

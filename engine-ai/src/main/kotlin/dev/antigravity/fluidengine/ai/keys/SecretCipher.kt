@@ -14,8 +14,9 @@ interface SecretCipher {
   fun encrypt(plain: String): String
 
   /**
-   * Null quando il blob non si puo' leggere **mai piu'**: chiave del Keystore cambiata, dato corrotto. Chi chiama lo butta.
-   * Se adesso non si sa (il Keystore non risponde) lancia, e chi chiama lo tiene (R39.5 · E-315).
+   * Null quando il blob non si legge piu': chiave del Keystore cambiata, dato corrotto. Per chi chiama e' come se mancasse, ma
+   * **non si cancella**: lo sostituisce o lo toglie solo la persona. Se adesso non si sa (il Keystore non risponde) lancia, e
+   * la voce resta com'e' (R39.5 · E-315).
    */
   fun decrypt(blob: String): String?
 }

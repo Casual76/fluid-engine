@@ -61,12 +61,23 @@ class CustodyKeyring(
   }
 
   /**
-   * Apre la custodia; [CustodyLockedException] a telefono bloccato, [CustodyKeyLostException] se il Keystore l'ha persa.
+   * Apre la custodia; [CustodyLockedException] a telefono bloccato, [CustodyKeyLostException] se il Keystore l'ha persa, anche se
+   * intanto ne è nata una nuova: in ogni caso si riapre da una porta.
    * R39.5 · IA-1 · `null` solo se non c'è davvero; se il disco non risponde, [java.io.IOException]: si riprova.
    */
   fun loadCustody(): KeyCustody? {
     val sealed = readOrAbsent(custodyFile) ?: return null
-    return decodeCustody(vault.open(dataClass, sealed, aad("custodia")))
+    return decodeCustody(openWithDataKey(sealed, "custodia"))
+  }
+
+  /**
+   * R39.5 · IA-1 · Un file che non torna con la chiave di adesso è chiuso con quella di prima (la custodia se ne fa una nuova
+   * quando l'altra è persa, [KeystoreCustodyVault.seal]), o è rovinato: per chi lo apre è la stessa chiave persa.
+   */
+  private fun openWithDataKey(sealed: ByteArray, name: String): ByteArray = try {
+    vault.open(dataClass, sealed, aad(name))
+  } catch (e: PampaCryptoException) {
+    throw CustodyKeyLostException(dataClass, e)
   }
 
   /**
@@ -122,7 +133,7 @@ class CustodyKeyring(
    */
   internal fun loadPending(): CustodyPending? {
     val sealed = readOrAbsent(pendingFile) ?: return null
-    val bytes = vault.open(dataClass, sealed, aad("in-sospeso"))
+    val bytes = openWithDataKey(sealed, "in-sospeso")
     return runCatching { decodePending(Json.parseToJsonElement(bytes.decodeToString()) as JsonObject) }.getOrNull()
   }
 

@@ -99,6 +99,11 @@ internal class MemoryState(
   val exclusions: List<AiMemoryExclusion> = emptyList(),
   /** Il salvataggio automatico, scelto dall'utente; null: non l'ha mai toccato (vale quello della configurazione). */
   val autoSave: Boolean? = null,
+  /**
+   * R39.5 · E-316 · Gli id dei ricordi che l'utente ha chiesto («Ricordati che…»), confermato con Ricorda, o di cui ha scelto la
+   * scadenza. Il ricordo da solo non lo dice: la fonte resta la chat.
+   */
+  val asked: Set<String> = emptySet(),
 ) {
   fun copy(
     memories: List<AiMemory> = this.memories,
@@ -109,7 +114,8 @@ internal class MemoryState(
     pending: List<PendingEntry> = this.pending,
     exclusions: List<AiMemoryExclusion> = this.exclusions,
     autoSave: Boolean? = this.autoSave,
-  ) = MemoryState(memories, blockedApps, imported, undo, vectors, pending, exclusions, autoSave)
+    asked: Set<String> = this.asked,
+  ) = MemoryState(memories, blockedApps, imported, undo, vectors, pending, exclusions, autoSave, asked)
 }
 
 /** Il formato del file: JSON a mano, come il resto di engine-ai (ogni campo mancante e' una decisione). */
@@ -159,6 +165,7 @@ internal object MemoryCodec {
       }
     })
     state.autoSave?.let { put("autoSave", it) }
+    if (state.asked.isNotEmpty()) put("asked", buildJsonArray { state.asked.sorted().forEach { add(JsonPrimitive(it)) } })
   }.toString().toByteArray(Charsets.UTF_8)
 
   fun decode(bytes: ByteArray): MemoryState {
@@ -200,6 +207,7 @@ internal object MemoryCodec {
         AiMemoryExclusion(o["key"].string(), o["app"].string(), o["grant"].string(), o["record"].string())
       },
       autoSave = (root["autoSave"] as? JsonPrimitive)?.booleanOrNull,
+      asked = (root["asked"] as? JsonArray).orEmpty().mapNotNull { it.string() }.toSet(),
     )
   }
 

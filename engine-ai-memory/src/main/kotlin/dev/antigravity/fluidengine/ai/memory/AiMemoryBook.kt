@@ -269,8 +269,9 @@ class AiMemoryBook private constructor(
   /**
    * Il cuore: lo stesso fatto, la contraddizione, i tetti, poi il ricordo nuovo o la domanda ([ask]). [noticeId] e'
    * l'avviso da usare (una risposta Ricorda tiene l'id della domanda, cosi' la card cambia al suo posto). [asked] e' vero
-   * se l'ha voluto l'utente (un «ricordati», una conferma, un Ricorda): solo allora un ricordo scritto a mano cambia
-   * scadenza, chiave o testo; una proposta automatica al piu' chiede (E-316).
+   * se l'ha voluto l'utente (un «ricordati», una conferma, un Ricorda): solo allora un ricordo suo ([byHand]) cambia
+   * scadenza, chiave o testo; una proposta automatica al piu' chiede (E-316). [chosen] e' vero per un Ricorda: ha letto «al
+   * posto di: …» e ha detto si', quindi il fatto entra anche se quello di prima e' piu' recente o detto da lui (E-317).
    */
   private suspend fun storeLocked(
     p: AiMemoryProposal,
@@ -280,6 +281,7 @@ class AiMemoryBook private constructor(
     ask: Boolean,
     asked: Boolean,
     noticeId: String,
+    chosen: Boolean = false,
   ): AiMemoryOutcome {
     val current = state
     val observed = (p.observedAtMillis ?: now).coerceAtMost(now)
@@ -292,10 +294,10 @@ class AiMemoryBook private constructor(
       if (source.fromApp && !(same.source.fromApp && same.source.app == source.app)) {
         return AiMemoryOutcome(AiMemoryProposalResult.OutcomeDuplicate, same)
       }
-      // E-316: chi non ha chiesto niente non cambia un ricordo scritto a mano, ne' uno che di serie e' entrato con un
+      // E-316: chi non ha chiesto niente non cambia un ricordo dell'utente, ne' uno che di serie e' entrato con un
       // Ricorda. Prima una proposta dell'estrattore con lo stesso testo gli metteva una scadenza senza dirlo, e [maintain]
       // poi lo cancellava. Si aggiorna solo quando e' stato detto l'ultima volta.
-      if (!asked && (ask || same.byHand)) {
+      if (!asked && (ask || current.byHand(same))) {
         val seen = same.copy(observedAtMillis = maxOf(same.observedAtMillis, observed))
         if (seen != same) commit(current.copy(memories = current.memories.replace(seen)), changed = listOf(seen))
         return AiMemoryOutcome(AiMemoryProposalResult.OutcomeDuplicate, seen)
@@ -303,7 +305,8 @@ class AiMemoryBook private constructor(
       val refreshed = same.copy(
         observedAtMillis = maxOf(same.observedAtMillis, observed),
         topics = (same.topics + p.topics).distinct().take(AiMemoryProposal.MaxTopics),
-        key = same.key ?: p.key,
+        // La chiave solo se e' libera: due ricordi con la stessa chiave non stanno insieme (E-317).
+        key = same.key ?: p.key?.takeIf { k -> current.memories.none { it.key == k } },
         expiresAtMillis = when {
           asked || source.fromApp -> p.expiresAtMillis ?: same.expiresAtMillis
           // Imparato da solo due volte: la scadenza si allunga, non nasce e non si accorcia (E-316).
@@ -311,18 +314,19 @@ class AiMemoryBook private constructor(
         },
         evidence = (same.evidence + p.evidence).distinctBy { it.id },
       )
-      commit(current.copy(memories = current.memories.replace(refreshed)), changed = listOf(refreshed))
+      commit(current.copy(memories = current.memories.replace(refreshed)).askedFor(refreshed.id, asked), changed = listOf(refreshed))
       return AiMemoryOutcome(AiMemoryProposalResult.OutcomeDuplicate, refreshed)
     }
     // La stessa chiave: una contraddizione. Un fatto detto dall'utente vince su uno letto o dedotto; fra due dello stesso
     // tipo vince il piu' recente. E lo si dice.
     val rival = p.key?.let { k -> current.memories.firstOrNull { it.key == k } }
-    // Al posto di un ricordo scritto a mano si chiede sempre, anche con «Ricorda da solo» (E-316).
-    val mustAsk = ask || (!asked && rival != null && rival.byHand)
+    // Al posto di un ricordo dell'utente si chiede sempre, anche con «Ricorda da solo» (E-316).
+    val mustAsk = ask || (!asked && rival != null && current.byHand(rival))
     // La stessa domanda gia' in attesa: niente di nuovo.
     if (mustAsk && current.pending.any { sameText(it.proposal.text, p.text) }) return AiMemoryOutcome(AiMemoryProposalResult.OutcomeDuplicate)
     if (rival != null) {
       val keepRival = when {
+        chosen -> false
         rival.origin == AiMemory.OriginStatement && p.origin != AiMemory.OriginStatement -> true
         p.origin == AiMemory.OriginStatement && rival.origin != AiMemory.OriginStatement -> false
         else -> observed < rival.observedAtMillis
@@ -373,7 +377,10 @@ class AiMemoryBook private constructor(
       )
       val notice = AiMemoryNotice(noticeId, AiMemoryNotice.KindUpdated, rival.id, replaced.text, previousText = rival.text, source = source, atMillis = now)
       val undo = UndoEntry(notice.id, rival.id, now, before = rival, app = source.app.takeIf { source.fromApp }, atMillis = now)
-      commit(current.copy(memories = current.memories.replace(replaced), undo = listOf(undo) + current.undo), changed = listOf(replaced))
+      commit(
+        current.copy(memories = current.memories.replace(replaced), undo = listOf(undo) + current.undo).askedFor(replaced.id, asked),
+        changed = listOf(replaced),
+      )
       markStale(rival.id, except = noticeId)
       publish(notice)
       return AiMemoryOutcome(AiMemoryProposalResult.OutcomeUpdated, replaced, notice)
@@ -398,7 +405,10 @@ class AiMemoryBook private constructor(
     )
     val notice = AiMemoryNotice(noticeId, AiMemoryNotice.KindRemembered, memory.id, memory.text, source = source, atMillis = now)
     val undo = UndoEntry(notice.id, memory.id, now, before = null, app = source.app.takeIf { source.fromApp }, atMillis = now)
-    commit(current.copy(memories = current.memories + memory, undo = listOf(undo) + current.undo), changed = listOf(memory))
+    commit(
+      current.copy(memories = current.memories + memory, undo = listOf(undo) + current.undo).askedFor(memory.id, asked),
+      changed = listOf(memory),
+    )
     publish(notice)
     return AiMemoryOutcome(AiMemoryProposalResult.OutcomeRemembered, memory, notice)
   }
@@ -457,7 +467,7 @@ class AiMemoryBook private constructor(
     }
     // Lo stesso testo scritto intanto a mano: la domanda non diceva una scadenza, quindi il si' non la mette (E-316).
     val proposal = if (known != null) entry.proposal.copy(expiresAtMillis = null) else entry.proposal
-    val outcome = storeLocked(proposal, entry.source, now, entry.automatic, ask = false, asked = true, noticeId = noticeId)
+    val outcome = storeLocked(proposal, entry.source, now, entry.automatic, ask = false, asked = true, noticeId = noticeId, chosen = true)
     if (outcome.notice == null) {
       // Lo sapeva gia' (un doppione): la domanda si chiude come risposta, senza un ricordo nuovo da annullare.
       replaceNotice(askNotice(entry).copy(stale = true))
@@ -555,13 +565,17 @@ class AiMemoryBook private constructor(
   /** Fissa (sempre nel prompt, dentro il tetto) o sfissa il ricordo [id]. */
   suspend fun setPinned(id: String, pinned: Boolean): Boolean = update(id) { it.copy(pinned = pinned) }
 
-  /** Cambia la scadenza del ricordo [id] (null: non scade). Come [setPinned], non cambia il fatto: Annulla resta possibile. */
-  suspend fun setExpiry(id: String, expiresAtMillis: Long?): Boolean = update(id) { it.copy(expiresAtMillis = expiresAtMillis) }
+  /**
+   * Cambia la scadenza del ricordo [id] (null: non scade). Come [setPinned], non cambia il fatto: Annulla resta possibile.
+   * R39.5 · E-316 · Da qui il ricordo e' dell'utente: una proposta automatica non gliela cambia.
+   */
+  suspend fun setExpiry(id: String, expiresAtMillis: Long?): Boolean =
+    update(id, asked = true) { it.copy(expiresAtMillis = expiresAtMillis) }
 
-  private suspend fun update(id: String, change: (AiMemory) -> AiMemory): Boolean = mutex.withLock {
+  private suspend fun update(id: String, asked: Boolean = false, change: (AiMemory) -> AiMemory): Boolean = mutex.withLock {
     val m = state.memories.firstOrNull { it.id == id } ?: return@withLock false
     val next = change(m)
-    commit(state.copy(memories = state.memories.replace(next)), changed = listOf(next))
+    commit(state.copy(memories = state.memories.replace(next)).askedFor(id, asked), changed = listOf(next))
     true
   }
 
@@ -836,7 +850,8 @@ class AiMemoryBook private constructor(
 
   /** Scrive [next] sul disco, poi aggiorna l'indice e cio' che si vede. Chiamato col lucchetto preso. */
   private suspend fun commit(next: MemoryState, changed: List<AiMemory> = emptyList(), deleted: Collection<String> = emptyList()) {
-    val trimmed = next.copy(undo = next.undo.take(config.limits.undo))
+    val alive = next.memories.mapTo(HashSet()) { it.id }
+    val trimmed = next.copy(undo = next.undo.take(config.limits.undo), asked = next.asked.filterTo(HashSet()) { it in alive })
     index.delete(deleted)
     val fresh = index.put(changed, trimmed.vectors)
     val final = if (fresh.isEmpty()) trimmed else trimmed.copy(vectors = trimmed.vectors + fresh)
@@ -936,9 +951,15 @@ class AiMemoryBook private constructor(
     private fun display(memories: List<AiMemory>): List<AiMemory> =
       memories.sortedWith(compareByDescending<AiMemory> { it.pinned }.thenByDescending { it.observedAtMillis }.thenBy { it.id })
 
-    /** Un ricordo che l'utente ha scritto, corretto, fissato o portato con se': solo lui lo cambia (E-316). */
-    private val AiMemory.byHand: Boolean
-      get() = source.kind == AiMemorySource.KindManual || source.kind == AiMemorySource.KindImported || edited || pinned
+    /**
+     * Un ricordo dell'utente: scritto, corretto, fissato o portato con se', chiesto («Ricordati che…»), confermato con Ricorda,
+     * o con la scadenza scelta da lui. Solo lui lo cambia (E-316).
+     */
+    private fun MemoryState.byHand(m: AiMemory): Boolean =
+      m.source.kind == AiMemorySource.KindManual || m.source.kind == AiMemorySource.KindImported || m.edited || m.pinned || m.id in asked
+
+    /** Segna il ricordo [id] come chiesto dall'utente, se [yes]. */
+    private fun MemoryState.askedFor(id: String, yes: Boolean): MemoryState = if (yes) copy(asked = asked + id) else this
 
     /** Lo stesso fatto, a meno di maiuscole, accenti, punteggiatura e spazi. */
     internal fun sameText(a: String, b: String): Boolean = key(a) == key(b)

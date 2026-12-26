@@ -86,14 +86,15 @@ fatti entrano da soli e la pagina li segna «Imparato dai dati di …».
 
 **Un ricordo scritto o confermato a mano lo cambia solo l'utente** (R39.5, E-316). Una proposta automatica (l'estrattore,
 un'app, la ricerca) con lo stesso testo non gli tocca scadenza, chiave o parole; con la stessa chiave e un testo diverso
-**chiede sempre**, anche con «Ricorda da solo» (`pending`). «A mano» vuol dire scritto nella pagina, importato, corretto o
-fissato; con «Ricorda da solo» spento vale per ogni ricordo, perché è entrato con un sì. Per un fatto imparato da solo la
-scadenza si può solo allungare. Un limite: un ricordo di chat confermato con Ricorda, se **poi** si accende «Ricorda da
-solo», non si distingue da uno imparato da solo; chi ci tiene lo fissa.
+**chiede sempre**, anche con «Ricorda da solo» (`pending`). «A mano» vuol dire scritto nella pagina, importato, corretto,
+fissato, chiesto con «Ricordati che…», confermato con Ricorda, o con la scadenza scelta da lui (`setExpiry`). Per un fatto
+imparato da solo la scadenza si può solo allungare. Un limite: i ricordi chiesti o confermati prima della R39.5 non portano
+il segno, e con «Ricorda da solo» acceso non si distinguono da quelli imparati da soli; chi ci tiene li fissa.
 
 **Ricorda vale per quello che la domanda mostra** (R39.5, E-317). Se intanto il ricordo «al posto di: …» è cambiato o ne è nato
 un altro con la stessa chiave, `answer(id, true)` non scrive niente: torna `pending` con lo stesso avviso, aggiornato al testo
-di adesso. L'app lo rimostra e aspetta un altro sì.
+di adesso. L'app lo rimostra e aspetta un altro sì, che vale anche se il ricordo di prima è più recente. Se lo stesso testo c'è
+già senza chiave e la chiave è di un altro ricordo, restano tutti e due e la chiave non si sposta.
 
 **La manutenzione** (`book.maintain()`, R4): toglie i ricordi scaduti da più di 7 giorni e le domande senza risposta da
 più di 14. La fa `AiMemoryBook.open` da sé (se il disco rifiuta la scrittura la memoria si apre lo stesso e si riprova

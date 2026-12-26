@@ -5,6 +5,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.test.core.app.ApplicationProvider
 import dev.antigravity.fluidengine.ai.keys.AiKeyStore
 import dev.antigravity.fluidengine.ai.keys.AiSettingsStore
+import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.foundation.damagedCopiesOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -36,5 +37,15 @@ class R395E320ContextStoresTest {
     assertEquals(emptyList<McpConnector>(), McpConnectorStore(app).current())
     assertNull(McpTokenStore(app, ReversingCipher()).tokens("nessuno"))
     assertEquals(files.map { it.name to 1 }, files.map { it.name to damagedCopiesOf(it).size })
+
+    // Chi toglie una chiave o un connettore la vuole tolta: dentro le copie ce n'è ancora una, cifrata, e gli indirizzi in chiaro.
+    val (settings, keys, connectors, tokens) = files
+    AiKeyStore(app, ReversingCipher()).set(ProviderId.GROQ, null)
+    assertEquals(0, damagedCopiesOf(keys).size)
+    McpConnectorStore(app).remove("nessuno")
+    assertEquals(0, damagedCopiesOf(connectors).size)
+    McpTokenStore(app, ReversingCipher()).forget("nessuno")
+    assertEquals(0, damagedCopiesOf(tokens).size)
+    assertEquals("le impostazioni non c'entrano", 1, damagedCopiesOf(settings).size)
   }
 }

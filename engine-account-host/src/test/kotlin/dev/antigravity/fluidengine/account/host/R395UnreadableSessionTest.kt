@@ -4,7 +4,9 @@ import dev.antigravity.fluidengine.account.AccountChatCapabilities
 import dev.antigravity.fluidengine.account.AccountChatMethods
 import dev.antigravity.fluidengine.account.AccountProtocol
 import dev.antigravity.fluidengine.account.host.backup.StoreBackupJob
+import dev.antigravity.fluidengine.account.host.custody.CustodyKeyLostException
 import dev.antigravity.fluidengine.account.host.custody.CustodyKeyring
+import dev.antigravity.fluidengine.account.host.custody.CustodyPending
 import dev.antigravity.fluidengine.account.host.custody.CustodyVault
 import dev.antigravity.fluidengine.account.host.custody.DoorSecret
 import dev.antigravity.fluidengine.account.host.custody.KeyClass
@@ -171,6 +173,23 @@ class R395UnreadableSessionTest {
     phone.signIn(session)
     assertTrue(session.state.value is HostSession.SignedIn)
     assertTrue("e resta dopo un riavvio", phone.boot().also { it.restore() }.state.value is HostSession.SignedIn)
+  }
+
+  /**
+   * Rifatta la chiave per salvare qualcosa di nuovo, la custodia chiusa con quella di prima «non torna». Per lo Store è la chiave
+   * persa di sempre: propone una porta. Con un altro errore «Ricomincia», interrotto a metà, finiva in «operazione non riuscita».
+   */
+  @Test
+  fun `una custodia chiusa con la chiave di prima è una chiave persa`() {
+    val keys = DeadKeys()
+    val phone = Phone(KeystoreCustodyVault(keys, isDeviceLocked = { false }, sdkInt = 35)).apply { signIn() }
+    phone.ring().saveCustody(KeyCustody.start("acc_prova", listOf(DoorSecret.recovery(RecoveryCode.generate()))).custody, emptyList())
+    keys.kill()
+    assertTrue(runCatching { phone.ring().loadCustody() }.exceptionOrNull() is CustodyKeyLostException)
+    phone.ring().savePending(CustodyPending("acc_prova", RecoveryCode.generate(), shown = false, custody = null, requests = emptyList()))
+    val e = runCatching { phone.ring().loadCustody() }.exceptionOrNull()
+    assertTrue("era $e", e is CustodyKeyLostException)
+    assertEquals("acc_prova", phone.ring().loadPending()!!.accountId)
   }
 
   /** Un Keystore che da un certo punto, per un po', dice «non c'è» di chiavi che ci sono: Android 8–11, un errore del suo disco. */

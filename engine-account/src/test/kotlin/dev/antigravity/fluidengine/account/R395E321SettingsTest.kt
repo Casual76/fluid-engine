@@ -154,22 +154,25 @@ class R395E321SettingsTest {
     assertEquals(EngineSettings(), withTimeout(10_000) { store.settings.first() })
   }
 
-  @Test fun `sharedAppearance - un errore del disco nella sorgente non esce, e si riprova`() = runBlocking {
-    for (error in listOf(IOException("il disco non risponde"), CorruptionException("rovinato"))) {
-      aNewProcess()
-      var reads = 0
-      val source = object : EngineSharedAppearance {
-        override fun layer(context: Context): Flow<EngineAppearanceLayer?> = flow {
-          if (reads++ == 0) throw error
-          emit(EngineAppearanceLayer(themeMode = ThemeMode.DARK))
-        }
-        override suspend fun setException(context: Context, followShared: Boolean, exception: EngineAppearanceLayer?) = Unit
+  @Test fun `sharedAppearance - un errore del disco nella sorgente non esce, e si riprova`() =
+    aSourceThatFailsOnce(IOException("il disco non risponde"))
+
+  @Test fun `sharedAppearance - una sorgente rovinata non esce, e si riprova`() = aSourceThatFailsOnce(CorruptionException("rovinato"))
+
+  // Una prova per errore: il file del tema si apre una volta sola per processo, e ogni prova ha la sua cartella.
+  private fun aSourceThatFailsOnce(error: IOException) = runBlocking {
+    var reads = 0
+    val source = object : EngineSharedAppearance {
+      override fun layer(context: Context): Flow<EngineAppearanceLayer?> = flow {
+        if (reads++ == 0) throw error
+        emit(EngineAppearanceLayer(themeMode = ThemeMode.DARK))
       }
-      val store = EngineSettingsStore(app, source)
-      assertNull("intanto: niente aspetto comune", withTimeout(10_000) { store.sharedAppearance.first() })
-      assertEquals(ThemeMode.DARK, withTimeout(20_000) { store.sharedAppearance.first { it != null } }!!.themeMode)
-      reads = 0
-      assertEquals(ThemeMode.DARK, withTimeout(20_000) { store.settings.first { it.themeMode == ThemeMode.DARK } }.themeMode)
+      override suspend fun setException(context: Context, followShared: Boolean, exception: EngineAppearanceLayer?) = Unit
     }
+    val store = EngineSettingsStore(app, source)
+    assertNull("intanto: niente aspetto comune", withTimeout(10_000) { store.sharedAppearance.first() })
+    assertEquals(ThemeMode.DARK, withTimeout(20_000) { store.sharedAppearance.first { it != null } }!!.themeMode)
+    reads = 0
+    assertEquals(ThemeMode.DARK, withTimeout(20_000) { store.settings.first { it.themeMode == ThemeMode.DARK } }.themeMode)
   }
 }

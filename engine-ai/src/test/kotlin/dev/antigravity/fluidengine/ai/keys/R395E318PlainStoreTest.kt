@@ -73,6 +73,7 @@ class R395E318PlainStoreTest {
         val e = runCatching { store.edit { recover(); it[second] = "finta-2" } }.exceptionOrNull()
         recover()
         assertTrue("chi salva sa che non è riuscito: $e", e is IOException)
+        assertEquals("e nello stesso processo le altre si leggono", "finta-1", store.data.first()[first])
       }
       assertEquals(mapOf("key_prima" to "finta-1"), saved())
     }

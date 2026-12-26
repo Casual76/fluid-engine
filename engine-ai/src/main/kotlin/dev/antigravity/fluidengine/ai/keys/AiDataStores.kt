@@ -79,7 +79,7 @@ object AiDataStores {
         emptyPreferences()
       },
       scope = scope,
-      produceFile = { file },
+      produceFile = { requireKnown(file) },
     ),
     scope.coroutineContext[ContinuationInterceptor] ?: Dispatchers.IO,
   )

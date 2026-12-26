@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.sample.novita
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
@@ -17,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -92,11 +94,36 @@ class R395IA2KeysTest {
     assertEquals("chiave-finta-reinserita", keys.key(ProviderId.OPENROUTER))
   }
 
+  /** Più del secondo che il Keystore ha per smentirsi: per questa volta la chiave «è persa», e non si cancella niente. */
+  @Test fun `un guasto lungo non cancella né la chiave API né l'accesso a un connettore`() = runBlocking {
+    val keys = AiKeyStore(prefs("ia2-lungo-chiavi"), KeystoreCipher())
+    val tokens = McpTokenStore(prefs("ia2-lungo-connettori"), KeystoreCipher(McpTokenStore.ALIAS))
+    keys.set(ProviderId.OPENROUTER, "chiave-finta-della-prova")
+    tokens.setTokens("calendario", McpTokens("accesso-finto", "rinnovo-finto", null, null))
+
+    val blob = android.security.KeyStoreException::class.java
+      .getConstructor(Int::class.javaPrimitiveType, String::class.java).newInstance(-33, "Invalid key blob")
+    FakeAndroidKeyStore.onGetKey = { throw UnrecoverableKeyException("Failed to obtain information about key").apply { initCause(blob) } }
+    val asked = SystemClock.uptimeMillis()
+    assertNull(keys.key(ProviderId.OPENROUTER))
+    assertNull(tokens.tokens("calendario"))
+    assertTrue("prima il Keystore ha avuto il suo secondo", SystemClock.uptimeMillis() - asked >= 1_000)
+    assertTrue("la persona vede «reinserisci la chiave»", !keys.currentStates().getValue(ProviderId.OPENROUTER).present)
+    assertEquals("e «collega»", emptySet<String>(), tokens.signedIn.first())
+
+    calm()
+    assertEquals("chiave-finta-della-prova", keys.key(ProviderId.OPENROUTER))
+    assertEquals("rinnovo-finto", tokens.tokens("calendario")?.refreshToken)
+    assertTrue(keys.currentStates().getValue(ProviderId.OPENROUTER).present)
+  }
+
   @Test fun `una chiave del Keystore persa davvero si dice come prima`() = runBlocking {
     val keys = AiKeyStore(prefs("ia2-perse"), KeystoreCipher())
     keys.set(ProviderId.OPENROUTER, "chiave-finta-della-prova")
     FakeAndroidKeyStore.entries.clear()
     assertNull(keys.key(ProviderId.OPENROUTER))
-    assertTrue("si toglie, e la persona la reinserisce", !keys.currentStates().getValue(ProviderId.OPENROUTER).present)
+    assertTrue("manca, e la persona la reinserisce", !keys.currentStates().getValue(ProviderId.OPENROUTER).present)
+    keys.set(ProviderId.OPENROUTER, "chiave-finta-reinserita")
+    assertEquals("chiave-finta-reinserita", keys.key(ProviderId.OPENROUTER))
   }
 }

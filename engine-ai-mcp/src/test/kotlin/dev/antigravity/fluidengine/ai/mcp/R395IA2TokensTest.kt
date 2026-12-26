@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.ai.mcp
 
 import dev.antigravity.fluidengine.ai.keys.SecretCipher
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -35,5 +36,23 @@ class R395IA2TokensTest {
     cipher.busy = false
     assertEquals("rinnovo-1", tokens.tokens(id)?.refreshToken)
     assertEquals("e da qui si entra da soli", McpConnectorStatus.READY, connectors.refresh(id))
+  }
+
+  /** «Non si legge più» può essere un guasto lungo: leggere non cancella (E-315). */
+  @Test fun `un accesso che non si legge più risulta da collegare, ma leggerlo non lo cancella`() = runBlocking {
+    val cipher = ReversingCipher()
+    val store = tempPrefs("ia2-r")
+    val tokens = McpTokenStore(store, cipher)
+    val page = McpTokenStore(store, cipher)
+    tokens.setTokens("c1", McpTokens("accesso-1", "rinnovo-1", null, null))
+    tokens.setTokens("c2", McpTokens("accesso-2", "rinnovo-2", null, null))
+
+    cipher.broken = true
+    assertNull(tokens.tokens("c1"))
+    assertEquals("la persona vede «collega», solo lì", setOf("c2"), page.signedIn.first())
+
+    cipher.broken = false
+    assertEquals("rinnovo-1", tokens.tokens("c1")?.refreshToken)
+    assertEquals(setOf("c1", "c2"), page.signedIn.first())
   }
 }

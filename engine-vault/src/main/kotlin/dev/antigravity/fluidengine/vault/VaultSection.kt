@@ -313,6 +313,8 @@ class VaultSection internal constructor(
     mutex.withLock {
       withContext(vault.io) {
         val record = readRecordOrNull() ?: return@withContext
+        // Qui «persa» butta i dati: quello che si è sentito leggendo, forse un'ora fa, non basta.
+        record.aliases().forEach { vault.keystore.askAnew(it) }
         repeat(KeyRetries) { attempt ->
           if (attempt > 0) delay(KeyRetryMillis)
           when (keyAnswers(record)) {

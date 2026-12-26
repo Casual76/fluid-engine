@@ -216,3 +216,8 @@ sealed class VaultException(message: String, cause: Throwable? = null) : Excepti
  * Keystore di Android con un `Context`; vero per un Keystore senza `Context` o in memoria, che non lo possono sapere.
  */
 internal fun VaultKeystore.isUserUnlocked(): Boolean = (this as? AndroidVaultKeystore)?.isUserUnlocked ?: true
+
+/** R39.5 · E-315 · La prossima domanda su [alias] si fa per intero, anche se la chiave prima sembrava persa. */
+internal fun VaultKeystore.askAnew(alias: String) {
+  (this as? AndroidVaultKeystore)?.askAnew(alias)
+}

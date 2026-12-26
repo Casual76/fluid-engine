@@ -44,8 +44,8 @@ import javax.crypto.spec.GCMParameterSpec
  * - **Gli inciampi** (R39.5 · E-315). Un servizio delle chiavi che non risponde per un istante è
  *   [VaultException.Unavailable]: si riprova, e niente si butta. «Persa» ([VaultInvalidation.KeyLost]) si dice solo quando
  *   è certo ([isKeyLost]), e «non c'è» solo dopo averlo chiesto a `getKey`: `containsAlias` di Android risponde «no» anche
- *   per un errore. Per una chiave che sembra rovinata fra le due domande passa un secondo: **una volta per chiave e per
- *   processo**, e mai sul filo principale, dove la prima risposta è [VaultException.Unavailable].
+ *   per un errore. Per una chiave che sembra rovinata fra le due domande passa un secondo: leggendo **una volta per
+ *   chiave e per processo**, salvando sempre, e mai sul filo principale, dove la prima risposta è [VaultException.Unavailable].
  *
  * [context] serve solo a leggere il blocco schermo (per il motivo di un'invalidazione e per [isDeviceSecure]) e, dalla
  * R38 (K-08), se il telefono è già stato sbloccato dopo l'accensione ([FluidKeystoreKey] non crea chiavi prima); senza,
@@ -156,7 +156,7 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
     }
   }
 
-  override fun aesEncrypt(alias: String): VaultCipherOp = askTwiceIfLost(alias) {
+  override fun aesEncrypt(alias: String): VaultCipherOp = askTwiceIfLost(alias, sealing = true) {
     val key = secretKey(alias)
     val cipher = Cipher.getInstance(Gcm)
     initGuarded { cipher.init(Cipher.ENCRYPT_MODE, key) }
@@ -184,39 +184,50 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
    * vale se il Keystore lo ripete. Non costa niente a chi ha una chiave buona. Un «non c'è» l'ha già chiesto due volte [find].
    *
    * Se l'errore può passare ([mayPass]) fra le due domande passa [LostAskMillis]: un guasto breve risponderebbe uguale a tutte e
-   * due. Una chiave persa davvero lo costa una volta sola ([lost]). Sul filo principale non si aspetta: la prima volta è
-   * [VaultException.Unavailable], e «persa» lo dice una domanda fatta almeno [LostAskMillis] dopo.
+   * due. Una chiave persa davvero lo costa una volta sola a chi legge ([lost]). Sul filo principale non si aspetta: la prima
+   * volta è [VaultException.Unavailable], e «persa» lo dice una domanda fatta almeno [LostAskMillis] dopo.
+   *
+   * Chi salva ([sealing]) una chiave persa la rifà, quindi non si fida di quello che si è sentito leggendo: può venire da un
+   * guasto passato da un pezzo. Aspetta e richiede sempre; vale solo la conferma di un attimo prima ([lostSealing]).
    */
-  private fun askTwiceIfLost(alias: String, operation: () -> VaultCipherOp): VaultCipherOp {
+  private fun askTwiceIfLost(alias: String, sealing: Boolean = false, operation: () -> VaultCipherOp): VaultCipherOp {
     val asked = SystemClock.uptimeMillis()
     val onMain = Looper.getMainLooper().isCurrentThread
     try {
-      return operation().also { lost.remove(alias) }
+      return operation().also { askAnew(alias) }
     } catch (e: VaultException.Invalidated) {
       if (e.cause == null) throw e
       loaded = null
       if (mayPass(e)) {
-        if (lost[alias] == ForSure) throw e
+        val sure = if (sealing) lostSealing[alias]?.let { asked - it in 0L until LostAskMillis } == true else lost[alias] == ForSure
+        if (sure) throw e
         if (!onMain) SystemClock.sleep(LostAskMillis)
       }
     }
     try {
-      return operation().also { lost.remove(alias) }
+      return operation().also { askAnew(alias) }
     } catch (e: VaultException.Invalidated) {
       if (mayPass(e)) {
         val since = (if (onMain) lost.putIfAbsent(alias, asked) else null) ?: asked
         if (SystemClock.uptimeMillis() - since < LostAskMillis) throw VaultException.Unavailable(VaultUnavailability.KeystoreError, e)
         lost[alias] = ForSure
+        if (sealing) lostSealing[alias] = SystemClock.uptimeMillis()
       }
       throw e
     }
+  }
+
+  /** Dimentica che la chiave [alias] sembrava persa: ha risposto, è nuova, o chi chiede sta per buttare i dati ([VaultSection.reset]). */
+  internal fun askAnew(alias: String) {
+    lost.remove(alias)
+    lostSealing.remove(alias)
   }
 
   private fun secretKey(alias: String): SecretKey =
     find(alias) as? SecretKey ?: throw VaultException.Invalidated(VaultInvalidation.KeyLost)
 
   private fun create(alias: String, spec: VaultKeySpec, generate: (strongBox: Boolean) -> Unit): VaultKeyInfo {
-    lost.remove(alias)
+    askAnew(alias)
     val wantStrongBox = spec.strongBox && Build.VERSION.SDK_INT >= 28
     if (wantStrongBox) {
       try {
@@ -387,6 +398,12 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
      */
     private val lost = ConcurrentHashMap<String, Long>()
     private const val ForSure = 0L
+
+    /**
+     * Quando una chiave si è confermata persa **a chi salvava**. Vale meno di [LostAskMillis]: il tempo di rifarla, che comincia
+     * chiedendolo di nuovo ([FluidKeystoreKey.seal]), senza aspettare due volte.
+     */
+    private val lostSealing = ConcurrentHashMap<String, Long>()
 
     /**
      * Le frasi con cui Android dice «per sempre» quando non dà altro. `getKey` rifà l'eccezione col solo testo e senza la

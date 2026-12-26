@@ -172,8 +172,9 @@ chiave che non c'è più, e chi ci crede butta dati buoni. Le regole, lette nei 
   reinserire. Non lo fa con una chiave che chiede l'impronta o il codice: esce `Invalidated`, e decide l'app con `delete()`.
 - **«Persa» si chiede due volte**, la seconda con un Keystore appena aperto: chi riceve quella parola butta. Se la chiave sembra
   **rovinata**, fra le due passa **un secondo**, perché un disco o un chip che per un attimo non risponde dice le stesse parole.
-  Si aspetta una volta per chiave e per avvio dell'app; con una chiave buona mai. Sul filo principale non si aspetta: la prima
-  volta esce `Unavailable`, e «persa» lo dice una domanda fatta almeno un secondo dopo. Comprende
+  Chi legge aspetta una volta per chiave e per avvio dell'app; con una chiave buona mai. `seal` e `reset()` richiedono sempre,
+  perché lì «persa» fa buttare la chiave o i dati. Sul filo principale non si aspetta: la prima volta esce `Unavailable`, e
+  «persa» lo dice una domanda fatta almeno un secondo dopo. Comprende
   «Invalid key blob», la chiave che il chip non riconosce più dopo un aggiornamento del sistema: il codice pubblico di Android 13
   non la distingue da un errore qualunque, quindi si guarda il testo di `android.security.KeyStoreException`.
 - **`FluidKeystoreKey.delete` controlla dopo**, con la stessa domanda. Se la chiave è ancora lì lancia `Unavailable`.

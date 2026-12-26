@@ -59,7 +59,10 @@ sealed interface ShareResult {
   data class Queued(val id: String) : ShareResult
   /** L'app non è nella tabella dello Store, o la persona non accetta da quest'app. */
   data object NotAllowed : ShareResult
-  /** Lo Store non c'è, o è troppo vecchio per le persone: la fila non si mostra (P1). */
+  /**
+   * Lo Store non c'è, o è troppo vecchio per le persone: la fila non si mostra (P1). R39.5 · Anche se lo Store adesso non sa
+   * rispondere: si può riprovare.
+   */
   data object NoPeople : ShareResult
   data object SignedOut : ShareResult
   data object UnknownPerson : ShareResult
@@ -220,7 +223,8 @@ object PeopleCalls {
     return when ((r["reason"] as? JsonPrimitive)?.content) {
       "signed_out" -> ShareResult.SignedOut
       "unknown_person" -> ShareResult.UnknownPerson
-      "no_people" -> ShareResult.NoPeople
+      // R39.5 · `unavailable`: lo Store adesso non sa rispondere, come quando la chiamata non riesce.
+      "no_people", "unavailable" -> ShareResult.NoPeople
       else -> ShareResult.NotAllowed
     }
   }

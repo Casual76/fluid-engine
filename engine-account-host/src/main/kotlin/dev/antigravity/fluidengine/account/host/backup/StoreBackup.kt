@@ -81,7 +81,13 @@ class StoreBackupJob(
       // R39.5 · IA-1 · Il disco o il Keystore adesso non rispondono: si riprova, come con le chiavi chiuse.
       return Outcome.Locked
     }
-    val pkg = content()
+    val pkg = try {
+      content()
+    } catch (_: CustodyLockedException) {
+      return Outcome.Locked
+    } catch (_: IOException) {
+      return Outcome.Locked
+    }
     // R2 · L'impronta vale per **un** conto e **un'**epoca: sullo stesso telefono un altro account (lo stesso contenuto,
     // le stesse app) non ha ancora nessun backup, e dopo un «perso o rubato» il backup si richiude con la chiave nuova.
     val fingerprint = "$account|${keys.current}|" + PampaBase64.encode(PampaBackupFormat.fingerprint(pkg))

@@ -28,6 +28,7 @@ import dev.antigravity.fluidengine.sync.SyncSealer
 import dev.antigravity.fluidengine.sync.SyncSnapshotRelay
 import dev.antigravity.fluidengine.sync.SyncSpaceReport
 import java.io.IOException
+import java.security.GeneralSecurityException
 import java.util.UUID
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -183,6 +184,19 @@ class PlacesSync(
       AccountSyncRelay(client, token, PlacesStore.COLLECTION) { runCatching { keys() }.getOrNull()?.current ?: keys.current },
       PlacesSealer(s.accountId, storePackage) { runCatching { keys() }.getOrNull() },
     )
+    return try {
+      syncAttached()
+    } catch (_: CustodyLockedException) {
+      StoreSyncResult.Locked
+    } catch (_: CustodyKeyLostException) {
+      StoreSyncResult.Locked
+    } catch (_: IOException) {
+      // R39.5 · IA-1 · Il registro dei luoghi adesso non si legge (la rete ha i suoi esiti, nel rapporto): si riprova.
+      StoreSyncResult.Locked
+    }
+  }
+
+  private suspend fun syncAttached(): StoreSyncResult {
     val before = places.all()
     var report: SyncSpaceReport = places.space.sync()
     if (report.failure == null) {
@@ -248,6 +262,13 @@ class AppearanceSync(
       StoreSyncResult.Ok(changed, pushed, rows.size, rejected)
     } catch (_: IOException) {
       StoreSyncResult.Offline
+    } catch (_: CustodyLockedException) {
+      // R39.5 · IA-1 · Per rinnovare il token si rilegge la sessione, e adesso non si apre: come `HostSession.Unreadable`.
+      StoreSyncResult.Locked
+    } catch (_: GeneralSecurityException) {
+      StoreSyncResult.Locked
+    } catch (_: PampaCryptoException) {
+      StoreSyncResult.Locked
     } catch (e: AccountServerException) {
       if (e.code == "unavailable" || e.status >= 500) StoreSyncResult.Offline else StoreSyncResult.Failed(SyncFailure.Rejected(e.code, e.message))
     }

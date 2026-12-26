@@ -332,7 +332,9 @@ Alle app il provider risponde `unavailable`: tengono lo stato che sapevano e non
   recupero, una passkey, un altro telefono).
 - **Il backup.** `StoreBackupJob.run()` risponde `Locked`, e WorkManager riprova. `AccountHostOwner.storeBackupJob()` deve dare il
   lavoro anche in `Unreadable`: un `null` lo chiude come riuscito.
-Il provider, i token e le sincronizzazioni riprovano da soli `LOCKED` e `RETRY` a ogni richiesta.
+- **A metà.** Se la sessione smette di leggersi mentre lo Store è dentro, lo stato resta `SignedIn` fino al prossimo `restore()`, e
+  i lavori lo dicono da sé: `PlacesSync` e `AppearanceSync` rispondono `Locked`, `appToken` `Offline` (chiusa) o `Unavailable`
+  (persa).
 
 **Gli avvisi alle app (F10.8)** (`AccountChangedBroadcaster`). Un broadcast esplicito per app, solo a quelle col
 ricevitore di `engine-account` **e la firma dello Store**. Il manifest del modulo porta la `<queries>` per vederle.

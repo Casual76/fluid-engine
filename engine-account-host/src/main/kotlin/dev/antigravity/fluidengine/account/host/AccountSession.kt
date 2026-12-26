@@ -15,6 +15,7 @@ import dev.antigravity.fluidengine.account.host.server.SessionStore
 import dev.antigravity.fluidengine.account.host.server.StoredSession
 import dev.antigravity.fluidengine.account.host.server.TokenCache
 import java.io.IOException
+import java.security.GeneralSecurityException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -179,10 +180,10 @@ class AccountSession(
     notify(listOf("state"))
   }
 
-  /** Salva il nuovo nome del profilo nella sessione corrente e lo pubblica alle app. */
+  /** Salva il nuovo nome del profilo nella sessione corrente e lo pubblica alle app. Se adesso non si legge non fa niente. */
   fun updateDisplayName(displayName: String) {
     synchronized(lock) {
-      val s = sessions.load() ?: return
+      val s = runCatching { sessions.load() }.getOrNull() ?: return
       if (s.displayName == displayName) return
       sessions.save(StoredSession(s.accountId, s.deviceId, s.refreshToken, s.kind, displayName, s.storePackage))
       _state.value = HostSession.SignedIn(s.accountId, s.deviceId, displayName, s.kind)
@@ -284,6 +285,14 @@ class AccountSession(
         }
       } catch (e: IOException) {
         TokenOutcome.Offline
+      } catch (_: CustodyLockedException) {
+        // R39.5 · IA-1 · La sessione smette di leggersi a metà (la chiusa, poi la chiave persa): gli stessi esiti di
+        // [HostSession.Unreadable]. Lo stato non cambia: lo cambia solo [restore].
+        TokenOutcome.Offline
+      } catch (_: GeneralSecurityException) {
+        TokenOutcome.Unavailable("session_unreadable")
+      } catch (_: PampaCryptoException) {
+        TokenOutcome.Unavailable("session_unreadable")
       } catch (e: AccountServerException) {
         when {
           generationNow() != gen -> null

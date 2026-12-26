@@ -971,7 +971,8 @@ class PampaAccountClient(
     when ((r["reason"] as? JsonPrimitive)?.content) {
       "needs_consent" -> GoogleTokenResult.NeedsConsent
       "no_play_services" -> GoogleTokenResult.NoPlayServices
-      "offline" -> GoogleTokenResult.Offline
+      // R39.5 · `unavailable`: lo Store adesso non sa rispondere. Si riprova, e non è un permesso negato.
+      "offline", "unavailable" -> GoogleTokenResult.Offline
       "signed_out" -> GoogleTokenResult.SignedOut
       else -> GoogleTokenResult.NotGranted
     }

@@ -1,6 +1,6 @@
 # API · engine-people
 
-_Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.1 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-people/people/PeopleClient.kt`
 
@@ -87,6 +87,8 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `suspend fun rotateWork(): PersonIdentity` — «Perso o rubato», o i sei mesi (`d\server-e-chiavi.md` § 3): chiavi di lavoro nuove firmate dalla stessa radice, scheda nuova, e per ogni contatto una chiave nuova della conversazione con un impegno nuovo delle parole. Il telefono rubato, già fatto uscire, non apre niente di ciò che arriva dopo. Serve la radice: a telefono sbloccato.
   - `suspend fun groupMessage(groupId: String, payload: JsonObject, copyToMyDevices: Boolean = false, flush: Boolean = true, to: Set<String>? = null): String` — Un messaggio al gruppo: una PMX1 per ogni membro, ognuna con le due caselle nei dati associati.
   - `fun exportRubrica(accountId: String, epoch: Int, kRubrica: ByteArray, version: Long): String` — La rubrica chiusa per il server sotto `K_com(rubrica)` all'epoca [epoch] (`b\chiavi.md` § 12): i contatti coi gettoni e le conversazioni, i bloccati, i gruppi e gli spazi. Un telefono nuovo, o un altro dispositivo dopo un «perso o rubato», la riprende con [importRubrica] insieme alla persona. Dati associati `accountId|com.pampa.store|rubrica|contatti|<versione>`.
+  - `val rubricaRestarted: Boolean get()` — R39.5 · IA-1 · Lo stato delle persone su questo telefono non si apriva più ed è ripartito da vuoto ([PeopleStateStore.setAside]), e la copia del server non è ancora stata ripresa. Vale anche dopo un riavvio. Lo Store chiama [importRubrica]; finché è vero [exportRubrica] non copre la copia buona.
+  - `suspend fun acceptRestartedRubrica()` — R39.5 · IA-1 · La persona ha scelto di ripartire dalla rubrica di questo telefono, perché la copia del server non si può più aprire (per esempio dopo «Ricomincia»): da qui [exportRubrica] la può coprire. **Mai da soli**: solo dopo una risposta della persona.
   - `suspend fun importRubrica(accountId: String, field: String, version: Long, keyFor: (Int) -> ByteArray?)` — Riprende la rubrica dalla copia del server. Quello che c'è già sul telefono e non è nella copia resta.
   - `companion object`
     - `fun newer(a: String, b: String): Boolean` — [a] è una versione più nuova di [b]? `1.2.0` contro `1.10.0`, numero per numero.
@@ -164,9 +166,9 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `val code: String get()`
   - `val mailbox: String get()`
 - `class PersonaStore(private val dir: File, private val vault: PersonVault, private val clock: () -> Long = System::currentTimeMillis)` — La persona sul telefono (`d\server-e-chiavi.md` § 3; `b\chiavi.md` § 12). Nasce la prima volta che apri «Persone» o condividi con qualcuno ([create], `progetto.md` § 3.5): prima di allora non esiste e non si pubblica niente (R3).
-  - `val exists: Boolean get()` — C'è una persona su questo telefono? Non apre niente.
+  - `val exists: Boolean get()` — C'è una persona su questo telefono? Non apre niente. R39.5 · IA-1 · «No» solo se il file di sicuro non c'è: se il disco non sa rispondere è «sì», e [identity] darà l'errore invece di lasciar nascere un'altra persona.
   - `fun create(name: String, mineral: ByteArray = PampaCrypto.random(16)): PersonIdentity` — La persona nuova: radice, chiavi di lavoro dell'epoca 1, scheda firmata. Serve la classe madre.
-  - `fun identity(): PersonIdentity?` — La persona di questo telefono; [PersonLockedException] prima del primo sblocco, `null` se non c'è.
+  - `fun identity(): PersonIdentity?` — La persona di questo telefono; [PersonLockedException] prima del primo sblocco, `null` se di sicuro non c'è, [IOException] se il disco non risponde (R39.5 · IA-1).
   - `fun root(): Ed25519Key` — La radice; [PersonLockedException] a telefono bloccato. Solo per firmare.
   - `fun rename(name: String): PersonIdentity` — Il nome nuovo (scelto nello Store): scheda nuova, stessa radice.
   - `fun rotateWork(): PersonIdentity` — «Perso o rubato», o i sei mesi: chiavi di lavoro nuove firmate dalla radice, all'epoca dopo. Le vecchie si tengono per aprire le buste già arrivate; quelle che arrivano dopo sono per le nuove, che il telefono rubato non ha.

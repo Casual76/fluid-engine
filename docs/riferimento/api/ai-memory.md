@@ -3,7 +3,7 @@
 
 # API · engine-ai-memory e i ricordi di engine-ai
 
-_Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.1 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-ai-memory/ai/memory/AiMemoryBook.kt`
 
@@ -33,7 +33,7 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `suspend fun setAutoSave(on: Boolean)` — Accende o spegne il salvataggio automatico (si salva con la memoria). Le domande gia' in attesa restano domande.
   - `suspend fun correct(id: String, text: String): AiMemory?` — Corregge il testo del ricordo [id] (dalla pagina): resta la fonte, cambia la data di modifica. Null se non c'e'.
   - `suspend fun setPinned(id: String, pinned: Boolean): Boolean` — Fissa (sempre nel prompt, dentro il tetto) o sfissa il ricordo [id].
-  - `suspend fun setExpiry(id: String, expiresAtMillis: Long?): Boolean` — Cambia la scadenza del ricordo [id] (null: non scade). Come [setPinned], non cambia il fatto: Annulla resta possibile.
+  - `suspend fun setExpiry(id: String, expiresAtMillis: Long?): Boolean` — Cambia la scadenza del ricordo [id] (null: non scade). Come [setPinned], non cambia il fatto: Annulla resta possibile. R39.5 · E-316 · Da qui il ricordo e' dell'utente: una proposta automatica non gliela cambia.
   - `suspend fun forget(id: String, exclude: Boolean = false): Boolean` — Dimentica il ricordo [id]. Le card che lo nominano diventano «Non lo ricordo più». Con [exclude] la memoria non impara piu' quell'argomento (la sua chiave) se non lo chiede l'utente.
   - `suspend fun forgetAll(): Int` — Dimentica tutto (i ricordi, le domande, gli annulla, i vettori). Restano le app bloccate, le esclusioni e l'interruttore.
   - `suspend fun forgetFromApp(app: String, onlyProposed: Boolean = false): Int` — Dimentica i ricordi nati dall'app [app]: quelli che ha proposto lei, quelli detti nella chat «Dalle app» partita da lei, quelli chiesti dal modello coi suoi dati e quelli imparati dalla ricerca sui suoi dati ([onlyProposed] vero: solo i primi, la revoca chiesta dall'app stessa col ponte). Per non riceverne altri: [setAppBlocked].

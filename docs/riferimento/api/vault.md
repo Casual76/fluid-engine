@@ -3,17 +3,18 @@
 
 # API · engine-vault
 
-_Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.1 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-vault/vault/AndroidVaultKeystore.kt`
 
 - `class AndroidVaultKeystore(context: Context? = null) : VaultKeystore` — Il Keystore di Android per la cassaforte: le chiavi nascono nel chip separato (StrongBox) quando c'è, altrimenti nell'ambiente protetto del processore, e non escono mai.
   - `companion object`
+    - `fun isKeyLost(error: Throwable): Boolean` — R39.5 · E-315 · Vero se [error], uscito dal Keystore di Android, dice che la chiave è **persa per sempre**: invalidata, rovinata, o sparita. Falso per tutto il resto, che può passare: si riprova, e niente si butta.
 
 ## `engine-vault/vault/FluidKeystoreKey.kt`
 
 - `class FluidKeystoreKey(val alias: String, private val keystore: VaultKeystore, private val spec: VaultKeySpec = VaultKeySpec())` — Una chiave AES-256-GCM del Keystore usata **direttamente**: ogni cifratura entra nel Keystore e la chiave non è mai nella memoria dell'app. È la forma più semplice della cassaforte, per pochi segreti piccoli (una chiave di un servizio, un token): ogni operazione costa un viaggio al Keystore, millisecondi nel TEE e decine con StrongBox. Per molti valori, file o un DataStore serve una sezione di [FluidVault].
-  - `val exists: Boolean get()` — Vero se la chiave c'è già nel Keystore.
+  - `val exists: Boolean` — Vero se la chiave c'è già nel Keystore. R39.5 · E-315 · Se il Keystore non risponde, nel dubbio è vero.
   - `fun seal(plain: ByteArray, associated: ByteArray = ByteArray(0)): ByteArray` — Cifra [plain]: nonce(12) ‖ testo cifrato ‖ tag(16). Crea la chiave se manca.
   - `fun open(sealed: ByteArray, associated: ByteArray = ByteArray(0)): ByteArray` — Decifra quello che [seal] ha cifrato.
   - `fun delete()` — Toglie la chiave dal Keystore: quello che ha cifrato non si riapre più.
@@ -121,8 +122,8 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun finish(input: ByteArray): ByteArray` — Conclude l'operazione su [input].
 - `interface VaultKeystore` — Il Keystore visto dalla cassaforte: crea, trova e usa le chiavi per nome.
   - `val isDeviceSecure: Boolean` — Vero se il telefono ha un blocco schermo sicuro (PIN, sequenza, password).
-  - `fun contains(alias: String): Boolean` — Vero se c'è una chiave con questo nome.
-  - `fun delete(alias: String)` — Toglie la chiave. Nessun errore se non c'era.
+  - `fun contains(alias: String): Boolean` — Vero se c'è una chiave con questo nome. R39.5 · «No» solo se è certo; nel dubbio [VaultException.Unavailable].
+  - `fun delete(alias: String)` — Toglie la chiave. Nessun errore se non c'era; [VaultException.Unavailable] se dopo c'è ancora o non si sa (R39.5).
   - `fun createSecretKey(alias: String, spec: VaultKeySpec): VaultKeyInfo` — Crea una chiave AES-256-GCM.
   - `fun createKeyPair(alias: String, spec: VaultKeySpec): VaultKeyInfo` — Crea una coppia RSA-2048 per OAEP (SHA-256, MGF1 SHA-1): la privata resta nel Keystore.
   - `fun publicKey(alias: String): PublicKey?` — La chiave pubblica della coppia [alias], fuori dal Keystore; null se la coppia non c'è.
@@ -135,7 +136,8 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `class Locked(val section: String) : VaultException("la sezione «$section» è chiusa")` — La sezione è chiusa: va aperta con `unlock` prima di leggere o scrivere.
   - `class Invalidated(val reason: VaultInvalidation, cause: Throwable? = null) :` — La chiave non vale più ([reason]): i dati si riaprono solo con la riserva, se c'è.
   - `class NeedsAuthentication(cause: Throwable? = null) : VaultException("serve un'autenticazione", cause)` — La chiave chiede un'autenticazione recente (l'impronta o il codice) che non c'è stata.
-  - `class Corrupt(message: String = "dato cifrato non valido", cause: Throwable? = null) : VaultException(message, cause)` — Il dato non torna: toccato, troncato, o chiuso con un'altra chiave.
+  - `open class Corrupt(message: String = "dato cifrato non valido", cause: Throwable? = null) : VaultException(message, cause)` — Il dato non torna: toccato, troncato, o chiuso con un'altra chiave. `open` solo per [CorruptSection].
+  - `class CorruptSection(val section: String, cause: Throwable? = null) :` — R39.5 · Irr19 · È rovinata la **scheda** della sezione [section], che tiene la sua chiave: non si apre più niente di quella sezione. L'app lo dice e propone `reset()`. Un [Corrupt] semplice riguarda invece un dato solo.
   - `open class Unavailable internal constructor(val reason: VaultUnavailability, message: String, cause: Throwable?) :` — La protezione chiesta non c'è su questo telefono ([reason]).
   - `class UserLocked(cause: Throwable? = null) : Unavailable(VaultUnavailability.KeystoreError, "il telefono non è ancora stato sbloccato dopo l'accensione: la cassaforte non si apre", cause)` — R38 · K-08 E1 · Il telefono è acceso ma **non ancora sbloccato** dalla prima accensione (Direct Boot): la memoria dell'app (cifrata con le credenziali) non c'è ancora, e la cassaforte non la tocca. Nessuna scheda letta, nessuna chiave del Keystore creata o tolta, nessun file scritto: dopo il primo sblocco tutto è com'era, e la stessa chiamata funziona. La frase pronta è [VaultLabels.userLocked].
 

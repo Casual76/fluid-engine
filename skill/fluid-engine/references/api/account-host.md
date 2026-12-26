@@ -1,6 +1,6 @@
 # API · engine-account-host
 
-_Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.1 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-account-host/account/host/AccountChangedBroadcaster.kt`
 
@@ -23,8 +23,10 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
 ## `engine-account-host/account/host/AccountSession.kt`
 
 - `sealed interface HostSession` — Lo stato della sessione dello Store su questo telefono.
-  - `data object SignedOut : HostSession`
+  - `data object SignedOut : HostSession` — Nessuno è entrato: **è certo**. Mai entrati, usciti da qui o fatti uscire: il file della sessione non c'è.
   - `data class SignedIn(val accountId: String, val deviceId: String, val displayName: String, val kind: SessionKind) : HostSession`
+  - `data class Unreadable(val why: Why) : HostSession` — R39.5 · IA-1 · La sessione salvata adesso non si legge, e **non vuol dire che qualcuno è uscito**. Prima ogni errore diventava [SignedOut], e chi su «uscito» cancella (persona, rubrica, gruppi, sigilli) cancellava per un errore di un istante.
+  - `enum class Why` — Perché la sessione non si legge ([Unreadable]).
 - `enum class ExitKind` — Come esce un dispositivo (`b\chiavi.md` § 4.4): chi esce da sé tiene le copie, chi è fatto uscire da remoto no.
 - `sealed interface TokenOutcome` — Il risultato di una richiesta di token per un'app: le stesse ragioni del protocollo (`b\api.md` § 5.3).
   - `data class Ok(val token: String, val expiresInSeconds: Long) : TokenOutcome`
@@ -36,10 +38,10 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `class AccountSession(private val client: AccountServerClient, private val baseUrl: String, private val sessions: SessionStore, private val deviceKey: DeviceKey, private val tokens: TokenCache, private val keyring: CustodyKeyring, private val policy: AppPolicy, private val notify: (what: List<String>) -> Unit = {})` — La sessione dello Store (`b\architettura.md` § 3; `b\api.md` § 3): il token d'accesso dello Store e quelli delle app in memoria, il rinnovo col token di rinnovo **più la prova del dispositivo**, e l'uscita.
   - `val state: StateFlow<HostSession>`
   - `val lastRemoteExit: Long get()` — L'ultima uscita da remoto vista, per rispondere alle app che chiedono conferma di `wiped` (`b\api.md` § 5.4).
-  - `fun restore()` — Rilegge la sessione dal disco all'avvio dello Store.
+  - `fun restore()` — Rilegge la sessione dal disco all'avvio dello Store. R39.5 · IA-1 · [HostSession.SignedOut] solo se la sessione di sicuro non c'è; ogni errore è [HostSession.Unreadable] col suo perché. Si può richiamare: dopo lo sblocco, o al ritorno in primo piano.
   - `fun adopt(response: JsonObject, displayName: String, storePackage: String)` — Una risposta d'ingresso del server (`register/verify`, `login/verify`, `recovery/redeem`, `google/login`): salva la sessione e mette in memoria il token d'accesso dello Store.
   - `fun promote()` — F10.7 · La sessione nata dal codice di recupero è diventata normale sul server: una passkey aggiunta o Google collegato (`b\api.md` § 2). Lo diventa anche qui, e le app lo vedono (`sessionKind`). Dopo, la custodia può scrivere la porta di questo dispositivo (`CustodyService.ensureDeviceDoor`). Una sessione già normale non cambia.
-  - `fun updateDisplayName(displayName: String)` — Salva il nuovo nome del profilo nella sessione corrente e lo pubblica alle app.
+  - `fun updateDisplayName(displayName: String)` — Salva il nuovo nome del profilo nella sessione corrente e lo pubblica alle app. Se adesso non si legge non fa niente.
   - `fun deviceField(name: String, storePackage: String, osApi: Int?, storeVersion: String): JsonObject` — Il campo `device` delle richieste d'ingresso: nome, pacchetto dello Store, e la pubblica della chiave del dispositivo.
   - `suspend fun storeToken(): String` — Il token d'accesso dello Store (`aud: account`), rinnovato se serve. [IOException] senza rete; [AccountServerException] per il resto. Un `session_revoked` pulisce prima di essere rilanciato.
   - `suspend fun appToken(packageName: String, audience: String, scopes: Set<String>): TokenOutcome` — Un token per l'app [packageName] (`b\architettura.md` § 2.3). Prima la tabella sul telefono (un'app non ammessa non fa partire niente), poi la cache, poi il server. Il pacchetto lo ha già ricavato dal sistema chi chiama.
@@ -207,9 +209,9 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 - `data class WorkKeyGrant(val packageName: String, val purposes: Set<AppKeyPurpose>)` — Quali chiavi di lavoro tenere pronte per un'app: lo dice la tabella delle app (`AppPolicy`).
 - `class CustodyKeyring(private val vault: CustodyVault, private val dir: File, private val choice: KeyClassPolicy.Choice = KeyClassPolicy.CHOICE)` — La custodia sul telefono, nelle due classi (`b\chiavi.md` § 3.3, K10): - `custodia.bin`: la chiave dei dati di tutte le epoche e le porte conosciute, nella classe di [CustodyKeyKind.DATA_KEY] (madre, con la raccomandazione A di Q7);
-  - `val hasCustody: Boolean get()` — C'è una custodia su questo telefono? Non apre niente.
+  - `val hasCustody: Boolean get()` — C'è una custodia su questo telefono? Non apre niente. R39.5 · IA-1 · «No» solo se il file di sicuro non c'è: se il disco non sa rispondere è «sì», e [loadCustody] darà l'errore invece di far ripartire la cifratura da capo.
   - `fun saveCustody(custody: KeyCustody, grants: List<WorkKeyGrant>)` — Chiude la custodia (classe madre) e ricava subito le chiavi di lavoro per [grants]. Va fatto a telefono sbloccato.
-  - `fun loadCustody(): KeyCustody?` — Apre la custodia; [CustodyLockedException] a telefono bloccato, [CustodyKeyLostException] se il Keystore l'ha persa.
+  - `fun loadCustody(): KeyCustody?` — Apre la custodia; [CustodyLockedException] a telefono bloccato, [CustodyKeyLostException] se il Keystore l'ha persa, anche se intanto ne è nata una nuova: in ogni caso si riapre da una porta. R39.5 · IA-1 · `null` solo se non c'è davvero; se il disco non risponde, [java.io.IOException]: si riprova.
   - `fun refreshWorkKeys(custody: KeyCustody, grants: List<WorkKeyGrant>)` — Ricava e chiude le chiavi di lavoro delle app di [grants] e quelle comuni dello Store. Si rifà a ogni epoca nuova e quando la tabella delle app cambia; un'app nuova chiede la sua chiave e trova `locked` finché non si ricavano.
   - `fun workKeys(packageName: String, purpose: AppKeyPurpose): AppKeySet?` — Le chiavi di lavoro di [packageName] per [purpose], o `null` se non sono mai state ricavate (l'app è nuova, o la cifratura non è partita). Usa solo la classe delle chiavi di lavoro: con la raccomandazione A di Q7 funziona anche a telefono bloccato.
   - `fun sharedKeys(name: String): AppKeySet?` — Le chiavi comuni (`places`, `rubrica`, `persona`) ricavate per lo Store.
@@ -399,8 +401,8 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
 ## `engine-account-host/account/host/server/DeviceKey.kt`
 
 - `interface DeviceKey` — La chiave del dispositivo (`b\architettura.md` § 3.2; `b\api.md` § 3.3): EC P-256, solo per firmare la prova del rinnovo, non esportabile. Senza di lei il token di rinnovo, anche rubato da una copia, non rinnova niente. Con la raccomandazione A di Q7 è in classe «consegna»: il rinnovo funziona anche col telefono in tasca.
-  - `val publicJwk: JsonObject` — La pubblica come JWK (`{ kty: "EC", crv: "P-256", x, y }`), da mandare all'accesso nel campo `device.deviceKey`.
-  - `fun sign(data: ByteArray): ByteArray` — Firma [data] con ES256; la firma è `r || s`, 64 byte, come vuole JWS (RFC 7518 § 3.4).
+  - `val publicJwk: JsonObject` — La pubblica come JWK (`{ kty: "EC", crv: "P-256", x, y }`), da mandare all'accesso nel campo `device.deviceKey`. R39.5 · [IOException] se la chiave adesso non si può leggere, come senza rete.
+  - `fun sign(data: ByteArray): ByteArray` — Firma [data] con ES256; la firma è `r || s`, 64 byte, come vuole JWS (RFC 7518 § 3.4). [IOException] come [publicJwk].
   - `fun destroy()` — Cancella la chiave (uscita).
   - `companion object`
     - `fun jwkOf(key: ECPublicKey): JsonObject` — La JWK di una pubblica P-256.

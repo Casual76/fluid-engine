@@ -1,6 +1,6 @@
 # API · engine-account
 
-_Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.1 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-account-testing/account/testing/ChatBaseContract.kt`
 
@@ -818,7 +818,7 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `sealed interface RemoteWipeSyncResult` — Esito della verifica dell'uscita da remoto con lo Store ([PampaAccountClient.syncRemoteWipe]).
   - `data class Confirmed(val state: AccountState) : RemoteWipeSyncResult` — Lo stato è **definitivo**, e nessuna uscita da remoto è rimasta a metà: un'uscita vista e non finita (anche se lo Store poi è sparito, o ne è arrivato uno nuovo che non dice nessuna uscita) si finisce prima, e fino ad allora l'esito è [PendingWipe] (revisione R37). Tre casi. Lo Store ha risposto: lo stato letto dal vivo e, se c'era un'uscita remota, la pulizia completata e registrata.
   - `data object Inconclusive : RemoteWipeSyncResult` — Un guasto **temporaneo**: lo Store c'è ma non ha dato una risposta che si capisce (`unavailable` del provider, una chiamata fallita, uno `state` illeggibile). Non vuol dire che lo Store manca né che è vecchio: si riprova, al prossimo avviso o al ritorno in primo piano. Da R37 (FW-13) non copre più «nessuno Store» né «Store troppo vecchio», che sono [Confirmed].
-  - `data object PendingWipe : RemoteWipeSyncResult` — Un'uscita da remoto richiede ancora verifica o pulizia. Vale anche quando **lo Store di adesso non la dice più** (sparito, troppo vecchio, o uno nuovo senza uscita): un'uscita vista e non finita resta in sospeso in una chiave durevole (revisione R37), e finché c'è la risposta è questa, mentre la pulizia si rifà con i gestori di [PampaAccountClient.onWiped].
+  - `data object PendingWipe : RemoteWipeSyncResult` — Un'uscita da remoto richiede ancora verifica o pulizia. Vale anche quando **lo Store di adesso non la dice più** (sparito, troppo vecchio, che non risponde, o uno nuovo senza uscita): un'uscita vista e non finita resta in sospeso in una chiave durevole (revisione R37), e finché c'è la risposta è questa, mentre la pulizia si rifà con i gestori di [PampaAccountClient.onWiped].
 - `sealed interface GoogleTokenResult` — La risposta a `google` (le concessioni Google, scelta N6: si accendono al primo uso vero, non in F10.4).
   - `data class Ok(val accessToken: String, val expiresAtElapsed: Long) : GoogleTokenResult`
   - `data object NotGranted : GoogleTokenResult`
@@ -837,7 +837,7 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `val placesFlow: Flow<PlacesResult>` — F10.8 · I luoghi, riletti a ogni avviso dello Store che li può cambiare (un permesso dato o tolto, un luogo nuovo).
   - `val store: StoreHost? get()` — Lo Store trovato all'ultima lettura, per aprirlo ([storeIntent]).
   - `fun close()` — Ferma le riletture in sottofondo di questo cliente (per le prove e per `PampaAccount.configure`).
-  - `suspend fun restoreCache()` — Rimette la copia locale (all'avvio, prima che lo Store risponda).
+  - `suspend fun restoreCache()` — Rimette la copia locale (all'avvio, prima che lo Store risponda). R39.5 · E-321 · Una copia che non si legge non lancia e non cambia lo stato: chi era dentro resta dentro, e si aspetta lo Store. Prima l'eccezione usciva dal lavoro d'avvio, e l'app si chiudeva a ogni apertura.
   - `suspend fun refresh(): AccountState` — Rilegge tutto dallo Store: lo trova, controlla la firma, negozia, legge stato e aspetto. Lo chiama [PampaAccount] all'avvio, ai cambi del pacchetto dello Store, al ritorno in primo piano e a ogni avviso `CHANGED`.
   - `suspend fun syncRemoteWipe(): RemoteWipeSyncResult` — Rilegge lo stato dallo Store e attende il completamento durabile di un'eventuale uscita da remoto. R37 · FW-13 · Lo Store che non c'è o è troppo vecchio è [RemoteWipeSyncResult.Confirmed] ([AccountState.NoStore], [AccountState.StoreTooOld]); solo un guasto che passa è [RemoteWipeSyncResult.Inconclusive].
   - `suspend fun onChanged(what: List<String>)` — Un avviso `CHANGED` dello Store: non ci si fida del contenuto, si rilegge. `wiped` si conferma con lo Store: è la rilettura ([refresh]) a guardare se lo Store dice «uscita da remoto, nessuno dentro» (R2).
@@ -912,7 +912,7 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `sealed interface ShareResult` — Com'è andato un invio. [Queued]: lo Store l'ha chiuso e firmato, e se la rete manca riprova da solo (M3).
   - `data class Queued(val id: String) : ShareResult`
   - `data object NotAllowed : ShareResult` — L'app non è nella tabella dello Store, o la persona non accetta da quest'app.
-  - `data object NoPeople : ShareResult` — Lo Store non c'è, o è troppo vecchio per le persone: la fila non si mostra (P1).
+  - `data object NoPeople : ShareResult` — Lo Store non c'è, o è troppo vecchio per le persone: la fila non si mostra (P1). R39.5 · Anche se lo Store adesso non sa rispondere: si può riprovare.
   - `data object SignedOut : ShareResult`
   - `data object UnknownPerson : ShareResult`
 - `object PampaPeople` — Le persone viste da un'app (`progetto.md` § 3.7; `b\api.md` § 5.3). Tutto passa da Pampa Store sul telefono, col provider firmato: l'app non tocca mai la rubrica né una chiave, e non va mai in rete (R9).

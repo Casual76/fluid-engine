@@ -3,7 +3,7 @@
 
 # API · engine-account-sync
 
-_Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.1 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-account-sync/account/sync/PampaAppSync.kt`
 

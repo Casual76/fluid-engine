@@ -3,7 +3,7 @@
 
 # API · engine-storage
 
-_Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.1 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-storage/storage/EngineFirstUseStore.kt`
 
@@ -67,5 +67,5 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `suspend fun setHapticsStrength(strength: Float)` — F8.66 · La forza dell'aptica ([EngineSettings.hapticsStrength]), riportata nei limiti di [EngineHapticsStrength].
 - `data class CachedManifest(val raw: String, val fetchedAtEpochMillis: Long)` — The last manifest that was read, kept so the app has an answer before the network has one.
 - `class EngineConfigCache(private val context: Context)` — Holds the raw manifest text rather than a parsed object.
-  - `val cached: Flow<CachedManifest?>`
+  - `val cached: Flow<CachedManifest?>` — R39.5 · E-321 · Un file che non si legge vale «nessuna copia»: non lancia verso chi raccoglie.
   - `suspend fun store(raw: String, fetchedAtEpochMillis: Long)`

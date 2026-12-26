@@ -3,7 +3,7 @@
 
 # API · Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma
 
-_Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.1 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-ui/ui/fluid/FluidFirstFrame.kt`
 

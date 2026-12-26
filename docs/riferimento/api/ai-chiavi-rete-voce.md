@@ -3,7 +3,7 @@
 
 # API · engine-ai: chiavi, rete, voce
 
-_Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.1 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-ai/ai/keys/AiCredentialText.kt`
 
@@ -19,8 +19,10 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
 ## `engine-ai/ai/keys/AiDataStores.kt`
 
 - `object AiDataStores` — I file DataStore dell'assistente (3.0.0). Servono a una cosa: **un file corrotto si butta**.
-  - `fun corruptionHandler(): ReplaceFileCorruptionHandler<Preferences>` — Un file illeggibile riparte da vuoto: le preferenze tornano ai default, le chiavi vanno reinserite.
+  - `fun corruptionHandler(): ReplaceFileCorruptionHandler<Preferences>` — Un file illeggibile riparte da vuoto: le preferenze tornano ai default, le chiavi vanno reinserite. Non sa quale file e', quindi non lo mette accanto: per quello si apre con [open] o [of].
   - `fun open(file: File, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)): DataStore<Preferences>` — Apre [file] (che deve finire in `.preferences_pb`) come [DataStore] di preferenze, col gestore della corruzione. [scope] e' quello in cui gira l'I/O: di serie uno proprio, su `Dispatchers.IO`.
+  - `fun of(context: Context, name: String): DataStore<Preferences>` — R39.5 · Il file di serie [name] dell'app (`files/datastore/<name>.preferences_pb`), aperto una volta per processo.
+  - `suspend fun eraseDamaged(store: DataStore<Preferences>)` — R39.5 · E-320 · Toglie le copie rovinate messe accanto al file di [store] (aperto con [open] o [of]; per un altro non fa niente). Lo chiamano da sé [AiKeyStore.set] senza chiave e gli archivi dei connettori quando se ne toglie uno: quello che la persona ha tolto non deve restare in una copia. Un'app lo chiama anche dal suo «cancella tutto».
 
 ## `engine-ai/ai/keys/AiKeyBilling.kt`
 
@@ -169,7 +171,7 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 - `interface SecretCipher` — Cifra e decifra un segreto. Esiste come interfaccia perche' il Keystore non c'e' sul computer: i test lo sostituiscono con una versione trasparente, e il resto del codice non se ne accorge.
   - `fun encrypt(plain: String): String`
-  - `fun decrypt(blob: String): String?` — Null quando il blob non si puo' leggere: chiave del Keystore cambiata, dato corrotto.
+  - `fun decrypt(blob: String): String?` — Null quando il blob non si puo' leggere **mai piu'**: chiave del Keystore cambiata, dato corrotto. Chi chiama lo butta. Se adesso non si sa (il Keystore non risponde) lancia, e chi chiama lo tiene (R39.5 · E-315).
 - `class KeystoreCipher internal constructor(private val alias: String, keystore: VaultKeystore) : SecretCipher` — AES-256-GCM con la chiave dentro l'Android Keystore: e' quello che `EncryptedSharedPreferences` faceva prima di essere deprecata (security-crypto 1.1.0-alpha07, aprile 2025: "usate direttamente il Keystore"). Nessuna dipendenza oltre l'engine, stesso livello di protezione.
   - `companion object`
     - `const val DEFAULT_ALIAS` — L'alias della chiave nel Keystore. Un'app che aveva gia' il proprio (FluidWeather usava `fluidweather.ai`) lo passa al costruttore, altrimenti le chiavi salvate non si leggono piu'.

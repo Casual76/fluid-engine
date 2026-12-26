@@ -3,7 +3,7 @@
 
 # Catalogo API (generato)
 
-Generato da `scripts/gen_api_catalog.py` sull'engine **4.0.0**. **Non si modifica a mano**: si rigenera a ogni release. Una riga per dichiarazione pubblica, con la firma com'e' nel codice (i valori predefiniti piu' lunghi sono accorciati con «…») e la prima frase del KDoc. Il perche' e le trappole stanno nelle schede in `../componenti/` e `../moduli/`.
+Generato da `scripts/gen_api_catalog.py` sull'engine **4.0.1**. **Non si modifica a mano**: si rigenera a ogni release. Una riga per dichiarazione pubblica, con la firma com'e' nel codice (i valori predefiniti piu' lunghi sono accorciati con «…») e la prima frase del KDoc. Il perche' e le trappole stanno nelle schede in `../componenti/` e `../moduli/`.
 
 Per cercare: `grep -rn "NomeComponente" references/api/`.
 
@@ -28,7 +28,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Pagine e navigazione](pagine.md) | 15 | 164 |
 | [Aptica](aptica.md) | 4 | 78 |
 | [Suggerimenti e tutorial](tutorial.md) | 3 | 31 |
-| [engine-foundation](foundation.md) | 36 | 508 |
+| [engine-foundation](foundation.md) | 37 | 514 |
 | [engine-storage](storage.md) | 4 | 47 |
 | [engine-net](net.md) | 4 | 34 |
 | [engine-config](config.md) | 2 | 11 |
@@ -37,7 +37,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-wear](wear.md) | 24 | 145 |
 | [engine-wear-sync](wear-sync.md) | 8 | 92 |
 | [engine-richtext](richtext.md) | 9 | 104 |
-| [engine-vault](vault.md) | 11 | 135 |
+| [engine-vault](vault.md) | 11 | 136 |
 | [engine-security](security.md) | 7 | 83 |
 | [engine-viewer](viewer.md) | 65 | 524 |
 | [engine-sync](sync.md) | 13 | 179 |
@@ -53,10 +53,10 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-editor-select](editor-select.md) | 3 | 12 |
 | [engine-notify](notify.md) | 9 | 69 |
 | [engine-account](account.md) | 37 | 1203 |
-| [engine-account-host](account-host.md) | 25 | 318 |
+| [engine-account-host](account-host.md) | 25 | 320 |
 | [engine-account-ui](account-ui.md) | 3 | 27 |
 | [engine-account-sync](account-sync.md) | 4 | 81 |
-| [engine-people](people.md) | 40 | 883 |
+| [engine-people](people.md) | 40 | 885 |
 | [engine-push-fcm](push-fcm.md) | 1 | 11 |
 | [engine-transfer](transfer.md) | 8 | 83 |
 | [engine-files](files.md) | 6 | 166 |
@@ -72,7 +72,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-feedback](feedback.md) | 6 | 73 |
 | [engine-ai: provider e modelli](ai-provider.md) | 19 | 215 |
 | [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 19 | 303 |
-| [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 17 | 203 |
+| [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 17 | 205 |
 | [engine-ai-bridge](ai-bridge.md) | 47 | 1098 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 159 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |

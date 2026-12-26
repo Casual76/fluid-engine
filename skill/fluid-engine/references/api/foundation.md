@@ -1,6 +1,6 @@
 # API · engine-foundation
 
-_Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.1 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-foundation/foundation/AppUpdate.kt`
 
@@ -300,6 +300,15 @@ _Generato sull'engine 4.0.0 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 - `object FluidRecurrenceText` — La frase che riassume una [FluidRecurrenceRule] (F8.8): «Ogni lun e gio fino al 20 dicembre», «Every month on the last Friday, 10 times». La scrive il pannello «Ripeti» sopra le prossime date, come la riga di Calendario di Apple sotto la ripetizione personalizzata («L'evento si ripeterà ogni settimana il lunedì e il giovedì»), ma piu' corta: sta in una riga.
   - `fun describe(rule: FluidRecurrenceRule, start: LocalDate, locale: Locale): String` — La frase di [rule] cominciata il giorno [start] (serve ai campi vuoti, che prendono il giorno dall'inizio, e all'anno della fine, scritto solo se e' un altro). [locale] sceglie la lingua.
+
+## `engine-foundation/foundation/FluidStoredFiles.kt`
+
+- `fun readOrAbsent(file: File): ByteArray?` — R39.5 · IA-1 · I byte di [file], o `null` **solo se il file non c'è davvero**. Ogni altro errore esce come [IOException]: il disco adesso non sa rispondere, e chi chiama riprova dopo.
+- `fun requireKnown(file: File): File` — R39.5 · E-318 · [file] stesso, o [IOException] se il disco adesso non sa dire se c'è. Per chi lo dà da leggere a una libreria che in quel caso lo crede mai nato, come DataStore: `PreferenceDataStoreFactory.create { requireKnown(file) }`.
+- `fun requireNothingIn(file: File)` — R39.5 · E-318 · Passa se di sicuro in [file] non c'è niente: manca, o è di zero byte. Se no [IOException]: chi lo ha letto «vuoto» non lo ha letto davvero, e **non deve scriverci sopra**. DataStore rilegge il suo file a ogni scrittura, e un errore del disco in quel momento gli sembra un file vuoto: dentro `updateData`, se il valore è vuoto, si chiede qui prima di andare avanti.
+- `fun setAsideDamaged(file: File, keep: Int = 2, now: Long = System.currentTimeMillis()): File?` — R39.5 · E-321 · Mette da parte una copia di [file], che c'è ma non si legge più: `<nome>.rovinato-<ora>`, accanto. **[file] resta dov'è**, e chi chiama ci riparte sopra. Risponde dov'è la copia, o `null` se non ci è riuscito. Ne tiene le ultime [keep]: un disco che rovina lo stesso file ogni giorno non deve riempire il telefono. Se l'ultima è già uguale non ne fa un'altra (chi non riesce a ripartire ci riprova).
+- `fun damagedCopiesOf(file: File): List<File>` — R39.5 · E-321 · Le copie messe da parte da [setAsideDamaged] per [file], dalla più vecchia.
+- `fun eraseFile(file: File): Boolean` — R39.5 · IA-1 · Cancella [file] per davvero: ne copre il contenuto con zeri e lo toglie, **senza chiedere prima se c'è** (un «no» sbagliato lo lascerebbe lì). Risponde vero se adesso di sicuro non c'è più; falso se è rimasto o se il disco non lo sa dire. Non lancia, così chi pulisce più file li prova tutti.
 
 ## `engine-foundation/foundation/FluidUnitFormat.kt`
 

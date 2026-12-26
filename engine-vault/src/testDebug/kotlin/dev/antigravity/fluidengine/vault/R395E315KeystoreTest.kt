@@ -221,6 +221,33 @@ class R395E315KeystoreTest {
     }
   }
 
+  /** «Persa» sentito leggendo, un minuto prima, non basta per buttare una chiave: chi salva la richiede da capo. */
+  @Test @Config(sdk = [28, 34]) fun `un guasto lungo leggendo e poi uno breve salvando non rifanno la chiave`() {
+    val sealed = key().seal("segreto".toByteArray())
+    for ((long, short) in brokenFor(5_000).zip(brokenFor(5))) {
+      long()
+      assertTrue(failure { offMain { key().open(sealed) } } is VaultException.Invalidated)
+      SystemClock.sleep(60_000) // passa, ma nessuno prova più ad aprirla
+      short()
+      offMain { key().seal("altro".toByteArray()) }
+      assertEquals("la chiave è quella di prima", 1, StumblingKeyStore.created)
+      StumblingKeyStore.calm()
+      assertArrayEquals("segreto".toByteArray(), key().open(sealed))
+    }
+  }
+
+  @Test fun `salvando sopra una chiave persa davvero il secondo si paga una volta`() {
+    val before = key().seal("prima".toByteArray())
+    StumblingKeyStore.onInit = { if (StumblingKeyStore.created == 1) throw InvalidKeyException("Keystore operation failed", fromAndroid(-33, "Invalid key blob")) }
+    assertTrue(failure { offMain { key().open(before) } } is VaultException.Invalidated)
+    val asked = SystemClock.elapsedRealtime()
+    val after = offMain { key().seal("dopo".toByteArray()) }
+    val waited = SystemClock.elapsedRealtime() - asked
+    assertTrue("chi salva richiede, una volta: $waited", waited in 1_000L until 1_500L)
+    assertEquals("e la chiave si rifà", 2, StumblingKeyStore.created)
+    assertArrayEquals("dopo".toByteArray(), key().open(after))
+  }
+
   @Test fun `sul filo principale non si aspetta, e persa si dice solo alla domanda dopo`() {
     val sealed = key().seal("segreto".toByteArray())
     val made = StumblingKeyStore.created
@@ -411,6 +438,22 @@ class R395E315KeystoreTest {
     // Una sezione sana si ripristina quando lo si chiede, com'è sempre stato.
     section.reset()
     assertNull(section.values.getString("parola"))
+  }
+
+  /** La persona tocca «Ricomincia» dopo un guasto lungo ormai passato, e proprio lì la chiave inciampa. */
+  @Test @Config(sdk = [28, 34]) fun `un guasto lungo leggendo e poi uno breve ripristinando non buttano la sezione`() = runBlocking {
+    for ((long, short) in brokenFor(5_000).zip(brokenFor(5))) {
+      StumblingKeyStore.calm()
+      vault().section("note").values.putString("parola", "Gardenia")
+      val section = vault().section("note")
+      long()
+      assertTrue(failure { section.values.getString("parola") } is VaultException.Invalidated)
+      SystemClock.sleep(60_000)
+      short()
+      assertUnavailable(failure { section.reset() })
+      assertEquals("Gardenia", section.values.getString("parola"))
+      section.reset()
+    }
   }
 
   @Test fun `il ripristino di una sezione persa davvero va avanti`() = runBlocking {

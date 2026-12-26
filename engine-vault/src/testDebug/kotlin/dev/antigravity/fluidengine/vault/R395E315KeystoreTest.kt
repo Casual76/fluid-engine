@@ -148,7 +148,10 @@ class R395E315KeystoreTest {
       StumblingKeyStore.onInit = { if (stillDead()) atInit?.invoke() }
       val section = vault().section("note")
       assertTrue(failure { section.values.getString("parola") } is VaultException.Invalidated)
-      assertTrue("la persona vede che è persa, non «riprova»: ${section.state.value}", section.state.value is VaultSectionState.Lost)
+      // Leggere lo dice con l'eccezione; lo stato della sezione lo cambia `unlock`, la strada delle pagine dell'engine.
+      val lost = VaultInvalidation.KeyLost
+      assertEquals("la persona vede che è persa, non «riprova»", VaultUnlock.Lost(lost), section.unlock(VaultAuthenticator { VaultAuthResult.Success }))
+      assertEquals(VaultSectionState.Lost(lost), section.state.value)
       section.reset()
       section.values.putString("parola", "Ortensia")
       assertEquals("Ortensia", section.values.getString("parola"))
@@ -362,6 +365,7 @@ class R395E315KeystoreTest {
     StumblingKeyStore.onGetKey = { throw busy() }
     val section = vault().section("note")
     assertUnavailable(failure { section.values.getString("parola") })
+    assertEquals(VaultUnlock.Unavailable(VaultUnavailability.KeystoreError), section.unlock(VaultAuthenticator { VaultAuthResult.Success }))
     assertFalse("${section.state.value}", section.state.value is VaultSectionState.Lost)
     StumblingKeyStore.calm()
     assertEquals("Gardenia", section.values.getString("parola"))

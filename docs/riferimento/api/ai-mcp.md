@@ -155,7 +155,7 @@ _Generato sull'engine 4.0.1 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `companion object`
     - `fun open(file: java.io.File): McpConnectorStore`
 - `class McpTokenStore(private val store: DataStore<Preferences>, private val cipher: SecretCipher)` — I segreti dei connettori (4.0, F9.2), cifrati col Keystore come le chiavi dei provider ([SecretCipher], `KeystoreCipher` con un alias suo): i gettoni, il `client_id` registrato con i metadati del server di accesso, e l'accesso a meta' (lo `state` e il verificatore PKCE, che devono sopravvivere al browser che si apre e magari al processo che muore).
-  - `val signedIn: Flow<Set<String>>` — Gli id dei connettori che hanno dei gettoni: per la pagina, senza leggerli.
+  - `val signedIn: Flow<Set<String>>` — Gli id dei connettori che hanno dei gettoni: per la pagina, senza leggerli. Non quelli che non si aprono piu'.
   - `suspend fun tokens(id: String): McpTokens?`
   - `suspend fun setTokens(id: String, tokens: McpTokens?)`
   - `suspend fun client(id: String): Pair<String, McpAuthServer>?` — Il cliente registrato per un connettore, con il server di accesso.

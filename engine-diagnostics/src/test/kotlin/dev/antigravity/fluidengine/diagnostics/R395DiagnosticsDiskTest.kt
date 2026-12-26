@@ -45,8 +45,11 @@ class R395DiagnosticsDiskTest {
     try {
       val tried = CountDownLatch(1)
       diagnostics.launchBackground {
-        tried.countDown()
-        diagnostics.queue.append(FluidDiagnosticsRecord.crash(diagnostics.source, 1L, FluidCrash.describe(IllegalStateException(), mainThread = true)))
+        try {
+          diagnostics.queue.append(FluidDiagnosticsRecord.crash(diagnostics.source, 1L, FluidCrash.describe(IllegalStateException(), mainThread = true)))
+        } finally {
+          tried.countDown() // da qui l'errore, se nessuno lo raccoglie, esce subito
+        }
       }
       assertTrue(tried.await(10, TimeUnit.SECONDS))
       val until = System.nanoTime() + 2_000_000_000L

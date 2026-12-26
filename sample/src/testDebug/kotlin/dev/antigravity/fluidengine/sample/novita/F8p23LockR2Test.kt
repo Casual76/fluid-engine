@@ -317,8 +317,14 @@ class F8p23LockR2Test {
 
   // --- minori: la riga delle impostazioni ----------------------------------------------------------------------------
 
+  /**
+   * Un blocco spento le cui impostazioni sono già state salvate una volta. Dalla R39.5 (E-318) leggerle non crea la sezione:
+   * senza un salvataggio non c'è nessuna chiave da perdere, e quello dopo riesce perché la sezione nasce lì.
+   */
+  private fun savedOffLock(): FluidAppLock = lock(enabled = false).also { runBlocking { it.setEnabled(false) } }
+
   @Test fun `la cassaforte che rifiuta il PIN lo dice e tiene aperta la scelta`() {
-    val lock = lock(enabled = false)
+    val lock = savedOffLock()
     showSettings(lock)
     compose.onNodeWithTag(FluidAppLockSettingsTags.Pin, useUnmergedTree = true).performClick()
     idle(300)
@@ -332,7 +338,7 @@ class F8p23LockR2Test {
   }
 
   @Test fun `la cassaforte che rifiuta l'interruttore lo dice`() {
-    val lock = lock(enabled = false)
+    val lock = savedOffLock()
     showSettings(lock)
     vault.lockAll()
     keystore.wipe()
